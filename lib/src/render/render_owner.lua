@@ -115,6 +115,9 @@ end
 ---@field private _prepare_callbacks  table<fun(), true>
 ---@field private _prepare_order      fun()[]
 ---@field private _active_prepare     table<fun(), true>?
+---@field private _local_layout       table<RenderObject, true>
+---@field _retained_bytes             integer                    internal boundary resource accounting
+---@field _retained_commands          integer                    internal boundary resource accounting
 ---@overload fun(root: RenderObject?): self
 local RenderOwner = std.class.new('RenderOwner')
 
@@ -141,6 +144,9 @@ function RenderOwner:__init(root)
     self._prepare_callbacks = {}
     self._prepare_order = {}
     self._active_prepare = nil
+    self._local_layout = {}
+    self._retained_bytes = 0
+    self._retained_commands = 0
     if root then
         self:set_root(root)
     end
@@ -156,6 +162,7 @@ function RenderOwner:set_root(root, notify)
         self.root:_set_owner(nil)
     end
     self.root = root
+    self._local_layout = {}
     if root then
         root:_set_owner(self)
     end
@@ -215,15 +222,104 @@ function RenderOwner:layout()
         self:flush_prepare()
         return
     end
-    if not self._needs_layout and root.constraints == self.viewport then
+    if not self._needs_layout and root:layout_constraints_match(self.viewport) then
         self:flush_prepare()
         return
     end
     self._needs_layout = false
     self._needs_paint = true
-    root:layout(self.viewport)
+    local queued = self._local_layout
+    self._local_layout = {}
+    local passes = {}
+    for node in pairs(queued) do
+        passes[node] = node._layout_pass
+    end
+    local ok, failure = pcall(function ()
+        root:layout(self.viewport)
+        ---@type { node: RenderObject, path: integer[] } []
+        local ordered = {}
+        for node in pairs(queued) do
+            local path, current = {}, node
+            local parent = node.parent
+            while parent do
+                local index = 1
+                for position, child in ipairs(parent:children()) do
+                    if child == current then
+                        index = position
+                        break
+                    end
+                end
+                table.insert(path, 1, index)
+                current = parent
+                parent = parent.parent
+            end
+            ordered[#ordered + 1] = { node = node, path = path }
+        end
+        table.sort(ordered, function (left, right)
+            if #left.path ~= #right.path then
+                return #left.path < #right.path
+            end
+            for index, value in ipairs(left.path) do
+                if value ~= right.path[index] then
+                    return value < right.path[index]
+                end
+            end
+            return false
+        end)
+        for _, entry in ipairs(ordered) do
+            local node = entry.node
+            if node.owner == self and node.needs_layout and node._layout_pass == passes[node] then
+                if node:isolates_layout() and node.constraints then
+                    node:layout(node.constraints)
+                else
+                    node:mark_needs_layout()
+                    root:layout(self.viewport)
+                end
+            end
+        end
+    end)
+    if not ok then
+        for node in pairs(queued) do
+            if node.owner == self and node.needs_layout then
+                self._local_layout[node] = true
+            end
+        end
+        self:mark_needs_layout()
+        error(failure, 0)
+    end
     self:mark_needs_input()
     self:flush_prepare()
+end
+
+---@param node RenderObject
+function RenderOwner:schedule_local_layout(node)
+    self._local_layout[node] = true
+    self:mark_needs_layout()
+end
+
+---@param node RenderObject
+function RenderOwner:cancel_local_layout(node)
+    self._local_layout[node] = nil
+end
+
+--- Internal repaint fragments share one owner-local resource budget.
+---@param size_bytes integer
+---@param commands   integer
+---@return boolean
+function RenderOwner:reserve_retained(size_bytes, commands)
+    if self._retained_bytes + size_bytes > 1048576 or self._retained_commands + commands > 65536 then
+        return false
+    end
+    self._retained_bytes = self._retained_bytes + size_bytes
+    self._retained_commands = self._retained_commands + commands
+    return true
+end
+
+---@param size_bytes integer
+---@param commands   integer
+function RenderOwner:release_retained(size_bytes, commands)
+    self._retained_bytes = self._retained_bytes - size_bytes
+    self._retained_commands = self._retained_commands - commands
 end
 
 --- Coalesce local preparation without dirtying the layout or input geometry.
@@ -281,10 +377,15 @@ end
 
 ---@param canvas Canvas
 function RenderOwner:paint(canvas)
-    if self.root and self._needs_paint then
-        self.root:paint(PaintingContext(canvas), Offset.zero())
-    end
+    local dirty = self._needs_paint
     self._needs_paint = false
+    if self.root and dirty then
+        local ok, failure = pcall(self.root.paint, self.root, PaintingContext(canvas), Offset.zero())
+        if not ok then
+            self:mark_needs_paint()
+            error(failure, 0)
+        end
+    end
 end
 
 --- Flutter-aligned pipeline names on the existing single-root owner.

@@ -17,6 +17,9 @@ local ipairs = ipairs
 local select = select
 
 local Canvas = canvas.Canvas
+local pairs = pairs
+---@type table<string, function>
+local retained_methods = {}
 
 ---@class mod.src.backends.record
 local M = {}
@@ -59,6 +62,20 @@ end
 
 function RecordCanvas:reset()
     self.ops = {}
+end
+
+---@return table?
+function RecordCanvas:_retained_state()
+    if self.__class ~= RecordCanvas then
+        return nil
+    end
+    for name, callback in pairs(retained_methods) do
+        if self[name] ~= callback then
+            return nil
+        end
+    end
+    -- Records logical state operations verbatim, so incoming state is external.
+    return { backend = 'record', copy_arguments = true }
 end
 
 function RecordCanvas:save()
@@ -128,6 +145,24 @@ end
 ---@param rect  Rect
 function RecordCanvas:draw_image(image, rect)
     self:_add('draw_image', image, rect)
+end
+
+for _, name in ipairs({
+    '_add',
+    'save',
+    'restore',
+    'translate',
+    'scale',
+    'clip_rect',
+    'opacity',
+    'draw_rect',
+    'draw_rrect',
+    'draw_path',
+    'draw_line',
+    'draw_text',
+    'draw_image'
+}) do
+    retained_methods[name] = RecordCanvas[name]
 end
 
 M.RecordCanvas = RecordCanvas

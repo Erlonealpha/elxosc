@@ -158,7 +158,10 @@ local TextStyle = std.class.new('TextStyle')
 function TextStyle:__init(options)
     options = check_options(options)
     self.font_size = check_finite('font_size', pick(options.font_size, 16))
-    self.color = pick(options.color, Color.argb(0xFFFFFFFF))
+    self.color = options.color
+    if self.color == nil then
+        self.color = Color.argb(0xFFFFFFFF)
+    end
     self.font_family = options.font_family
     self.bold = check_boolean('bold', pick(options.bold, false))
     self.italic = check_boolean('italic', pick(options.italic, false))

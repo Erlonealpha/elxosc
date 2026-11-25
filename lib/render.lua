@@ -27,6 +27,8 @@ export('render', require 'src.render.painting_context', true)
 export('render', require 'src.render.pipeline_owner', true)
 export('render', require 'src.render.progress_indicator', true).hide('normalize')
 export('render', require 'src.render.region_snapshot', true)
+export('render', require 'src.render.relayout_boundary', true)
+export('render', require 'src.render.repaint_boundary', true)
 export('render', require 'src.render.render_object', true)
 export('render', require 'src.render.render_owner', true)
 export('render', require 'src.render.renderer_binding', true)
@@ -59,6 +61,8 @@ export('render', {
 --- mod.src.render.painting_context,
 --- mod.src.render.pipeline_owner,
 --- mod.src.render.region_snapshot,
+--- mod.src.render.relayout_boundary,
+--- mod.src.render.repaint_boundary,
 --- mod.src.render.render_object,
 --- mod.src.render.render_owner,
 --- mod.src.render.renderer_binding,

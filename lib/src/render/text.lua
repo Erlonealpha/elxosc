@@ -21,6 +21,7 @@ local color_mod = require 'src.foundation.color'
 
 local math = math
 local type = type
+local next = next
 
 local Offset = geometry.Offset
 local Anchor = anchor_mod.Anchor
@@ -165,7 +166,9 @@ function RenderText:_paint_content(canvas, offset)
                 style_options.shadow_color = self.shadow_color_override
                 style_options.shadow_radius = self.shadow_radius_override or 0
             end
-            paragraph = paragraph:with_style(paragraph.style:copy_with(style_options))
+            if next(style_options) then
+                paragraph = paragraph:with_style(paragraph.style:copy_with(style_options))
+            end
         end
         if anchor ~= self.text_paint.anchor then
             text_paint = self.text_paint:copy_with({ anchor = anchor })

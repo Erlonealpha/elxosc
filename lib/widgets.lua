@@ -31,6 +31,8 @@ export('widgets', require 'src.widgets.overlay', true)
 export('widgets', require 'src.widgets.padding', true)
 export('widgets', require 'src.widgets.positioned', true)
 export('widgets', require 'src.widgets.provider', true)
+export('widgets', require 'src.widgets.relayout_boundary', true)
+export('widgets', require 'src.widgets.repaint_boundary', true)
 export('widgets', require 'src.widgets.sized_box', true)
 export('widgets', require 'src.widgets.stack', true)
 export('widgets', require 'src.widgets.state', true)
@@ -66,6 +68,8 @@ export('widgets', require 'src.widgets.widgets_binding', true)
 --- mod.src.widgets.padding,
 --- mod.src.widgets.positioned,
 --- mod.src.widgets.provider,
+--- mod.src.widgets.relayout_boundary,
+--- mod.src.widgets.repaint_boundary,
 --- mod.src.widgets.sized_box,
 --- mod.src.widgets.stack,
 --- mod.src.widgets.state,

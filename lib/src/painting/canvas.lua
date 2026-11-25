@@ -53,6 +53,12 @@ function Canvas:restore()
     abstract('restore')
 end
 
+--- Private boundary capability; nil preserves the full paint path.
+---@return table?
+function Canvas:_retained_state()
+    return nil
+end
+
 ---@param dx number
 ---@param dy number
 function Canvas:translate(dx, dy)

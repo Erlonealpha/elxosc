@@ -27,6 +27,8 @@ local legacy_pointer_data = pointer_event.legacy_data
 local PaintingContext = painting_context.PaintingContext
 local table = table
 local ipairs = ipairs
+local pcall = pcall
+local error = error
 local huge = math.huge
 local raise = std.raise
 
@@ -62,14 +64,18 @@ local M = {}
 ---@field stop_propagation boolean whether ancestor dispatch should stop
 
 ---@class RenderObject: std.object
----@field parent       RenderObject?
----@field owner        RenderOwner?
----@field parent_data  BoxParentData
----@field size         Size
----@field constraints  Constraints?
----@field needs_layout boolean
----@field needs_paint  boolean
----@field _children    RenderObject[]
+---@field parent                      RenderObject?
+---@field owner                       RenderOwner?
+---@field parent_data                 BoxParentData
+---@field size                        Size
+---@field constraints                 Constraints?
+---@field needs_layout                boolean
+---@field needs_paint                 boolean
+---@field _children                   RenderObject[]
+---@field private _layout_values      number[]?
+---@field _layout_pass                integer                    internal layout entry generation
+---@field private _relayout_isolation boolean
+---@field _release_retained           (fun(self: RenderObject))? internal repaint capability
 ---@overload fun(): self
 local RenderObject = std.class.new('RenderObject')
 
@@ -82,6 +88,9 @@ function RenderObject:__init()
     self.needs_layout = true
     self.needs_paint = true
     self._children = {}
+    self._layout_values = nil
+    self._layout_pass = 0
+    self._relayout_isolation = false
 end
 
 ---@return RenderObject[]
@@ -158,6 +167,13 @@ end
 
 ---@param owner RenderOwner?
 function RenderObject:_set_owner(owner)
+    if self.owner ~= owner and self.owner then
+        self.owner:cancel_local_layout(self)
+    end
+    if self.owner ~= owner then
+        self.needs_layout = true
+        self.needs_paint = true
+    end
     self.owner = owner
     for _, child in ipairs(self._children) do
         child:_set_owner(owner)
@@ -170,24 +186,55 @@ end
 --- constraints are unchanged and that is not dirty is left untouched.
 ---@param constraints Constraints
 function RenderObject:layout(constraints)
-    if not self.needs_layout and self.constraints == constraints then
+    if not self.needs_layout and self:layout_constraints_match(constraints) then
         return
     end
     self.constraints = constraints
+    self._layout_pass = self._layout_pass + 1
     self.needs_layout = false
     self.needs_paint = true
-    self:__perform_layout(constraints)
+    local ok, failure = pcall(self.__perform_layout, self, constraints)
+    if not ok then
+        self.needs_layout = true
+        error(failure, 0)
+    end
     local size = constraints:constrain_size(self.size)
     -- Flutter cannot render infinite geometry; the doc's Example 16 (an
     -- unbounded `Container(width: infinity)`) and Example 22 (`FittedBox` of an
     -- infinite child) both surface this as an error.
-    if size.width == huge or size.width ~= size.width then
+    if size.width == huge or size.width == -huge or size.width ~= size.width or size.width < 0 then
+        self.needs_layout = true
         raise(std.RuntimeError('BoxConstraints forces an infinite width'))
     end
-    if size.height == huge or size.height ~= size.height then
+    if size.height == huge or size.height == -huge or size.height ~= size.height or size.height < 0 then
+        self.needs_layout = true
         raise(std.RuntimeError('BoxConstraints forces an infinite height'))
     end
     self.size = size
+    local values = self._layout_values or {}
+    values[1], values[2] = constraints.min_width, constraints.max_width
+    values[3], values[4] = constraints.min_height, constraints.max_height
+    self._layout_values = values
+end
+
+--- Compare the last successful constraint values, including reused mutable objects.
+---@param constraints Constraints
+---@return boolean
+function RenderObject:layout_constraints_match(constraints)
+    local values = self._layout_values
+    return values ~= nil and values[1] == constraints.min_width and values[2] == constraints.max_width
+        and values[3] == constraints.min_height and values[4] == constraints.max_height
+end
+
+--- Explicit boundaries isolate only a finite, fully constrained external size.
+---@return boolean
+function RenderObject:isolates_layout()
+    local values = self._layout_values
+    return self._relayout_isolation and values ~= nil
+        and values[1] == values[2] and values[3] == values[4]
+        and values[2] < huge and values[4] < huge
+        and values[1] >= 0 and values[3] >= 0
+        and self.constraints ~= nil and self:layout_constraints_match(self.constraints)
 end
 
 --- Subclasses set `self.size` here (and lay out their children).
@@ -211,8 +258,12 @@ function RenderObject:paint(canvas, offset)
         context = canvas --[[@as PaintingContext]]
     end
     ---@cast context PaintingContext
-    self:__paint(context, offset)
     self.needs_paint = false
+    local ok, failure = pcall(self.__paint, self, context, offset)
+    if not ok then
+        self:mark_needs_paint()
+        error(failure, 0)
+    end
 end
 
 --- Default paints nothing but the children. Subclasses draw their own content
@@ -444,6 +495,10 @@ end
 function RenderObject:mark_needs_layout()
     self.needs_layout = true
     self.needs_paint = true
+    if self.owner and self:isolates_layout() then
+        self.owner:schedule_local_layout(self)
+        return
+    end
     local parent = self.parent
     if parent then
         parent:mark_needs_layout()

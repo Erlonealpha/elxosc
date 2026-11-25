@@ -57,6 +57,7 @@ local sqrt = math.sqrt
 local format = string.format
 local concat = table.concat
 local ipairs = ipairs
+local pairs = pairs
 
 local ASS_ANCHORS = {
     [Anchor.TOP_LEFT] = 7,
@@ -71,6 +72,8 @@ local ASS_ANCHORS = {
 }
 
 local ASS_TEXT_ALIGN_ANCHORS = { [Align.LEFT] = 4, [Align.CENTER] = 5, [Align.RIGHT] = 6 }
+---@type table<string, function>
+local retained_methods = {}
 
 ---@class mod.src.backends.ass_canvas
 local M = {}
@@ -168,6 +171,31 @@ function AssCanvas:reset()
     self._matrix = Matrix2D.identity()
     self._clip = nil
     self._opacity = 1
+end
+
+--- Private exact-state key; retained render code never reads ASS tags.
+---@return table?
+function AssCanvas:_retained_state()
+    if self.__class ~= AssCanvas then
+        return nil
+    end
+    for name, callback in pairs(retained_methods) do
+        if self[name] ~= callback then
+            return nil
+        end
+    end
+    return {
+        self._matrix.a,
+        self._matrix.b,
+        self._matrix.c,
+        self._matrix.d,
+        self._matrix.tx,
+        self._matrix.ty,
+        self._opacity,
+        self.subpixel,
+        font = self.default_font_family,
+        clip = self._clip
+    }
 end
 
 ---@return string the `ass-events` payload (one line per event)
@@ -325,20 +353,75 @@ function AssCanvas:_emit_path(path, paint, force_fill)
 end
 
 ---@param rect  Rect
----@param paint Paint
+---@param paint Paint?
 function AssCanvas:draw_rect(rect, paint)
-    self:_emit_path(Path():add_rect(rect), paint)
+    if self._emit_path ~= AssCanvas._emit_path or self.__class ~= AssCanvas then
+        self:_emit_path(Path():add_rect(rect), paint)
+        return
+    end
+    local k = 2 ^ (self.subpixel - 1)
+    local matrix = self._matrix
+    local left = ri((matrix.a * rect.left + matrix.tx) * k)
+    local right = ri((matrix.a * rect.right + matrix.tx) * k)
+    local top = ri((matrix.d * rect.top + matrix.ty) * k)
+    local bottom = ri((matrix.d * rect.bottom + matrix.ty) * k)
+    self:_emit_geometry(
+        format('m %d %d l %d %d l %d %d l %d %d c', left, top, right, top, right, bottom, left, bottom), paint
+    )
+end
+
+---@param data  string
+---@param paint Paint?
+function AssCanvas:_emit_geometry(data, paint)
+    paint = paint or Paint(Color.argb(0xFF000000))
+    self:_push(
+        format(
+            '{\\pos(0,0)\\rDefault\\an7%s%s}{\\p%d}%s{\\p0}', paint_tags(paint, nil, self._opacity), self:_clip_tag(),
+            self.subpixel, data
+        )
+    )
 end
 
 ---@param rect   Rect
 ---@param radius number
----@param paint  Paint
+---@param paint  Paint?
 function AssCanvas:draw_rrect(rect, radius, paint)
-    self:_emit_path(Path():add_rrect(rect, radius), paint)
+    if self._emit_path ~= AssCanvas._emit_path or self.__class ~= AssCanvas then
+        self:_emit_path(Path():add_rrect(rect, radius), paint)
+        return
+    end
+    local l, t, r, b = rect.left, rect.top, rect.right, rect.bottom
+    local rad = min(radius or 0, min(r - l, b - t) / 2)
+    if rad <= 0 then
+        self:draw_rect(rect, paint)
+        return
+    end
+    local c = rad * 0.5522847498307936
+    local k = 2 ^ (self.subpixel - 1)
+    local matrix = self._matrix
+    local sx, sy, tx, ty = matrix.a, matrix.d, matrix.tx, matrix.ty
+    ---@param value number
+    ---@return integer
+    local function x(value)
+        return ri((sx * value + tx) * k)
+    end
+    ---@param value number
+    ---@return integer
+    local function y(value)
+        return ri((sy * value + ty) * k)
+    end
+    local data = format(
+        'm %d %d l %d %d b %d %d %d %d %d %d l %d %d b %d %d %d %d %d %d l %d %d b %d %d %d %d %d %d l %d %d b %d %d %d %d %d %d c',
+        x(l + rad), y(t), x(r - rad), y(t), x(r - rad + c), y(t), x(r), y(t + rad - c), x(r), y(t + rad), x(r),
+        y(b - rad), x(r), y(b - rad + c), x(r - rad + c), y(b), x(r - rad), y(b), x(l + rad), y(b), x(l + rad - c), y(b),
+        x(l), y(b - rad + c), x(l), y(b - rad), x(l), y(t + rad), x(l), y(t + rad - c), x(l + rad - c), y(t), x(l + rad),
+        y(t)
+    )
+    self:_emit_geometry(data, paint)
 end
 
 ---@param path  Path
----@param paint Paint
+---@param paint Paint?
 function AssCanvas:draw_path(path, paint)
     self:_emit_path(path, paint)
 end
@@ -452,6 +535,28 @@ function AssCanvas:draw_text(paragraph, position, text_paint)
         local y = top + (index - 0.5) * paragraph.line_height
         self:_draw_text_line(line, paragraph.style, Offset(position.x, y), line_paint)
     end
+end
+
+for _, name in ipairs({
+    'draw_rect',
+    'draw_rrect',
+    'draw_path',
+    'draw_line',
+    'draw_text',
+    '_emit_path',
+    '_emit_geometry',
+    '_draw_text_line',
+    '_apply',
+    '_clip_tag',
+    '_push',
+    'save',
+    'restore',
+    'translate',
+    'scale',
+    'clip_rect',
+    'opacity'
+}) do
+    retained_methods[name] = AssCanvas[name]
 end
 
 M.AssCanvas = AssCanvas
