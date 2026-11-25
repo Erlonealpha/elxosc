@@ -351,15 +351,6 @@ layer 后使用该 layer 的 RenderOwner 路径和 capture 规则。passive laye
 所有 host overlay 输出仍然是当前帧静态 ASS；不能使用 `\move`、`\t` 代替 FrameClock。
 未来 host layer 的更新、删除、z 调整和分辨率变化都必须可重复且有缓存策略。
 
-## 非目标
-
-- 不把 Define 改成运行时 Widget tree manager；
-- 不新增第二条扩展内容注入通道；
-- 不默认支持 Lua 源码热重载；
-- 不把 overlay.z 变成 bind 或页面优先级；
-- 当前不提供完整 Navigator API 或复杂页面导航；
-- 不让根布局节点默认拦截播放器输入。
-
 ## 回归要求
 
 - 扩展只能通过 Define/Slot 进入 DefaultApp 的初始化扩展边界；
