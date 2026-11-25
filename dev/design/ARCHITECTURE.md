@@ -31,6 +31,12 @@ host App 不默认加载或订阅 player。widgets 扁平组织并与 Material �
 
 ## 分区
 
+RenderObject 的两项透明边界归 render；基础 widgets 只创建单 child 的
+RepaintBoundary/RelayoutBoundary。局部 layout 队列和 retained 资源预算归同一
+PipelineOwner，私有逻辑绘制记录不导入 backend。Canvas提供私有能力匹配，未知实现
+回退全绘制；不创建公开Layer/Picture、第二棵tree或Presenter。有限tight layout隔离
+与保守source检查细节见RENDERING，collector/catalog/direct identity保持。
+
 | 分区 | 所有权 | 主要入口 |
 | --- | --- | --- |
 | `lib/src/foundation/` | 无宿主值类型和数学 | `geometry`, `color`, `anchor`, `transform`, `pointer_event`, `key_event` |

@@ -40,8 +40,8 @@ fallback 与复杂 script 边界。Tooltip 和播放器标题/时间/metadata �
 
 ## 渲染性能
 
-生产没有 Flutter 同义的 RepaintBoundary、RelayoutBoundary 或通用 Picture/Record
-缓存。优化先定义布局、文本、样式、transform、clip 和输入失效，再用同环境 benchmark
+当前提供有限tight RelayoutBoundary和保守逻辑RepaintBoundary；通用Picture/Layer、
+尺寸独立声明和已编码片段缓存仍未提供。优化先定义布局、文本、样式、transform、clip 和输入失效，再用同环境 benchmark
 及逐事件输出等价验证。动画控制器只提供时间和值，目标 setter 决定 dirty 类别。
 
 播放器高刷新率更新的 build/layout/input regions 成本需要按真实播放场景评估，优先

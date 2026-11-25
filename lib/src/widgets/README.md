@@ -44,6 +44,12 @@ and `PipelineOwner` likewise remain the same class. These class aliases are not
 old module-path fallbacks. The old widget/widget.widgets/basic/layout collectors
 have been removed; use widgets, material or the owning source.
 
+`RepaintBoundary({child, key})` and `RelayoutBoundary({child, key})` are independent
+single-child descriptions for render-owned boundaries. They preserve layout/input/lifecycle
+semantics. Relayout isolation requires finite tight constraints on both axes; repaint retains
+only supported sources and falls back for custom painters. Neither adds clipping or a host
+overlay. Application placement requires a workload-specific measurement.
+
 See [widgets](../../../dev/design/WIDGETS.md),
 [architecture](../../../dev/design/ARCHITECTURE.md) and
 [Material](../material/README.md).

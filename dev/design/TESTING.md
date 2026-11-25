@@ -7,6 +7,11 @@
 
 ## 测试范围选择
 
+边界回归比较实际绘制/布局行为和工作减少：tight局部layout、loose兄弟定位、prepare/
+input、跨reset静态输出、nested更新、可变源值、异常retry、容量与卸载释放。
+通用Path编码是rect/rrect直编的独立byte oracle。行为比较允许优化改变内部工作计数，
+不免除逐帧ASS、ordered regions/local points、dispatch/capture、Tooltip/preview及资源守恒。
+
 文本服务回归覆盖整行自然跨度、测绘同源、cache双上限、树作用域及环境失效。
 真实宿主分别验证有限字体参考、生产Text/Tooltip的环境替换、独立App测量ID与清理；
 离线测试负责缺能力/native故障、非法边界、缓存淘汰、部分初始化和删除失败重试。

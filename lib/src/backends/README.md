@@ -18,6 +18,13 @@ Source modules load as `src.backends.*`; the host-independent collector is
 ASS output is a presentation format, not a layout input. Do not make RenderObject
 code parse ASS strings or add PTS-based `\move`/`\t` animation tags here.
 
+ASS rect/rrect encode scalar geometry directly with the same Path rounding and event
+order; generic Path and overridden/subclass lowering remain available. The private
+retained-state capability lets render boundaries match effective transform/clip/alpha/
+font/subpixel state. Unknown method overrides fall back; no encoded fragment cache
+or public Layer is provided. Record replay copies output arguments to protect private
+retained data from callers mutating public operations.
+
 `AssCanvas` emits one ASS event per shape or non-empty paragraph row; raw newline
 and NUL injection is rejected so mpv's internal Layer/ReadOrder mapping remains
 host-owned. `AssPresenter` is the single cache/submit owner for the App and

@@ -27,4 +27,8 @@ for a paint pass and forwards backend-neutral operations without exposing ASS de
 `PaintingBinding` is a role facade over the shared concrete WidgetsBinding; Canvas resources
 remain owned by the attached host/tree scope.
 
+Canvas has a private retained-state capability with a nil default. Unsupported backends
+continue the full paint path. The private recorder stays in render and preserves mutable
+source semantics; the painting layer does not publish Picture/DisplayList or import render.
+
 See [rendering](../../../dev/design/RENDERING.md).

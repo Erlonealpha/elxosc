@@ -174,19 +174,44 @@ capture。
 
 ## 当前限制
 
+`RenderRelayoutBoundary` 与基础
+`RelayoutBoundary({child, key})` 是单 child 透明包装；只在最后一次成功布局收到有限
+双轴 tight Constraints 时截断 descendant layout dirty。loose/unbounded 保守传播，
+不新增强制尺寸或裁剪。该首期合同不用全框架 parent_uses_size 声明；包住整个 Align
+等定位父即可保持其内部尺寸依赖。owner 按浅到深处理去重的局部队列，detach/reparent
+重新检查约束/归属；局部布局仍失效 paint/input，clean layout 仍 flush_prepare。
+最后约束保存四个值；同对象字段变化也重新布局。layout/paint 失败保留 retry dirty，
+执行中再次 dirty 留给后续处理，不被成功收尾覆盖。
+
+`RenderRepaintBoundary`/`RepaintBoundary({child, key})` 保留私有逻辑命令，按原绘制位置
+加入同一 Canvas。本轮首先要求严格有效状态匹配，offset/transform/clip/opacity/font/
+subpixel/backend 环境变化全绘制，避免重排浮点运算。嵌套内层 dirty 使外层片段失效，
+外层重建时 clean 内层仍可重放。初期不增加已编码 ASS 缓存、公开 Picture/Layer 或
+额外 overlay。未知 backend/operation、custom painter/subclass 默认保守全绘制。
+已知 built-in node 的绘制源值与已录制参数按值检查；保存快照不能代替源变化检测。
+自定义 painter 闭包的外部状态不可推断，任何未来 opt-in 必须明确通知合同。
+单边界64KiB/4096commands、owner1MiB/65536commands限制估计的私有数据量和命令数；
+估计值不等于Lua/native allocator总量。超限/不支持不保留，detach/root replacement释放。
+普通有界子树retain成功时仍每帧重编码ASS；源值检查和逻辑重放可能比直接paint慢，
+默认播放器不自动启用边界。已知支持集合以render私有实现为准；RenderCustomPaint、
+Slider/Timeline和未知subclass当前全绘制。直接方法覆盖也走保守路径。
+
+ASS rect/rrect直接编码与通用Path lowering采用相同subpixel、舍入、KAPPA、clip、
+opacity和事件顺序；自定义_emit_path/subclass保留原路径。TextStyle仅缺color时构造
+独立默认Color；RenderText没有实际override差异时保留原prepared paragraph。
+
 播放器按钮的 hover glow 是同一位置的额外模糊字形绘制，使用 `RenderText` 的 paint-only
 glow override；它不改变文字度量，也不映射为 ASS shadow 的 `\\be`。不可用按钮保留
 正常视觉树以同步前景样式，但不声明 pointer handlers。播放器唤醒区在应用组合层按
 Main 的实际 uniform scale 换算到 display space，通用 AutoHide 不读取播放器 scale。
 
-当前没有逐字精确的 libass ink bounds、baseline/ascent 模型、Layer/cache boundary、
-RepaintBoundary 或大列表虚拟化。新增能力必须先定义逻辑尺寸、绘制溢出和输入区域
+当前没有逐字精确的 libass ink bounds、baseline/ascent 模型、公开Layer/Picture或
+大列表虚拟化。新增能力必须先定义逻辑尺寸、绘制溢出和输入区域
 的区别，再添加后端和真实宿主回归。
 
-当前单 Canvas/静态 ASS presenter 没有可公开承诺
-的 Flutter 同义 `RepaintBoundary` 或 `RelayoutBoundary`。paint isolation 和 relayout
-pruning 必须先经过同环境 benchmark、逐事件输出等价和输入/布局回归，再进入独立的
-render/backend 优化。动画控制器仍只提供时间和值，目标 RenderObject setter 决定
+当前边界是有限合同，不提供Flutter engine Layer或任意尺寸独立推断。
+生产位置须经过同环境 benchmark、逐事件输出等价和输入/布局回归。
+动画控制器仍只提供时间和值，目标 RenderObject setter 决定
 paint-only 或 layout + paint；`RenderLayoutScaleBox` 的 alignment 若改变 pointer mapping
 必须同步 invalidates input snapshot。ModernX fade 使用 `RenderOpacity.hidden`：fade-out 完成
 前保持 paint/input，完成时才移除 pointer regions；fade-in 先恢复 hidden=false，再由

@@ -14,6 +14,13 @@ It starts no production App and is not a player hover benchmark.
 
 ## Running
 
+`test_flutter_runtime/test_boundaries.lua` covers finite tight isolation, loose dependency,
+dirty/exception retry, static replay across reset, nested/mutable/unknown paths and resource
+release. `test_ass_primitives.lua` compares direct rect/rrect bytes against generic Path.
+Real-host hover/transform/scale checks cover the shared pipeline; isolated boundary probes
+must additionally verify an actual retained hit, because instrumented method overrides
+intentionally force the conservative fallback.
+
 The shared direct-pointer driver has focused Lua/Python regressions in
 `test_hover_driver.lua` / `test_hover_driver.py`; the real renderer comparison is
 `real_host/test_hover_driver_real.py`. It runs the same versioned scene through

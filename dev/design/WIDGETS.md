@@ -1,5 +1,10 @@
 # Widget、Element 与控件
 
+基础 `RepaintBoundary({child, key})` / `RelayoutBoundary({child, key})` 是 immutable
+单child描述，复用现有Element生命周期；runtime dirty、retained和局部调度归render。
+不改变布局尺寸/clip/输入或引入第二owner。Relayout只有限双轴tight有效，Repaint对
+unknown/custom保持全绘制；应用须测量后选择位置，详细合同见RENDERING。
+
 本文负责声明式 Widget 树、Element 生命周期、State rebuild、绑定和控件 API。
 
 ## 当前组织

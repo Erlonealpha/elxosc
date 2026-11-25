@@ -76,12 +76,19 @@ owner's cache. Snapshot invalidation never synthesizes a hover event.
 root-space pointer regions use the same offset. It is a finite root-relative layout contract,
 not an ASS coordinate escape hatch.
 
-The current renderer has no public `RepaintBoundary` or `RelayoutBoundary`. Paint dirty and
-layout dirty propagate to the root, `PaintingContext` has no Layer/cache contract, and the
-single ASS presenter caches only the complete payload. Boundary optimization is deferred until
-benchmark evidence, cache/order semantics, finite-constraint behavior, and pointer-region
-regressions are specified. A paint-only animation that changes transform, offset, alignment or
-input eligibility must still invalidate the input snapshot explicitly.
+`relayout_boundary.lua` exports `RenderRelayoutBoundary`: a transparent single child that
+isolates layout dirty only under finite tight constraints on both axes. Loose/unbounded sizes
+propagate. The owner flushes local work in tree order, then prepare and input invalidation.
+Constraint comparisons preserve the last successful values; exceptions and reentrant dirty
+requests remain retryable. `repaint_boundary.lua` exports `RenderRepaintBoundary`: private
+retained logical commands replay into the same Canvas after reset. Known built-in source
+values are checked; custom painters/subclasses/method overrides and unsupported backends
+use full paint. Nested dirty invalidates the outer fragment. Limits are 64KiB/4096 commands
+per boundary and 1MiB/65536 commands per owner, estimated from private data.
+The retained implementation is internal, without a public Picture/Layer contract. ASS encoding
+still runs on a hit; use measured evidence before inserting boundaries into an application.
+A paint-only animation that changes transform, offset, alignment or input eligibility must
+still invalidate the input snapshot explicitly.
 
 `RenderOwner:dispatch_pointer_result()` returns a structured result with separate
 `handled`, `capture`, and `stop_propagation` fields. `dispatch_pointer()` remains
