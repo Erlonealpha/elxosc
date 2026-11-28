@@ -14,13 +14,13 @@ bind from DefineSession.
 
 The first successful payload commits for its scope. Failed payloads may retry
 before seal. The host assembles the sealed contributions into a fresh description
-before updating the app root. [Session and assembly](../dev/design/HOST.md#define-与扩展内容)
+before updating the app root. [Session and assembly](../dev/design/details/DEFINE.md#会话与事务)
 
 `package_catalog.collect()` lists Define's root and runtime sources. Sandbox
 `load_chunk` and `new_env` are root members. Use `import_as('define.sandbox')` or
 `require 'define.src.sandbox'` for the independent module.
-[Import and publish](../dev/design/HOST.md#导入与发布)
+[Import and publish](../dev/design/details/DEFINE.md#导入与发布)
 
 The host provides the default environment and mp/player facades.
-[Host transport and defaults](../dev/design/HOST.md#mpv-传输与默认环境) ·
+[Host transport and defaults](../dev/design/details/DEFINE.md#mpv-传输与默认环境) ·
 [Player Slots](../dev/design/PLAYER.md#播放器-slot) · [Editor types](../meta/README.md)

@@ -22,7 +22,7 @@
 - collector 显式描述实际导出字段并保留类型与对象身份。完整重导出可以继承来源模块类型，
   选取部分成员时逐项声明。`init.lua` 单向转出 collector，沿用同一模块类型。带 loader
   的扩展包用 `DefinePackage<T>` 描述，导出类型可以用 `&` 组合。
-  [运行时包入口](dev/design/ARCHITECTURE.md#模块加载) · [扩展类型提示](meta/README.md)
+  [运行时包入口](dev/design/details/MODULE_LOADING.md#模块加载) · [扩展类型提示](meta/README.md)
 
 ## 类、参数与诊断
 

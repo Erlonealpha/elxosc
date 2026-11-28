@@ -61,7 +61,8 @@ estimates until that removal succeeds, keeping hidden ID ownership bounded. Pres
 
 `MpDefine` owns facade subscriptions and `main.lua` owns the initialization timer.
 The host adds snapshot and subscription APIs to the player package.
-[Host transport and defaults](../dev/design/HOST.md#mpv-传输与默认环境)
+[Host transport and defaults](../dev/design/details/DEFINE.md#mpv-传输与默认环境) ·
+[Facade and subscriptions](../dev/design/details/DEFINE.md#宿主包与订阅)
 
 Host module types use `elxosc.mod.host.*`; instances/options/facades use
 `elxosc.host.*`. `MpPackage` and `PlayerPackage` describe the exact scoped additions.

@@ -1,260 +1,52 @@
 # Widget、Element 与控件
 
-本文负责声明式 Widget 树、Element 生命周期、State rebuild、基础控件和逻辑页面。
-
-## 当前组织
-
-基础 widgets 与 Material 分层，player/Define 不属于框架目录。通用 WidgetsApp 与
-host App 不默认加载或订阅 player。[模块归属](ARCHITECTURE.md#分区)
-
-## 组件归属
-
-公共 collector 使用 widgets/material，基础源采用 src.widgets.*，
-样式源采用 src.material.*。删除旧 widget、widget.widgets 和 basic/layout 二次整合入口，
-所有调用者迁到 owning source 或新 collector。整合表仍仅导出成员，不附加子模块。
-RenderSlider/RenderLinearProgressIndicator 的视觉字段由上层显式提供；Material wrapper
-保留当前默认值。Icon 的 bundled font 默认作为资源兼容约定保留，字体/variation
-约定独立于 glyph/layout 实现，Material 提供命名字体集合入口；自定义字体不携带该约定。
-
-当前 runtime 与基础组件在 `lib/src/widgets/` 扁平
-组织，Widget 基类对应 framework.lua；Element/State/Binding/Builder 等各保留功能文件。
-布局、文字、CustomPaint、gesture、Provider、Visibility、Overlay/Navigator、通用
-Tooltip/HoverText/Icon 属基础 widgets。设计 Theme 和整个按钮 family、现有有样式
-Slider/LinearProgressIndicator 属 `lib/src/material/`，Material 重导出 widgets。
-widgets 不反向 require Material/player/Define。
-
-WidgetsApp 已只提供 display/default_text_style/child/key；默认文字保持 14px TextStyle。
-Theme/PlayerTheme/HostActionsScope/PlayerScope 由 Material/player 的上层 assembly 明确包装。
-PlayerContext、HostActions、Timeline 与 AutoHide 归 player；bind/DSL/Slot/SlotBuilder 归
-define。ContextBuilder/call_context 与通用 callback/result 校验仍归框架，define.builder
-复用该校验而保持 SlotBuilder 的挂载前参数边界。
-
-RenderSlider/RenderLinearProgressIndicator 的数值、输入、layout/dirty 与配置校验留 render；
-设计颜色/尺寸默认移到 Material wrapper，render 接收明确 config，不引用 Material Options。
-Timeline 已迁到 player，继续继承同一 RenderSlider。HoverText 改用基础 gesture/text visual
-机制解除 ButtonBase 依赖，保持 hover/点击效果。Icon 当前字体/variation API 与默认视觉
-保持，生成的字体声明为框架资源；当前没有 RawIcon 或完整图标主题 API。
-
-Tooltip 不再识别 AutoHide 类/私有 State hook。它提供通用取消/可见性清理边界，player
-适配在 fade 开始立即释放 thumbfast，并维持淡出期间的现有 pointer capture。Opacity/
-Offstage/Visibility 的 paint/input 生命周期不随 AutoHide 迁出而改变。
-
-模块名和类型规则见 [架构](ARCHITECTURE.md)。
+基础组件归 widgets，主题和带样式的控件归 Material。媒体行为归 player，初始化贡献归
+Define。[架构分区](ARCHITECTURE.md#分区)
 
 ## Widget 不可变
 
-`TextLayoutScope({layout, generation, child})`位于基础ambient模块，提供最近树作用域的
-文本服务。Text显式text_layout优先；否则监听scope的layout identity及generation，
-最后回落无宿主资源的module default。更新scope沿正常Inherited/build流程重新布局，
-不替换可复用的RenderText。Tooltip在dependency更新时丢弃旧paragraph并请求paint；
-Tooltip的局部准备通过RenderOwner队列在layout后、paint前完成，读取同帧最终label；
-固定label移动只paint，shape/服务generation变化重新准备。dispose取消待执行callback。
-TextStyle的max_lines/overflow由Text布局决定可见行与原文关系，ASS按逻辑行高绘制最终行；
-clip/ellipsis裁剪溢出的受约束盒，不扩大命中。Tooltip准备使用bounds_width减双侧margin，
-显式wrap/ellipsis样式可复用有限多行；bounds变化失效准备，默认样式wrap=false。
-HoverText外层Align负责原区域定位，GestureDetector围自然内容及明确min_width，
-Text的clip选项仅在自然宽度溢出时裁剪有限布局盒，短文本不新增clip或改变glow。
-
-Widget 是轻量描述，不负责 lib/src/layout/paint，也不在 mount 后修改自己的 child 或
-options。构造器应复制/规范化 caller options；运行时变化放进 State 或 RenderObject
-的明确 setter。
-
-`Widget.can_update(old, new)` 以运行时类和 key 判断复用。相同类/等 key 保留
-Element、State 和 RenderObject；key 改变或类型改变则重建对应实例。
+Widget 描述子节点、选项与 key。构造器从调用方选项复制或归一化所需配置，运行时状态通过 State 和
+RenderObject 更新。reconciliation 依据 Widget 类型与 key 复用 Element。
+[不可变配置与 Key](details/WIDGET_RUNTIME.md#widget-不可变)
 
 ## Element 生命周期
 
-Element 负责：
-
-1. mount Widget 并创建子 Element/RenderObject；
-2. 在 rebuild 中按类型和 key reconciliation；
-3. 将 RenderObject 子节点收集到正确父节点；
-4. 更新 Inherited 依赖和 ParentData；
-5. unmount 时调用 State.dispose 并断开运行时资源。
-
-State 的 `init_state` 只在首次挂载调用，`set_state` 只包裹状态修改并将 element
-加入 build 队列，`dispose` 必须释放 controller、ticker 和宿主订阅。State 不应在
-build 中反复注册一次性宿主资源。
-
-## BuildOwner、BuildScope 与 Binding
-
-`BuildOwner` 是 Widget tree owner。它按 `BuildScope` 对 dirty Element 去重，以 depth 顺序
-flush，并在每个 build pass 结束时处理 inactive Element 的 `finalize_tree()`。parent
-rebuild 已经更新的 child 不得在同一 frame 重复 build。`WidgetsBinding` 是 Flutter-style
-concrete singleton；每次 `WidgetsBinding:attach()` 创建一个 `WidgetTree` handle，handle
-持有自己的 BuildOwner、root Element 和 RenderOwner/PipelineOwner。旧 `WidgetBinding`
-入口仍是同一 class object，但直接构造应迁移到 `ensure_initialized():attach()`。
-
-Element 的 runtime 生命周期允许：
-
-```text
-active → inactive → active
-                 ↘ finalize → unmounted
-```
-
-当前只提供 inactive/finalize 基础语义，不宣称 GlobalKey 跨父节点 reparent。不同
-tree handle 不得共享 dirty queue、BuildOwner、PipelineOwner、GlobalKey registry 或 root
-frame state；它们共享 concrete Binding composition。App shutdown 只释放自己的 tree/owner，
-不自动 dispose 共享 Binding。
-
-BuildOwner 内部树查询缓存只保存遍历目标；mount/unmount、activate/deactivate 和
-child-order 变化立即清空目标引用。cache 容器由消费者持有，owner 弱持有，不能因
-隐藏或等待下一次查询延长已卸载 Element 的寿命。键盘能力和 AutoHide policy 的
-判断仍实时调用 State 方法，不能缓存判定结果。
-
-dispose/finalize 在 BuildOwner 的锁定阶段执行；该阶段的 `set_state`、dirty scheduling、
-直接 rebuild 和 root update 必须在产生副作用前报错。异常仍释放 State resources、
-GlobalKey 和 Element/tree 引用，锁定状态在异常后恢复。已卸载 State 的 `set_state`
-继续返回 false。`WidgetsBinding.shutdown()` 是显式 runtime 结束入口：清理 attached
-trees 并释放 singleton registry；App shutdown 仍只结束自己的 owner scope。
-
-`WidgetTree` 释放自己创建的 PipelineOwner；调用方注入的 PipelineOwner/Scheduler 由
-调用方释放。Binding 不接管 host timer、presenter 或输入 section。
-
-## Builder contract
-
-Builder 回调按语义分为三类，不提供接受任意参数的统一回调：
-
-1. `ContextBuilder`：`BuildContext -> Widget?`，由 `Page` 和 `OverlayEntry` 使用，只能在
-   active mounted Element 的 build 阶段执行；
-2. `SlotBuilder`：`(Widget|Widget[]|nil, opts) -> Widget?`，由 `SlotSpec` 在 seal 后的
-   `CompositionAssembler` 阶段执行，此时不能读取 mounted context 或 Provider；
-3. `StatelessWidget:build` / `State:build`：由 Element rebuild 管线调用，使用同一个
-   `Widget|nil` 返回值边界。
-
-`lib/src/widgets/builder.lua` 提供 `call_context`、`validate_context` 和 `validate_result`；
-`define/src/builder.lua` 复用校验并提供 `call_slot`。它们只负责 callback/context/result 的边界验证，不持有 Widget tree 或
-host 状态。nil 表示空子树；其他返回值在所属边界报 `TypeError`。Builder 抛出的原始错误
-保持不变；失败 mount/rebuild 由 Element 的既有部分树清理和后续恢复语义处理。BuildScope
-对重复 dirty 通知去重，因此同一 Entry 的多次 invalidation 在一次 flush 中只执行一次
-builder。Builder 不得在 build 中注册一次性 host observer、修改 mounted Widget 或执行
-Define source reload。
-
-Overlay/Route 的完成通知通过 `BuildOwner:after_finalize()` 在子树 dispose 和锁释放后
-执行，顺序为内容 State 清理 → Page.on_pop → result listeners → Page.on_dispose。
-结果监听器可更新仍存活的 State；WidgetTree 在 layout 前处理这轮新增 dirty。
-
-现有 class identity alias 见 `lib/src/widgets/README.md`；不保留旧模块路径 fallback。
-
-## Key identity
-
-Key 层级位于 `lib/src/foundation/key.lua`：`Key → LocalKey → ValueKey/UniqueKey`；
-`ObjectKey` 和 `GlobalKey` 由 `lib/src/widgets/key.lua` 扩展。LocalKey 只要求同一父 Element
-的直接 children 唯一；重复 LocalKey 产生 BuildOwner diagnostic。GlobalKey 在一个
-BuildOwner 内注册、查找和检测重复，unmount/finalize 后清理 stale entry。
-
-Key 只用于 Widget/Element reconciliation。Define Slot 的 contribution identity、append
-顺序和 priority 与 Widget.key 分离，Slot 不得覆盖 Widget.key。
+Element 管 mount、rebuild、unmount、State 和 Inherited 依赖。`set_state()` 调度
+rebuild，`dispose()` 负责释放运行时资源。各棵 WidgetTree 独立持有 BuildOwner 和
+PipelineOwner，共用 WidgetsBinding composition。
+[构建阶段、Builder 与清理](details/WIDGET_RUNTIME.md#element-生命周期)
 
 ## 控件层
 
-`lib/src/widgets/` 与 `lib/src/material/` 按职责拆成：
-
-- 布局：Padding、Align、SizedBox、Container、Flex/Row/Column、Stack、
-  ConstrainedBox、LimitedBox、OverflowBox、UnconstrainedBox、FittedBox、
-  OffsetBox、TransformBox、LayoutScaleBox；
-- 内容：Text、Icon、CustomPaint；
-- 通用输入：GestureDetector、HoverText、Tooltip；
-- Material 样式：Theme、Button 及其样式/变体、IconButton、Slider、LinearProgressIndicator。
-
-widgets 和 material collectors 只重导出独立模块成员；旧 basic/layout 聚合已删除。
-新增控件应优先创建所属层独立模块，再补 collector、模块 README 和加载/行为
-测试。
-
-`RepaintBoundary({child, key})` 和 `RelayoutBoundary({child, key})` 是单 child 的不可变
-描述，沿用现有 Element 生命周期。局部调度、dirty 和保留命令由 render 层处理。
-[布局隔离与绘制重放](RENDERING.md#布局隔离与绘制重放)
-
-`Tooltip` 在原树中绘制 hover 标签，默认按实际 child 尺寸居中；显式 anchor/bounds
-使用同一逻辑坐标空间。标签测量只在文本/样式改变时进行，pointer 移动只标记 paint，
-保留输入 snapshot 和 child click/capture。AutoHide 隐藏和 State.dispose 调用 hover
-清理 hook；外部预览由调用方通过 hook 接入，标准组件不读取宿主 capability。
-`PlayerTooltip` 只提供播放器默认样式。
-
-`Slider` 独立负责有限 `min <= max` 区间内的受控数值选择、可选 `divisions` 和
-`secondary_track_value`。`on_changed(value)`、`on_change_start(previous_value)` 和
-`on_change_end(final_value)` 分离；取消也通过 end 完成交互。缺少 changed 回调或
-空区间禁用输入。Widget 发布新 value 才改变显示值，RenderSlider 始终复用，值更新
-只标记 paint。默认水平轨道有留白、thumb/overlay 和明确 disabled 样式；无界布局使用
-144 逻辑像素轨道加留白。当前支持 tap-and-slide；wheel 由外层 GestureDetector 决定。
-
-`LinearProgressIndicator` 只读显示 0..1 进度，finite value 在边界 clamp；nil 表示
-不确定进度，通过 State-owned ticker 在 Scheduler/frame clock 上更新 paint。确定进度
-和 dispose 停止 ticker，不确定模式要求 Scheduler。它没有 thumb、seek 或 pointer API。
-播放器 `Timeline`/`RenderTimeline` 在 Slider 基础上扩展章节/cache/range 绘制与媒体
-seek phases，核心拖动/capture 复用 RenderSlider。原混合 ProgressBar/SeekBar 入口移除。
-volume 的对数映射与 timeline seek 仍属于播放器业务层。
-`HoverText` 复用 RenderText 的 foreground/glow paint-only 更新，播放器时间格式
-切换保留在 `PlayerTimeDisplay` State。
-
-参考本机 Flutter `9b575904345`：
-[`slider.dart`](https://github.com/flutter/flutter/blob/9b575904345/packages/flutter/lib/src/material/slider.dart)
-的受控数值、独立回调、空区间禁用和 track/thumb；
-[`progress_indicator.dart`](https://github.com/flutter/flutter/blob/9b575904345/packages/flutter/lib/src/material/progress_indicator.dart)
-的 determinate/indeterminate 划分和 ticker 生命周期。
-这里实现该行为分离与当前框架绘制/输入契约，不宣称完整 Material、focus、semantics、
-RangeSlider 或 SliderTheme shape API；ASS 动画仍为每帧静态输出。
+基础 widgets 提供布局、文本、绘制、手势和通用 Tooltip。Material 提供主题、按钮和带样式的
+Slider、LinearProgressIndicator。渲染层接收显式视觉配置并负责输入和 dirty 分类。
+[控件契约](details/WIDGET_CONTROLS.md) · [文本消费者](details/TEXT_LAYOUT.md#widget-消费者与局部准备)
 
 ## 绑定和插槽
 
-`WidgetTree` 接收已完成组装的 Widget 描述，负责挂载、更新、重建和卸载。
-Slot 声明、贡献快照及冲突规则由 Define 维护，Slot identity 独立于 Widget key。
-[插槽与贡献顺序](HOST.md#插槽与贡献顺序)
-
-## WidgetsApp、DefaultApp、Main 与扩展区域
-
-`WidgetsApp` 提供独立于宿主的 `DisplayScope` 和 `DefaultTextStyle`。`Text` 在没有显式
-style 时读取默认样式。DisplayScope 传递显示快照，输入 section 由 mpv 适配器管理。
-播放器使用 PlayerApp 包装媒体状态、主题和受控动作。[播放器应用构成](PLAYER.md#应用构成)
+`WidgetTree` 接收已装配的 Widget 描述。Slot 的来源、冲突与顺序由 Define 处理。
+[Slot 组装](details/DEFINE.md#插槽与贡献顺序)
 
 ## OverlayEntry 与 Theatre
 
-`Overlay`/`Theatre` 是同一个 class object，不是第二套 runtime。一个 Entry 和它的
-内容 subtree 只有一个 owner，builder 在 `OverlayEntryMountState` 的 mounted context 中
-调用。Entries 按插入顺序生成单一 Stack：
-
-- `visible` 决定自身是否参与绘制和输入；
-- 顶部可见 `opaque` entry 使下方 entry `occluded`；
-- `maintain_state = true` 时下方/隐藏内容保留 State，通过 `Offstage` 禁止 paint、命中和
-  pointer regions；
-- `maintain_state = false` 时内容从 child list 移除，并在下一次 build flush 中正常 unmount；
-- `OverlayState` 发布 generation-stamped plan，分别记录 visible、occluded、paint、input
-  和 mounted 状态；
-- `remove()`、visibility/opaque/maintain_state 变化和 `mark_needs_build()` 都通过
-  OverlayState 的唯一 authoritative entry list 驱动 reconciliation。
+Overlay 与 Theatre 共用同一类对象。Entry 的可见性、遮挡和 `maintain_state` 决定
+挂载、绘制与输入资格。[Entry 生命周期](details/NAVIGATION.md#overlayentry-与-theatre)
 
 ## 逻辑导航
 
-`Navigator` 通过 `NavigatorScope` 在同一 Theatre 管理 Route entries。`Page` 是不可变的
-key、class 和 builder 描述，builder 在 route entry 挂载后执行。`Route` 持有 entry、
-状态和 `RouteResult`。相同 Page class 和 key 复用 Route 与内容 Element，变更 class
-或 key 创建 Route，重复 key 被拒绝。
-
-`push` 追加 Page。`pop(value)` 先移除当前 Page，在 build flush 卸载 entries 后依次
-执行 `on_pop`、完成一次 result、执行 `on_dispose`。空根不处理 pop 或 ESC。
-`PopupPage` 生成一对 barrier/content entries。可关闭的 `ModalBarrier` 触发 pop，
-否则只消费所属区域的输入。宿主负责 ESC 接线，焦点遍历、restoration 等能力见路线图。
-[导航实现](../../lib/src/widgets/navigation.lua) · [导航回归](../../test/test_navigation.lua) ·
-[输入接线](INPUT.md#输入-section-分区) · [路线图](ROADMAP.md#逻辑页面与-host-layers)
+Navigator 在同一 Theatre 管理 Page、Route 和 Popup 的 barrier 与内容。Route 的结果在
+Entry 卸载后交付。[导航与完成通知](details/NAVIGATION.md#逻辑导航)
 
 ## BuildContext、Provider 与播放器状态
 
-当前 `BuildContext` 是 `Element` 的类型别名，并支持基于精确运行时 class identity 的
-InheritedWidget 查询：监听式 `depend_on_inherited_widget_of_exact_type()` 和非监听式
-`get_inherited_widget_of_exact_type()`。`lib/src/widgets/provider.lua` 在此基础上提供稳定的
-`Provider.of(context)` / `Provider.maybe_of(context)` 入口；具体 Provider 可以通过
-`SomeProvider.of(context)` 和 `SomeProvider.maybe_of(context)` 查询最近的同类祖先。
-
-监听式查询只允许在 `build()` 或 `did_change_dependencies()` 中使用。`read()` 和
-`maybe_read()` 在已挂载且未进入 dispose 的 context 中读取最近同类祖先，不建立依赖，
-适合 `init_state` 和事件回调。查询返回 Provider Widget。State 首次挂载和已有依赖变化
-都会经过 `did_change_dependencies()`，后续更新进入正常 build/dirty 管线。
-[播放器状态传播](PLAYER.md#当前状态传播)
+监听式查询仅在 build 和依赖更新时使用。非监听式查询只读取已挂载、未进入 dispose 的
+context。框架按精确运行时类型查找最近 Provider。
+[查询契约](details/WIDGET_RUNTIME.md#buildcontextprovider-与播放器状态) ·
+[播放器快照](details/PLAYER_STATE.md#当前状态传播)
 
 ## 新控件检查表
 
-- 选项表有 `_TypeNameOptions` 类型，构造器不修改调用方表。
-- Widget 字段只保存声明式配置，副作用放到事件或 State 生命周期。
-- 对应 RenderObject setter 正确区分 layout 和 paint dirty。
-- 独立模块、聚合入口和 `std.class` identity 有测试。
-- 需要 host 能力时通过回调、State 或 Define module 注入，不 require `mp`。
+- 在所属层声明类型与构造选项，保持配置不可变。
+- 将副作用放进事件或 State 生命周期，由 RenderObject setter 分类失效。
+- 补公共入口、模块 README、行为测试和 direct/collector 身份检查。
+- 通过回调、State 或 Define 包注入所需宿主服务。

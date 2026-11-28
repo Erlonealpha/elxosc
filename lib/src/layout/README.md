@@ -4,7 +4,7 @@
 and intentionally small.
 
 Source modules load as `src.layout.*`; the host-independent collector is
-[`lib/layout.lua](../../layout.lua), available through `require 'layout'`.
+[`lib/layout.lua`](../../layout.lua), available through `require 'layout'`.
 
 ## Public entry points
 
@@ -20,5 +20,4 @@ The protocol is one-way: constraints go down, sizes go up, and the parent positi
 children. Layout code must distinguish `unbounded()` (`0..∞`) from Flutter-style
 `expand()` (tightly infinite before parent enforcement).
 
-See [rendering](../../../dev/design/RENDERING.md) and the archived constraint comparison in
-[`dev/design/old/DESIGN_CONSTRAINTS.md`](../../../dev/design/old/DESIGN_CONSTRAINTS.md).
+See [layout constraints](../../../dev/design/details/RENDER_PIPELINE.md#约束布局).

@@ -6,8 +6,8 @@ elxosc is a LuaJIT UI framework for mpv/mpv.net. For a first look, read
 [Design overview](dev/design/DESIGN.md). For a specific change, use its
 [task index](dev/design/DESIGN.md#按任务查设计) to open the owning section and
 module README. For Lua changes, check [code style](codestyle.md) and the required
-checks below. Verify current behavior against code and tests. Historical decisions
-are in [old design](dev/design/old/).
+checks below. Topic pages document the mechanisms and edge cases.
+[Detailed design](dev/design/details/README.md)
 
 ## 2. Repository map
 
@@ -31,7 +31,7 @@ fixtures live in `test/`, and development utilities in `tools/`.
   independent of Material, which supplies the styled controls and their defaults.
 - Use bare, dot-separated require names and keep dependencies acyclic.
   Collectors reexport source members with the same class identity. Applications
-  use `player.src.*` and `define.src.*`. [Module loading](dev/design/ARCHITECTURE.md#模块加载)
+  use `player.src.*` and `define.src.*`. [Module loading](dev/design/details/MODULE_LOADING.md#模块加载)
 
 ## 4. Non-negotiable framework contracts
 
@@ -100,10 +100,11 @@ and revalidate elxosc before updating its gitlink. [Runner ownership](dev/design
 
 ## 8. Documentation and commits
 
-Keep current architecture, observable contracts and technical rationale in
-`dev/design/`. For a new major module, add a README, an entry in the owning design,
-and loading and collector-identity tests. Use `ROADMAP.md` for
-capability gaps and `old/` for historical decisions.
+Keep ownership, core contracts and support boundaries in the direction pages
+under `dev/design/`. Put detailed mechanisms and rationale in `dev/design/details/`
+and link them from the owning page. Use `ROADMAP.md` for capability gaps.
+For a new major module, add a README, an entry in the owning design, and loading
+and collector-identity tests. Verify current behavior against code and tests.
 
 Keep investigations, implementation decisions, and actual commands, versions,
 results, failures and untested scope in the local `.plan` work or acceptance

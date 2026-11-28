@@ -32,7 +32,8 @@ the same classes as `player.src.*`; internal State and assembly helpers stay in 
 - `src/extension_controls.lua`: appended bottom button bars and themed buttons.
 
 The default App mounts on startup. At seal it assembles the extension contributions
-into a fresh description and updates the root. [Player Slots and button placement](../dev/design/PLAYER.md#播放器-slot)
+into a fresh description and updates the root. [Player Slots](../dev/design/PLAYER.md#播放器-slot) ·
+[Button placement](../dev/design/details/PLAYER_CONTROLS.md#扩展按钮)
 
 Time/description/file-size previews keep their allocated anchors while their
 interactive content shrinks to a measured box (or time reservation). Long content

@@ -34,17 +34,17 @@ Slot 进入应用，运行时交互由扩展自身管理，播放器数据通过
 
 | 任务 | 入口 |
 | --- | --- |
-| 查分层、依赖或模块加载 | [ARCHITECTURE.md](ARCHITECTURE.md#依赖规则) |
-| 查 Widget 生命周期、State 或基本控件 | [Element 与 State](WIDGETS.md#element-生命周期) · [控件层](WIDGETS.md#控件层) |
-| 改布局、绘制、文本或变换 | [RENDERING.md](RENDERING.md) |
-| 查布局隔离与绘制重放 | [渲染边界](RENDERING.md#布局隔离与绘制重放) |
-| 改指针区域、按键分发或 capture | [INPUT.md](INPUT.md) · [默认双击](INPUT.md#默认双击规则) |
-| 查 mpv 接线、帧循环或资源归属 | [HOST.md](HOST.md#接线与资源所有权) |
-| 查 Define 重试、贡献顺序或生产 Slot | [会话与事务](HOST.md#会话与事务) · [插槽与贡献顺序](HOST.md#插槽与贡献顺序) · [播放器 Slot](PLAYER.md#播放器-slot) |
-| 查扩展的包注册、导入和默认环境 | [导入与发布](HOST.md#导入与发布) · [mpv 传输与默认环境](HOST.md#mpv-传输与默认环境) |
-| 改播放器布局或状态更新 | [PLAYER.md](PLAYER.md) |
+| 查分层、依赖或模块加载 | [架构](ARCHITECTURE.md#依赖规则) · [模块加载](details/MODULE_LOADING.md#模块加载) |
+| 查 Widget 生命周期、State 或基本控件 | [Widget 运行时](details/WIDGET_RUNTIME.md#element-生命周期) · [控件层](WIDGETS.md#控件层) |
+| 改布局、绘制、文本或变换 | [渲染](RENDERING.md) · [文本排版](details/TEXT_LAYOUT.md) |
+| 查布局隔离与绘制重放 | [渲染边界](details/RENDER_PIPELINE.md#布局隔离与绘制重放) |
+| 改指针区域、按键分发或 capture | [输入方向](INPUT.md) · [分发与 capture](details/INPUT_ROUTING.md#事件模型) |
+| 查 mpv 接线、帧循环或资源归属 | [资源所有权](HOST.md#接线与资源所有权) · [帧循环](HOST.md#app-帧循环) |
+| 查 Define 重试、贡献顺序或生产 Slot | [会话与事务](details/DEFINE.md#会话与事务) · [插槽与贡献顺序](details/DEFINE.md#插槽与贡献顺序) · [播放器 Slot](PLAYER.md#播放器-slot) |
+| 查扩展的包注册、导入和默认环境 | [导入与发布](details/DEFINE.md#导入与发布) · [mpv 传输与默认环境](details/DEFINE.md#mpv-传输与默认环境) |
+| 改播放器布局或状态更新 | [播放器方向](PLAYER.md) · [默认布局](details/PLAYER_CONTROLS.md#默认应用与布局) · [状态传播](details/PLAYER_STATE.md#当前状态传播) |
 | 选验证范围或运行测试 | [TESTING.md](TESTING.md#测试范围选择) · [test/README.md](../../test/README.md#running) |
 | 了解能力缺口 | [ROADMAP.md](ROADMAP.md) |
 
-方向文档维护各自负责的契约，代码和测试可用于核对当前行为。模块 README 提供代码入口，
-历史设计见 [old/](old/)。
+方向文档提供当前契约和适用范围，专题页记录机制、例外和具体行为。
+源码入口见模块 README。[详细设计索引](details/README.md)

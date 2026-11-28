@@ -33,7 +33,7 @@ local controls = exports.get('controls')
 ```
 
 `package_catalog.collect()` returns the explicit framework inventory.
-[Export and catalog contracts](../dev/design/ARCHITECTURE.md#静态导出与-catalog)
+[Export and catalog contracts](../dev/design/details/MODULE_LOADING.md#静态导出与-catalog)
 
 `module_loader.install(root)` supports public collectors and canonical sources,
 including dot/slash paths, `.lua` suffixes and explicit `init` aliases. Application

@@ -1,0 +1,113 @@
+# 约束、帧管线与渲染边界
+
+本页记录 RenderObject 布局、失效、局部准备和重放的规则。[渲染方向](../RENDERING.md)
+
+## 约束布局
+
+布局遵循三个方向：**Constraints go down. Sizes go up. Parent sets position.**
+`Constraints` 的四个边界必须归一，可用 `math.huge` 表示无界。RenderObject 必须在输入
+约束内完成布局，非法或无穷的报告尺寸在布局边界拒绝。
+
+- `unbounded()` 表示 `0..∞`。
+- `expand()` 表示 Flutter 语义的紧无穷，只有与父约束合并后才会落地。
+- `enforce()` 将四个边界夹入附加约束的范围，`tighten()` 将指定轴收紧到范围内最接近的目标值。
+- 子节点的局部尺寸不因绘制偏移自动变大；父节点决定是否裁剪和是否扩大命中区域。
+- `Stack` 的 `Positioned` parent data 由父节点根据有限 root constraints 计算 child size 和
+  offset；同一 offset 同时进入 paint、hit test 和 RegionSnapshot，不把 ASS absolute
+  coordinates 暴露给 Widget。
+
+`FittedBox` 使用源/目标盒映射；`TransformBox` 保留子节点原布局尺寸；
+`LayoutScaleBox` 把正轴向缩放纳入约束逆映射和最终报告尺寸。三者的区别是公共
+语义，不能通过一个通用 scale 属性模糊掉。
+
+## RenderObject 和 dirty
+
+RenderObject 实例跨帧存活。setter 必须在属性边界验证值并选择最小失效范围：
+
+| 属性 | 失效 |
+| --- | --- |
+| 平移、视觉偏移、颜色、纯绘制 scale、clip、subtree opacity | paint |
+| 宽高、padding、约束、字号、行距、布局 scale | layout + paint |
+| Widget 子树结构 | build，再按结果 layout/paint |
+
+动画控制器不决定 dirty 类别；目标 RenderObject 的 setter 决定。动画监听在节点
+脱离 owner 时必须解除，替换 controller/tween 时必须移除旧监听。
+
+`OffsetBox` 的平移和 `TransformBox` 的平移、缩放只影响绘制与输入逆映射。
+`LayoutScaleBox` 的缩放同时失效布局和绘制。其 alignment 若改变命中坐标，也要使
+输入区域快照失效。[输入和绘制的变换](#输入和绘制的变换)
+
+## PipelineOwner 和 PaintingContext
+
+`PipelineOwner` 是 RenderObject pipeline 的规范名称；当前单根实现由
+`lib/src/render/pipeline_owner.lua` 重导出既有 `RenderOwner` class，两个入口保持相同 identity。
+它负责 viewport、layout/paint dirty、`flush_layout()`、`flush_paint()` 和 visual update
+通知；每个 attached WidgetTree 拥有自己的 PipelineOwner。通用命中路径、hover/capture
+仍归此 owner，mpv input section 和失焦/隐藏/resize 等取消策略及 presenter 归 host。
+RenderObject 父节点将子节点的布局位置写入 `parent_data.offset`，绘制使用 Canvas 原语，
+布局与命中只依赖逻辑几何。
+
+RenderObject 的 paint 边界使用 `PaintingContext`：context 持有当前 Canvas，统一 child
+paint、offset、clip 和 save/restore；现有 Canvas 入口仍可直接调用。它不是
+Flutter Layer tree，不暴露 ASS `Layer`/`ReadOrder`，不改变布局或 hit testing。
+
+内置变换节点也通过 `paint_child` 遍历；`with_save`/`clip_rect_and_paint` 在子绘制或
+clip 抛错时仍 restore；`with_opacity` 使用同一 save/restore 边界应用 backend-neutral
+子树 alpha，不改变布局、命中或 pointer regions。Record/ASS 等价、命中不变和异常后的
+画布状态都有离线回归。
+
+当前 frame 顺序为：transient/ticker → Widget build scopes → inactive finalize → layout
+→ 局部prepare → input region snapshot → PaintingContext paint → presenter → post-frame callbacks。
+RenderOwner.schedule_prepare按稳定callback合并、有序执行，cancel_prepare用于卸载清理。
+layout即使无布局dirty也flush_prepare；准备不改父约束/尺寸，不触发整树layout。
+flush_prepare处理入队时的队列快照，准备中再次入队留到下一次flush，失败保留首错并执行其余项。
+当前每个 production owner scope 仍只支持一个 root 和一个 Canvas；Binding
+composition 不因 attached owner scope 增加而复制。
+
+宿主 App 用共享 Binding composition 挂载自己的树，持有各树的 Scheduler、Canvas 与
+presenter。`host/mpv_primitives.lua` 提供时钟和 presenter 适配器，资源由 App 清理。
+`MpFrameClock` 将同一轮请求合并到一个 timer，App 采用 mpv 的 `estimated-display-fps`
+或 `display-fps` 设置最小帧间隔。[宿主接线](../HOST.md#app-帧循环)
+
+## 输入和绘制的变换
+
+绘制变换必须有对应的输入逆映射：`OffsetBox`、`TransformBox`、`FittedBox` 和
+缩放盒都要覆盖 `hit_test`/`pointer_path` 的局部坐标转换。内容画到布局盒外不自动
+意味着它可点击；clip 和父节点命中边界仍然有效。
+
+## 布局隔离与绘制重放
+
+局部队列和保留命令预算由当前 PipelineOwner 管理。Canvas 提供私有能力检测，渲染边界
+沿用通用绘制契约，保留命令的实现与具体后端隔离。
+
+`RenderRelayoutBoundary` 与基础
+`RelayoutBoundary({child, key})` 是单 child 透明包装；只在最后一次成功布局收到有限
+双轴 tight Constraints 时截断 descendant layout dirty。loose/unbounded 保守传播，
+边界保持原来的尺寸和裁剪语义，目前以该约束条件判断独立性。将整个 Align 等定位父节点
+包在边界内可保持其内部尺寸依赖。owner 按浅到深处理去重的局部队列，detach/reparent 后
+重新检查约束和归属。
+局部布局仍失效 paint 和 input，布局干净时也会调用 `flush_prepare()`。
+最后约束保存四个值；同对象字段变化也重新布局。layout/paint 失败保留 retry dirty，
+执行中再次 dirty 留给后续处理，不被成功收尾覆盖。
+
+`RenderRepaintBoundary`/`RepaintBoundary({child, key})` 保留私有逻辑命令，按原绘制位置
+加入同一 Canvas。offset、transform、clip、opacity、font、subpixel 或 backend 环境变化时
+完整绘制，避免重排浮点运算。内层 dirty 会失效外层片段，外层重建时干净的内层仍可重放。
+未知 backend 或 operation、自定义 painter、未支持的子类和直接覆盖的方法均走完整绘制。
+已知 built-in node 的绘制源值与已录制参数按值检查；保存快照不能代替源变化检测。
+自定义 painter 闭包的外部状态不可推断，任何未来 opt-in 必须明确通知合同。
+单边界64KiB/4096commands、owner1MiB/65536commands限制估计的私有数据量和命令数；
+估计值不等于Lua/native allocator总量。超限/不支持不保留，detach/root replacement释放。
+ASS 后端会对重放的逻辑命令重新编码。源值检查和逻辑重放可能慢于直接 paint，默认
+播放器未启用边界。RenderCustomPaint、Slider 和 Timeline 当前完整绘制。
+生产使用位置须经过同环境 benchmark、逐事件输出等价和输入/布局回归。
+[边界回归](../../../test/test_flutter_runtime/test_boundaries.lua) · [测量方法](../../../tools/README.md#hover-probes)
+
+### 保留范围
+
+当前边界使用有限约束和私有逻辑命令。已编码 ASS 缓存、Flutter engine Layer 和任意尺寸
+独立推断属于尚未提供的能力。
+
+工具侧的静态子树 Record 重放不提供生产 boundary/cache API；真实输入坐标偏移
+仍会使 region snapshot 失效。一般子树缓存需要独立定义样式、布局、文本、变换失效
+和输入合同；输出等价与性能比较方法见 [tools/README.md](../../../tools/README.md)。

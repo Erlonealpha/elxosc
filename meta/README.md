@@ -74,4 +74,4 @@ EmmyLua when the missing type is used. These declarations provide editor hints o
 runtime exports with `mod` inside its Define payload transaction.
 
 See [architecture](../dev/design/ARCHITECTURE.md) and
-[Define protocol](../dev/design/HOST.md).
+[Define protocol](../dev/design/details/DEFINE.md#导入与发布).

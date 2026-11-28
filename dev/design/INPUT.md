@@ -1,213 +1,37 @@
-# MPV 输入区域与事件系统
+# mpv 输入区域与事件系统
 
-本文定义 `host/mpv_input.lua`、`RenderOwner` 和 `RenderGesture` 的输入边界，让 UI 控件
-精确拦截属于自己的输入，同时保留播放器背景区域的用户 `input.conf` 行为。
-
-当前支持结构化 pointer path 和独立的 KeyEvent 值对象；通用 keyboard target/focus、
-宿主 key translation 和 Gesture arena 尚未提供。能力缺口见 [ROADMAP.md](ROADMAP.md)。
-
-初始化 assembly 不改变输入 owner：Define seal 只生成一个 fresh Widget
-description，mounted WidgetTree 仍由同一个 RenderOwner 导出 regions、capture 和 section
-policy。普通 mouse move 不因 assembly 或 root swap 合成 hover；结构变化后等待下一次真实
-move，旧 capture 仍按 RenderOwner 的卸载/root replacement/shutdown 规则清理。
-
-## 当前输入接线
-
-当前宿主输入层使用 `elxosc-input`、`elxosc-wheel` 以及按区域追加编号的 section，
-按 `RenderOwner:pointer_regions()` 导出的 root-space 区域来启用或禁用。它已经支持
-鼠标移动、离开、左右/中键、滚轮、双击和 pointer capture。Host 现在把这些事件
-转换为带有 button、held buttons、wheel delta、click count、pointer id、source 和
-timestamp 的 `PointerEvent`；`data` 仍保留为兼容 payload。
-
-控件区域遇到用户配置的 `mbtn_left_dbl` 时，mpv 可能执行例如
-`cycle fullscreen`。仅在 Lua 层收到一次普通 down/up 不能可靠地表达“这个区域已经
-消费双击”，因此当前 section 必须显式声明并处理 `mbtn_left_dbl`。
+RenderOwner 处理树内命中、分发与 capture。MpInput 将区域与结构化事件接到 mpv。
+[输入源码](../../host/mpv_input.lua)
 
 ## 输入区域模型
 
-框架负责导出后端无关的命中区域和策略；host 负责将这些区域换算并提交给 mpv。
-完成布局和本帧变换更新后产生快照，不在框架中调用 `mp.set_mouse_area`：
-
-```text
-RenderObject tree
-    → visible interactive nodes
-    → root-space Rect list + section policy
-    → logical OSD to mpv window coordinate conversion
-    → mp.set_mouse_area(..., section)
-```
-
-区域快照只在以下条件变化时更新：
-
-- layout 或 viewport/OSD 尺寸变化；
-- paint-only offset/scale、clip 或有效命中边界变化（不能只监听 layout dirty）；
-- Widget 的可见性或交互能力变化；
-- Page/OverlayEntry 的顺序、遮挡或 modal 内容变化；
-- input policy 或配置变化。
-
-普通 mouse move 不应重建整个区域集合；但鼠标位置仍可用于精确命中与 section 选择。
-快照必须与当前输入逆变换、有效祖先命中边界和 clip 一致；不得把分离的按钮粗暴并成
-一个包围盒，导致中间原本可透传的空隙也被吞掉。
-
-当前目标版本的 mpv 输入实现中，一个 section 只保存一个 `mp_rect`；重复调用
-`mp.set_mouse_area()` 会替换该 section 的矩形，而不是追加多个矩形。因此当前
-实现使用一个区域对应一个 section，例如 `elxosc-input`、`elxosc-input-2`，并对
-wheel 区域使用对应的 `elxosc-wheel` 编号，以保留区域空隙、前后层遮挡和拖动 capture。
-窗口与 OSD 坐标关系、像素边界取整、零尺寸窗口保护，以及 `force`/exclusive 的实际
-优先级需要针对目标宿主验证，不能从 stub 推断所有平台行为。
-
-## 三类节点
-
-### Passive
-
-Root、Column、Row、Padding、Align、Stack 等根节点、排版节点和纯装饰节点默认是
-passive：
-
-- 不声明 `wants_pointer`；
-- 不创建自己的 mouse area；
-- 不阻止该区域的 mpv 默认绑定；
-- 只让命中路径继续到真正的 interactive 子节点。
-
-这里的 passive 是“节点自身不处理”，不是 `IgnorePointer` 式的整棵子树跳过。
-例如全屏 Root/Stack 自身不吞事件，仍允许内部 Button 命中；装饰层也不能仅因
-覆盖整个 viewport 就挡住下层控件。
-
-### Interactive
-
-Button、GestureDetector、Slider、时间线和其他可操作控件是 interactive：
-
-- 明确声明需要的 down/up/move/wheel/double-click 事件；
-- 声明自己的 root-space 区域，由 host 区域管理器分配对应 section；
-- 处理声明的事件并按需要请求 capture；
-- 默认消费该区域内的相关 mpv mouse binding。
-
-### Exclusive
-
-菜单、对话框、拖拽层和 modal overlay 可以声明 exclusive：
-
-- 启用带 exclusive 语义的 section 或等价 host policy；
-- 阻止区域内不属于当前 modal 的事件穿透到播放器；
-- 关闭时清除 area、capture、hover 和 section 状态。
-
-`overlay.z` 只决定视觉层顺序，不自动使 overlay exclusive；输入策略必须显式声明。
-框架中的 modal/exclusive 不等于直接给 mpv section 加 `exclusive` flag；该 flag
-还可能屏蔽本来未声明的键盘绑定。区域拦截与键盘焦点作用域必须分别验证和管理。
+框架在布局、变换与可见性更新后导出 root-space 区域，宿主换算坐标并更新 mouse area。
+排版和装饰节点默认保持被动，交互节点声明自己的区域，modal 拦截由输入策略显式定义。
+背景和分离区域之间的空隙保留用户绑定。
+[区域模型与节点策略](details/INPUT_ROUTING.md#输入区域模型)
 
 ## 默认双击规则
 
-默认规则如下：
-
-1. interactive 控件的 section 显式绑定 `mbtn_left_dbl`，默认处理为 ignore/consume；
-2. 控件没有 double-click handler 时，不产生额外的 UI 回调；
-3. 保留宿主实际交付的正常 down/up，不为双击额外合成 click，也不默认延迟单击；
-4. UI 空白区和视频背景区没有 interactive area，用户的 `input.conf` 双击行为继续
-   生效；
-5. 显式 double-click handler 与普通 click 的互斥需要由控件另行定义；普通按钮快速
-   点击可能仍产生多次正常 click，这不等于双击事件额外触发业务回调。
-
-mpv 在选定 section 时决定是否触发默认绑定。区域间的空隙与背景都保留透传。
-[事件分发与默认绑定](#事件模型) · [真实双击用例](../../test/real_host/test_button_input.py)
+交互区域通过 section 显式认领 `mbtn_left_dbl`，背景走用户的 `input.conf`。宿主选定
+section 时就决定默认绑定，框架保留收到的正常 down/up。
+[完整双击规则](details/INPUT_ROUTING.md#默认双击规则) ·
+[真实双击用例](../../test/real_host/test_button_input.py)
 
 ## 输入 section 分区
 
-当前 `MpInput` 使用基础名称加编号的区域 section，并单独管理导航 ESC：
-
-| Section | 用途 | 默认行为 |
-| --- | --- | --- |
-| `elxosc-input`、`elxosc-input-N` | Button、时间线、标题栏及其他交互区域 | 仅在区域内消费声明的鼠标事件 |
-| `elxosc-wheel`、`elxosc-wheel-N` | 声明滚轮能力的区域 | 仅在区域内消费对应滚轮事件 |
-| `elxosc-navigation` | 逻辑返回 | 当前 App 有可处理返回的 State 或可 pop 的 Navigator 时启用 ESC |
-
-mouse move/leave 的观察与应用 activity 路由不依赖全屏交互区域。显示监听、窗口拖动、
-modal 与键盘焦点是不同职责；它们不因表中的普通输入 section 自动成为独立 section。
-普通控件不默认允许窗口拖动；`allow-vo-dragging`、`allow-hide-cursor` 必须按区域职责配置。
-
-activity 由应用可见性策略消费，不通过全屏 interactive region
-拦截点击。默认播放器的 `AutoHide` 可分别配置 bottom hover zone 和 top hover zone；
-ModernX 方向默认使用 bottom 175px、top 40px 逻辑高度，应用组合层按 Main scale 转换为
-display-space 高度；两个区域均采用半开区间，中心区域不
-唤醒隐藏 Main，并在 Main 已显示时由 zone 外 activity 隐藏 Main。top zone 的启用条件由
-播放器配置/窗口状态提供，通用 AutoHide 不读取 mpv；没有坐标的键盘或宿主 activity
-保持原有的全局唤醒语义。
-
-所有 section 在初始化和关闭时清理旧 mouse area；不可见 layer 不留旧区域或 enable
-状态。只移除本应用拥有的 section/observer，不修改用户 `input.conf`。移出窗口时取消
-capture 是当前 MpInput 的产品策略；resize、Popup 出现和 Main 隐藏不构成通用取消规则。
-
-### RegionSnapshot 与 section cache
-
-单 RenderOwner 按 input generation 缓存 `RegionSnapshot`，快照复制 root-space rect、
-目标和事件资格。布局、树结构和 visibility 变化使快照失效；paint-only transform 与输入能力
-setter 显式调用 `mark_needs_input()`，普通颜色变化和无状态改变的 mouse move 复用快照。
-`pointer_regions()` 返回快照的副本，host 不修改 owner 的缓存。
-
-MpInput 每个 section 只定义一次，按照区域的后绘制/后注册顺序启用；后启用者位于栈顶。
-几何更新只改 mouse area，不重复注册闭包或改变优先级。disable 只移除指定 section；
-区域顺序改变时才重建本应用的活动 section 顺序。capture 使用原 section 的 viewport
-区域，最后一个 button 释放后恢复区域 policy。更新同时验证 capture 目标仍属于当前树，
-不能让卸载后的全窗口 section 残留。区域更新不对静止鼠标合成 hover，下一次真实
-move 才重新命中；目标卸载只做生命周期清理。
+普通事件使用 `elxosc-input`，滚轮使用 `elxosc-wheel`，可按区域追加编号。
+`elxosc-navigation` 处理 App 当前可消费的 ESC。
+[section 与快照生命周期](details/INPUT_ROUTING.md#输入-section-分区)
 
 ## 事件模型
 
-boolean `handled` 不能区分“业务已处理”“请求 capture”和“停止传播”。当前
-`RenderOwner:dispatch_pointer_result()` 返回以下结构，并由 `dispatch_pointer()`
-保留旧 boolean 兼容入口：
-
-```lua
-{
-    handled = true,
-    capture = true,
-    stop_propagation = true,
-}
-```
-
-**mpv 的默认绑定在选择 section 时就已决定**；Lua callback 返回 false 不能重放到
-`input.conf`，一个事后的 `prevent_default` 字段也不能控制 mpv 已经选中的命令。
-因此 host 默认行为由区域/事件族的事前 claim policy 决定，和树内 dispatch result
-分开。不复制 `input-bindings` 命令作为一般回退，也不递归注入相同按键。
-
-`RenderObject:on_pointer_event(event, local_point)` 可以读取结构化事件；其中
-`event.point` 是 root-space，`local_point` 是当前目标坐标。默认实现调用旧的
-`on_pointer(event_type, local_point, legacy_data)`，所以现有 Gesture/Button 不需要
-立即迁移。
-
-`PointerEvent` 的字段和边界已经固定，不再继续扩张 `data`：
-
-| 字段 | 语义 |
-| --- | --- |
-| `type` | down/up/move/cancel/wheel，以及明确的双击语义；hover 由路由器管理 |
-| `point` | root-space 坐标；分发时另提供 target local 坐标 |
-| `pointer_id`, `button`, `buttons` | 指针标识、变化的键和按住的键集合 |
-| `click_count` | 宿主已报告的点击次数，不无依据地合成多击 |
-| `delta_x`, `delta_y` | 双轴滚轮/移动量，单位在适配契约中固定 |
-| `modifiers` | shift/ctrl/alt/meta；当前 mpv Lua binding 没有可靠的 modifier 来源，host 暂留 nil |
-| `source`, `timestamp` | 输入来源和单调时间；当前 source 只接受 `mouse` |
-
-Keyboard 不伪装成 PointerEvent，当前已经提供独立的 `KeyEvent` 值对象，包含
-key、down/up/press、modifier、repeat 和 timestamp，并在构造边界校验和复制 modifier
-快照。宿主通过独立 section 将 ESC 交给 App 指定的 State；未消费时回退至 Navigator。
-框架尚无通用 keyboard target、focus owner、焦点遍历、全局 key policy 和 Gesture arena。
-
-capture 归属包含当前 owner、target 和按键序列；在 capture 期间优先投递到原目标，
-不能因为移到另一个 entry 就重新命中。当前 legacy local point 在区域外为 nil；root-space
-event.point 仍有效。框架保证 target 卸载、root replacement、shutdown 时 cancel，并按
-button 消耗旧序列剩余的 up，不投递给替代目标。其他取消时机属于 host/控件策略。
-最后一个捕获 button 释放后才结束 capture；鼠标静止时不因布局变化主动合成 hover。
-
-真实 move 另外在当前命中路径上调用 `RenderObject:on_hover_move(local_point, event)`；
-`GestureHandlers.on_hover_move` 暴露这个观察入口，捕获期间仍可更新 tooltip 等 hover
-反馈。该回调没有 DispatchResult，不消费事件，也不改变 capture 目标；普通 move/up
-仍按原分发规则投递。移出命中路径后执行 leave，不向区域外 hover observer 投递坐标。
+PointerEvent 携带根坐标，分发时同时给出目标局部坐标。树内处理结果标记 handled、
+capture 和 stop_propagation。框架在捕获期间优先投递到原目标，卸载、根替换或 shutdown
+时取消旧序列。布局变动后等待真实 move 更新 hover。键盘事件使用独立 KeyEvent。
+[分发、capture 和 hover](details/INPUT_ROUTING.md#事件模型) ·
+[输入能力缺口](ROADMAP.md#输入与交互)
 
 ## 回归要求
 
-- Button 区域双击不会执行用户 `input.conf` 的 fullscreen；
-- 没有 interactive region 的背景仍可执行用户默认双击；
-- Root、Column、Row、Padding、Align 等排版节点默认不吞输入；
-- input area 随 layout、paint-only transform、clip、OSD resize、visibility 和层级变化更新；
-- pointer capture 在移出后仍能收到 up/cancel；
-- 目标卸载、root replacement 和 shutdown 取消 capture 并清理旧序列；隐藏或遮挡内容
-  移除交互区域，capture 的额外取消时机遵循 host/控件策略；
-- mpv stub 和真实 host 都覆盖双击拦截、区域间空隙透传和坐标缩放；
-- 真实输入回归经过 mpv 的按键解析/section 选择，而非只用 script-message 直调
-  RenderOwner；原先的注入式 Button 测试不能单独证明默认绑定不穿透。
+区域、事件和 capture 可用离线与 mpv stub 验证。默认绑定和区域透传须经过真实 mpv 的
+按键选择和 section 路由。[输入回归](details/INPUT_ROUTING.md#回归要求)
