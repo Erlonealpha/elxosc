@@ -6,9 +6,8 @@ WindowLayer 与同一 logical root 内 OverlayEntry 的组合方式。
 
 ## 当前组织
 
-player 拥有媒体状态、动作和默认 UI，Define 拥有初始化贡献协议；二者不属于 lib。
-通用 WidgetsApp 与 host App 不默认加载或订阅 player。路径和资源边界见
-[DESIGN.md](DESIGN.md#目录与模块入口)，测试策略见 [TESTING.md](TESTING.md)。
+player 拥有媒体状态、动作和默认 UI，Define 拥有初始化贡献协议。通用 App 的媒体接线
+由播放器适配器提供。[分层与依赖](ARCHITECTURE.md#依赖规则)
 
 ## 播放器所有权
 
@@ -36,31 +35,45 @@ tooltip 和按钮样式；入口规则见 [架构](ARCHITECTURE.md)。
 
 ## 应用构成
 
-当前结构如下：
-
 ```text
 PlayerApp
-├── Theme / PlayerTheme / HostActionsScope / WidgetsApp（DisplayScope / DefaultTextStyle）
-└── DefaultApp
-    └── Theatre（单一逻辑 owner）
-        ├── ExtensionEntry
-        ├── MainEntry → AutoHide → Main
-        └── WindowLayer
+└── Theme → PlayerTheme → HostActionsScope
+    └── WidgetsApp（DisplayScope / DefaultTextStyle）
+        └── PlayerScope（宿主提供 Store 时）
+            └── DefaultApp
+                └── Theatre
+                    ├── ExtensionEntry
+                    ├── MainEntry → AutoHide → Main
+                    └── WindowLayer
 ```
 
-`Main` 是播放器内置固定 UI 的所有者；标题栏、窗口控制、底部 metadata、时间线
+`DefaultApp` 是可替换的播放器应用根。`Main` 拥有内置 UI，标题栏、窗口控制、底部 metadata、时间线
 和播放控制由播放器定义，统一正数 scale 只负责布局外层缩放，控制器内部使用
 `PlayerThemeData` 的 root-relative `Stack`/`Positioned` 几何。`ExtensionEntry` 接受受控扩展
 内容；未贡献时 `WindowLayer` 为空，应用可以显式提供逻辑页面 owner，不创建额外
-presenter/root。开发 Demo 的 Navigator 由 Define 注入的 WindowLayer 内容拥有。
+presenter/root。空 WindowLayer 返回 `SizedBox.shrink()`。开发 Demo 的 Navigator 由扩展
+内容持有。
 
-当前默认入口公开 `app.extension`、`app.window_layer`（`set`/`replace`）与
-`player.controls.left`、`player.controls.right`（仅 `append`）四个 Define/Slot 入口。
-底部左右扩展允许多个 scope 按注册顺序添加按钮，每个占 24×24 逻辑按钮格、45 逻辑像素
+`AutoHide` 只包裹 MainEntry。淡出完成前仍绘制 Main，保留命中、pointer regions 和当前
+capture。完成时通过 `RenderOpacity.hidden` 停止绘制和命中，`maintain_state=false` 时
+在后续 build pass 卸载 Main。淡入先恢复 `hidden=false`，再逐帧更新 alpha。Extension 和
+WindowLayer 的 State 由各自的 entry 持有。
+
+### 播放器 Slot
+
+| Slot | 操作 | 内容 |
+| --- | --- | --- |
+| `app.extension` | `set`（默认）、`replace` | Extension 区域的 Widget |
+| `app.window_layer` | `set`（默认）、`replace` | WindowLayer 的 Widget，可包含逻辑页面 |
+| `player.controls.left` | `append` | 左侧控制按钮 |
+| `player.controls.right` | `append` | 右侧控制按钮 |
+
+左右按钮可以来自多个 scope。使用默认位置和优先级时按登记顺序追加，显式顺序遵循
+[插槽与贡献顺序](HOST.md#插槽与贡献顺序)。每个按钮占 24×24 逻辑按钮格、45 逻辑像素
 步长。左侧从音量控件后向内追加，右侧从置顶按钮左侧向内追加，后续右侧内置控件向左
 顺移。空贡献不占空间；组与中央播放控件之间保留 21px，空间不足时隐藏该组。
-按钮继承 Main scale、AutoHide 和默认控制器生命周期；贡献内容自己拥有运行时行为，
-Define 仍仅执行一次。原 `player.controls.extra_right_control` 单按钮入口已移除。
+按钮继承 Main scale、AutoHide 和默认控制器生命周期。贡献内容自己管理运行时行为。
+原 `player.controls.extra_right_control` 单按钮入口已移除。
 
 `PlayerControlBar` 拷贝 `children`，负责固定按钮格；`PlayerControlButton` 提供图标、点击
 回调与 enabled 状态，复用 Main 的主题、hover/pressed/glow/disabled 样式。直接构造 Main
@@ -69,10 +82,6 @@ Define 仍仅执行一次。原 `player.controls.extra_right_control` 单按钮�
 
 Main 标题栏、窗口控制和底部播放器骨架不是扩展的隐式 target；它们只能
 由播放器入口或未来另行批准的应用组合提供。
-
-`AutoHide` 只包裹 MainEntry。Main 的 fade-out 在完成前保持绘制、命中和 pointer regions；
-完成后由 opacity render object 禁止绘制、命中和 pointer regions。`maintain_state=false` 只
-在 fade 完成后的 build pass 卸载 Main；ExtensionEntry 的 Element/State 不被卸载或重置。
 
 ## ModernX 默认播放器
 
@@ -126,9 +135,11 @@ host overlay、focus/IME 和非批准第三方脚本 UI 仍未实现。240 Hz �
 旧 `player/src/composition.lua` 三行三列 scaffold、九个固定 id 和 `more` 已从当前生产入口删除。
 Navigator/Route 显式管理页面；host-level 多 overlay 尚未提供。
 
-Main 的唤醒区按 uniform scale 换算；顶部控件位于 0～30px
-逻辑行；hover glow 使用额外模糊字形，不可用控件使用 alpha 215；音量 0 对应
-`volume_mute`，静音对应 `volume_off`。上下渐变源位于 viewport 外并覆盖水平边界。
+应用组合按 Main 的实际 uniform scale 将唤醒区换算到 display space，AutoHide 消费
+换算后的区域。顶部控件位于 0～30px 逻辑行，上下渐变源位于 viewport 外并覆盖水平边界。
+按钮 hover glow 使用 `RenderText` 的 paint-only override 在原位置绘制额外模糊字形。
+文字度量与 ASS shadow 保持原值。不可用按钮以 alpha 215 保留视觉树，可以同步前景样式，
+且不注册 pointer handlers。音量 0 对应 `volume_mute`，静音对应 `volume_off`。
 Tooltip 使用控件上沿的 bottom-center anchor，文本变化先局部准备，位置变化只更新绘制，保持布局、
 输入快照和 seek capture target 不变。播放器组件按几何、控件、文本、描述和数据
 划分职责；`PlayerLayout` 的 aggregate/direct-module identity 保持一致。
@@ -155,23 +166,9 @@ thumbnail 的请求、时间标签和边框共享取整后的 host 像素坐标�
 
 ## Define 是扩展唯一入口
 
-Define 是用户扩展向播放器提供内容的唯一入口。扩展通过 Define 传入 sandboxed
-Lua 内容，当前可以：
-
-- 向 DefaultApp 暴露的初始化 Slot 提供 Widget；
-- 声明扩展自己的 StatefulWidget、配置和事件处理；
-- 使用宿主注入的受控 API 与播放器通信；
-- 在自己的 Entry 内容中管理 State 和消息生命周期。
-
-Define 本身只负责 transport、sandbox、scope、模块和内容交付。它不规定扩展内容
-的运行时行为，不替扩展决定状态机、页面内部交互、配置响应或 overlay 使用方式。
-扩展内容可以使用播放器预先提供的更新接口，也可以在 Define 允许的范围内设计
-自己的消息/API 协议。
-
-当前实现仍保持初始化期 Define 语义：每个 `scope_id` 只接受第一个成功 payload。
-贡献先 transaction staging，seal 后由一个 assembler 生成 fresh Widget description；
-Binding 只 mount/update/dispose，不能运行时 unbind、回滚或直接编辑已挂载 Widget 树。
-OverlayEntry 是 runtime State/Widget lifecycle，不是 Define 的第二条内容入口。
+扩展在初始化时向 DefaultApp 提供 Widget。挂载后的 State、页面、消息和配置响应由扩展
+管理，可使用宿主提供的受控 API。[Define 协议](HOST.md#define-与扩展内容) ·
+[播放器 Slot](#播放器-slot)
 
 ## 应用区域所有权
 
@@ -183,9 +180,8 @@ OverlayEntry 是 runtime State/Widget lifecycle，不是 Define 的第二条内�
 | `extension` | DefaultApp | 一个初始化期 Widget 内容边界，内部布局由扩展负责 |
 | `window_layer` | WindowLayer/Navigator | 空根或受控 Page/Popup 内容，不创建第二个 runtime |
 
-Main、Extension 和 WindowLayer 的初始内容在挂载前组装；WindowLayer 的运行时页面变化由
-NavigatorState 的 `push`/`pop`/`set_pages` 驱动，不重新执行 Define。同一区域冲突仍必须
-在 mount 前报告 scope、target 和 operation。
+默认应用在启动时挂载，封存后的贡献先经 Slot 组装再进入根更新。WindowLayer 的运行时
+页面变化由 NavigatorState 的 `push`、`pop` 和 `set_pages` 驱动。
 
 ## 配置和对外接口热更新
 
@@ -246,46 +242,29 @@ mpv property / host API event
 `player_store` 并把 root 放入 `PlayerScope`；通用 `App` 不承担媒体订阅。
 `MpDefine` 可以把同一个 Store 暴露为受控的 `player` module。
 
-Snapshot 使用新对象表达新状态，Store 不修改调用方数据。订阅按注册顺序执行，返回
-的句柄支持幂等 `dispose()`；App shutdown、State unmount 和 Define 扩展生命周期必须
-清理 observer/subscription。配置/API 更新不重新执行 Define 源码，也不改变 Widget
-class identity。
+Store 以替换 Snapshot 表达状态变化，保留调用方数据。订阅按注册顺序通知，返回可幂等
+`dispose()` 的句柄。PlayerScope 挂载时订阅 Store，通过 PlayerProvider 向依赖者传播
+替换后的快照，并在 State dispose 时释放订阅。宿主观察器和扩展订阅由各自的所有者清理。
+
+活的只读视图保留 backing snapshot/table。正向缓存弱化 key 和 value，反向映射只弱化 key。
+LuaJIT 的弱 key 表不具备 ephemeron 语义，带强回指的 value 会阻止旧快照回收。丢弃的
+视图可回收，仍存活的原始快照可重新生成视图。
 
 需要局部更新的消费者可以通过 `PlayerStore:subscribe_selector()` 选择播放、窗口、列表或
 metadata 子集；只有 selection 结构变化才回调。`MpPlayerContext` 的默认 property bridge
 在播放器 host 适配中使用 coalesced batch observer，相关属性在一个 Store replacement 中提交，避免
 chapter/track/window 中间快照。thumbfast、yt-dlp 等外部能力由 host adapter 发布明确的
-loading/available/error 状态；缺失能力为 unavailable，不伪造 action 成功。
+loading/available/error 状态。缺失能力为 `{ status = 'unavailable' }`。`PlayerCapability`
+让 builder 直接消费这些快照状态。
 
-Provider 语义是最小 InheritedWidget 模型，不是 `package:provider` 兼容层：
-监听式 `of` / `maybe_of` 返回 Provider Widget 并建立依赖，非监听式 `read` /
-`maybe_read` 只读取最近的精确运行时类型。State 首次挂载和依赖更新经过
-`did_change_dependencies()`；`init_state`、事件回调和 dispose 不得使用监听式查询。
+`PlayerProvider.of(context)` 返回最近的同类 Provider Widget，缺少祖先时抛错。
+`maybe_of()` 在该情况下返回 nil。[Provider 生命周期](WIDGETS.md#buildcontextprovider-与播放器状态)
 
 ## Page/Route/Navigator
 
-Navigator 是同一 logical Theatre 内的运行时页面 owner：
-
-```text
-Navigator
-└── NavigatorScope
-    └── Theatre
-        ├── Route content
-        └── PopupRoute barrier + content
-```
-
-`Page` 是不可变、惰性的 key/class/builder 描述；`Route` 保存 entry、状态和
-`RouteResult`。`NavigatorState` 按 Page class/key 对齐并复用 Route；Page class 或 key 变化
-会创建新 Route，重复 key 被拒绝。`push` 追加 Page，`pop(value)` 先移除当前 Page 并让
-Theatre 在下一次 build flush 中卸载 entries，再按顺序调用 `on_pop`、完成 result、调用
-`on_dispose`。同一个 result 只完成一次。
-
-`PopupPage` 使用一个 `PopupRoute` 生成 barrier/content 两个 entries。barrier 是真实
-`ModalBarrier` Widget：dismissible barrier 调用当前 Navigator 的 pop，非 dismissible
-barrier 仍消费其区域输入但不伪造 pop。页面默认注册 ESC；有可 pop route 时 host 才启用
-navigation section，无可 pop 内容时不抢占用户默认 ESC 绑定，KeyEvent 只在 section 已选中
-后交给 NavigatorState。当前不提供 focus traversal、Hero、restoration、browser parser、
-nested Navigator 状态恢复或复杂 transition 协商。
+WindowLayer 可以挂载由应用或扩展持有的 Navigator。生产宿主仅在当前可处理返回时接管
+ESC。页面、结果和 barrier 的完整生命周期由框架定义。
+[逻辑导航](WIDGETS.md#逻辑导航) · [输入接线](INPUT.md#输入-section-分区)
 
 ### 开发 Demo
 
@@ -306,50 +285,10 @@ nested Navigator 状态恢复或复杂 transition 协商。
 
 ## 逻辑 Overlay 与未来 host layers
 
-当前 `Overlay`/`Theatre` 是 framework 内单一 logical root 的 runtime；它不是 host-level
-`osd_overlay`，也不改变 Bind priority。一个 Entry 和内容 subtree 只有一个 owner：
-
-```text
-Theatre
-├── ExtensionEntry
-├── MainEntry
-└── WindowLayerEntry
-```
-
-Entries 按插入顺序生成一个 Stack。`visible` 控制自身 paint/input，顶层可见 `opaque`
-entry 使下方 entry occluded；`maintain_state` 决定下方内容是通过 `Offstage` 保持挂载
-还是在下一次 build flush 中 unmount/dispose。`OverlayState` 发布 generation-stamped
-plan，分别记录 visible、occluded、paint、input 和 mounted 状态。Overlay 本身不提供 Route、
-PopupRoute、barrier 或 ESC result；这些语义由 Navigator 管理，multi-surface 尚未支持。
-
-未来 host-level `OverlayHost/OverlayRegistry` 仍可管理独立命名 layer：
-
-```text
-OverlayHost
-├── main       → Canvas/RenderOwner/AssPresenter
-├── extension  → Canvas/RenderOwner/AssPresenter
-├── popup      → Canvas/RenderOwner/AssPresenter
-└── system     → Canvas/RenderOwner/AssPresenter
-```
-
-每个未来 layer 才具有独立的：
-
-- root Widget/RenderOwner；
-- ASS Canvas 和 presenter；
-- dirty/cache 状态；
-- visible、z、input policy 和生命周期；
-- create/update/remove 操作。
-
-`overlay.z` 控制未来 host presentation 的视觉优先级：数值越高的 layer 在视觉上越靠前；
-相同 z 使用稳定的注册顺序作为 tie-breaker。z 只影响呈现，不影响 Widget
-reconciliation、应用区域冲突或 Define scope 优先级。
-
-未来 host layer 的输入路由按可见且 interactive 的 layer 从高 z 到低 z 查询；选中
-layer 后使用该 layer 的 RenderOwner 路径和 capture 规则。passive layer 不应因为 z 高
-就吞掉背景输入，modal/exclusive layer 必须明确声明拦截策略。
-
-所有 host overlay 输出仍然是当前帧静态 ASS；不能使用 `\move`、`\t` 代替 FrameClock。
-未来 host layer 的更新、删除、z 调整和分辨率变化都必须可重复且有缓存策略。
+DefaultApp 的三个 Entry 共用一个 Theatre，其可见性、遮挡和保留状态沿框架生命周期更新。
+生产拼装只创建一套内容 presenter。宿主 `overlay.z` 与多层呈现的扩展方向在各自入口维护。
+[逻辑 Overlay](WIDGETS.md#overlayentry-与-theatre) · [宿主呈现](HOST.md#多层-overlay) ·
+[路线图](ROADMAP.md#逻辑页面与-host-layers)
 
 ## 回归要求
 

@@ -1,17 +1,11 @@
 # Widget、Element 与控件
 
-基础 `RepaintBoundary({child, key})` / `RelayoutBoundary({child, key})` 是 immutable
-单child描述，复用现有Element生命周期；runtime dirty、retained和局部调度归render。
-不改变布局尺寸/clip/输入或引入第二owner。Relayout只有限双轴tight有效，Repaint对
-unknown/custom保持全绘制；应用须测量后选择位置，详细合同见RENDERING。
-
-本文负责声明式 Widget 树、Element 生命周期、State rebuild、绑定和控件 API。
+本文负责声明式 Widget 树、Element 生命周期、State rebuild、基础控件和逻辑页面。
 
 ## 当前组织
 
 基础 widgets 与 Material 分层，player/Define 不属于框架目录。通用 WidgetsApp 与
-host App 不默认加载或订阅 player。路径和资源边界见
-[DESIGN.md](DESIGN.md#目录与模块入口)，扩展提示见 [meta](../../meta/README.md)。
+host App 不默认加载或订阅 player。[模块归属](ARCHITECTURE.md#分区)
 
 ## 组件归属
 
@@ -167,12 +161,9 @@ widgets 和 material collectors 只重导出独立模块成员；旧 basic/layou
 新增控件应优先创建所属层独立模块，再补 collector、模块 README 和加载/行为
 测试。
 
-生产模块表统一使用 `elxosc.mod.<canonical require>`，通过 `@namespace`/`@using` 简写。
-直接模块和 collector 保持对象 identity。`{ name, exports }` 描述保留类型化成员，
-基础 widgets 不包含 Slot/bind/DSL/player 内容；这些从 owning 包获取。
-静态包由 framework/player/Define 各自 catalog 收集，host.package_catalog 合并注册；
-默认 builtins 由 host.builtins 手选。扩展可通过 `import_as` 局部引用
-完整包。类型名前缀不改变运行时 require 或 import 包名。
+`RepaintBoundary({child, key})` 和 `RelayoutBoundary({child, key})` 是单 child 的不可变
+描述，沿用现有 Element 生命周期。局部调度、dirty 和保留命令由 render 层处理。
+[布局隔离与绘制重放](RENDERING.md#布局隔离与绘制重放)
 
 `Tooltip` 在原树中绘制 hover 标签，默认按实际 child 尺寸居中；显式 anchor/bounds
 使用同一逻辑坐标空间。标签测量只在文本/样式改变时进行，pointer 移动只标记 paint，
@@ -206,57 +197,15 @@ RangeSlider 或 SliderTheme shape API；ASS 动画仍为每帧静态输出。
 
 ## 绑定和插槽
 
-Define 的公共组合边界由 `SlotSpec` 声明。`SlotWrap(SlotSpec(...))` 只存在于
-初始化 Widget 描述中；`CompositionAssembler` 在 seal 后按当前组合树解析它，输出
-fresh Widget 描述，mounted tree 不保留 Slot wrapper。普通 Widget 的 `id`、
-`child/children` 不是自动公开的 Define target。
-
-组装复制已初始化的 Widget 数据，不再次调用 `__new`/`__init`；支持实例 direct/dict
-两种存储，使用实际元表保留类行为。普通配置表和 child 数组独立，
-class、callback、controller 及框架值对象保持引用身份；这不是 runtime owner 的克隆协议。
-
-`bind(slot_id, widget, opts)` 收集不可变 `Contribution` 快照。允许的操作是：
-
-- `replace`：最后一个有效贡献胜出，并重新读取 replacement 的 SlotSpec；
-- `set`：保留 Slot host 的组合边界，首个有效贡献生效，后来者产生诊断；
-- `append`：由 SlotSpec 处理 priority、生成 identity、数量限制和 `first`/`last`/
-  `before`/`after` 相对位置。
-
-贡献、默认值和 opts 在收集/组装时复制；caller 不能设置 append identity/key。
-非法、未知或最终 unresolved 的贡献只产生带 scope/slot/op 的诊断并忽略，不修改
-默认描述，也不执行 runtime unbind、rollback 或 root rebuild。`WidgetTree`/Binding
-只负责 mount、update、rebuild、dispose，不再接受 bind registry 或执行 apply。
+`WidgetTree` 接收已完成组装的 Widget 描述，负责挂载、更新、重建和卸载。
+Slot 声明、贡献快照及冲突规则由 Define 维护，Slot identity 独立于 Widget key。
+[插槽与贡献顺序](HOST.md#插槽与贡献顺序)
 
 ## WidgetsApp、DefaultApp、Main 与扩展区域
 
-播放器应用组合为：
-
-```text
-PlayerApp
-├── Theme / PlayerTheme / HostActionsScope
-└── WidgetsApp（DisplayScope / DefaultTextStyle）
-    └── PlayerScope（由播放器 host 适配提供）
-        └── DefaultApp
-            └── Theatre（单一逻辑 Overlay owner）
-                ├── ExtensionEntry
-                ├── MainEntry → AutoHide → Main
-                └── WindowLayer（空根或受控内容）
-```
-
-`WidgetsApp` 只提供 host-independent display/default text ambient；`host/mpv_app.lua`
-提供当前显示尺寸，`host/mpv_player_app.lua` 通过 PlayerApp 和 PlayerScope 包装主题、
-受控 actions 与媒体状态。`Text` 在没有显式 style 时读取 `DefaultTextStyle`。
-Theme 不拥有播放器状态，DisplayScope 不拥有输入 section，HostActions 也不暴露原始
-`mp` 给 Widget 层。
-
-`DefaultApp` 是可替换的播放器应用根。`Main` 负责首版 ModernX 方向的顶部标题/窗口
-控制、底部信息/时间线/播放控制和统一正数 scale；默认布局是流式布局而不是九宫格。
-`AutoHide` 只包裹 MainEntry，隐藏 Main 不卸载或重置 Extension/Page 状态。WindowLayer
-为空时返回 `SizedBox.shrink()`，不创建第二个 presenter 或 runtime root。
-
-旧三行三列 scaffold、九个固定 id 和 `more` 已从当前生产入口删除。Define/Slot 仍是
-初始化期扩展内容入口；扩展自己的 State、消息和配置/API 更新继续走正常 Widget/State/
-Provider 生命周期，不能运行时 unbind、回滚或直接编辑 mounted Widget。
+`WidgetsApp` 提供独立于宿主的 `DisplayScope` 和 `DefaultTextStyle`。`Text` 在没有显式
+style 时读取默认样式。DisplayScope 传递显示快照，输入 section 由 mpv 适配器管理。
+播放器使用 PlayerApp 包装媒体状态、主题和受控动作。[播放器应用构成](PLAYER.md#应用构成)
 
 ## OverlayEntry 与 Theatre
 
@@ -274,11 +223,19 @@ Provider 生命周期，不能运行时 unbind、回滚或直接编辑 mounted W
 - `remove()`、visibility/opaque/maintain_state 变化和 `mark_needs_build()` 都通过
   OverlayState 的唯一 authoritative entry list 驱动 reconciliation。
 
-Navigator 在同一 Theatre 上提供轻量 `Navigator`、`Page`、`Route`、`PopupRoute`、结果句柄和
-`ModalBarrier`，不创建第二个 owner、Canvas 或 surface。`Page` builder 延迟到 mounted
-route entry 中执行；相同 page class/key 复用 Route 和内容 Element，删除的 route 先从
-Theatre reconciliation 中移除，再完成 result 和 dispose。空 root Navigator 不处理
-pop/ESC；Popup 的 barrier/content 是同一 Route 的成对 entries。
+## 逻辑导航
+
+`Navigator` 通过 `NavigatorScope` 在同一 Theatre 管理 Route entries。`Page` 是不可变的
+key、class 和 builder 描述，builder 在 route entry 挂载后执行。`Route` 持有 entry、
+状态和 `RouteResult`。相同 Page class 和 key 复用 Route 与内容 Element，变更 class
+或 key 创建 Route，重复 key 被拒绝。
+
+`push` 追加 Page。`pop(value)` 先移除当前 Page，在 build flush 卸载 entries 后依次
+执行 `on_pop`、完成一次 result、执行 `on_dispose`。空根不处理 pop 或 ESC。
+`PopupPage` 生成一对 barrier/content entries。可关闭的 `ModalBarrier` 触发 pop，
+否则只消费所属区域的输入。宿主负责 ESC 接线，焦点遍历、restoration 等能力见路线图。
+[导航实现](../../lib/src/widgets/navigation.lua) · [导航回归](../../test/test_navigation.lua) ·
+[输入接线](INPUT.md#输入-section-分区) · [路线图](ROADMAP.md#逻辑页面与-host-layers)
 
 ## BuildContext、Provider 与播放器状态
 
@@ -288,29 +245,16 @@ InheritedWidget 查询：监听式 `depend_on_inherited_widget_of_exact_type()` 
 `Provider.of(context)` / `Provider.maybe_of(context)` 入口；具体 Provider 可以通过
 `SomeProvider.of(context)` 和 `SomeProvider.maybe_of(context)` 查询最近的同类祖先。
 
-player 提供 `PlayerSnapshot`、`PlayerStore`、`PlayerScope` 和 `PlayerProvider`。Store
-只替换快照，不原地修改快照；订阅按注册顺序通知，并返回可幂等 `dispose()` 的句柄。
-只读视图被调用方持有时拥有 backing snapshot/table；正向缓存同时弱化 key/value，
-反向映射只弱化 key。LuaJIT weak-key 表没有 ephemeron 语义，不能用强 value 回指
-key 的缓存保存旧快照。丢弃的视图可回收，仍存活的原始快照可重新生成只读视图。
-`PlayerScope` 在挂载时订阅 Store，在 State dispose 时清理订阅，再通过
-`PlayerProvider` 通知依赖者。State 首次挂载和 inherited 依赖变化都会调用
-`did_change_dependencies()`，随后进入正常 build/dirty 管线；更新仍然不直接修改已挂载
-Widget。
-
-Provider 的更新必须让依赖者走既有 dirty/build 管线；控件不能直接读取 `mp`，也不能
-在 `build()` 中注册一次性 property observer。监听式查询只允许在 `build()` 或
-`did_change_dependencies()` 中使用；`SomeProvider.read(context)` /
-`SomeProvider.maybe_read(context)` 不建立依赖，适合 `init_state` 和事件回调。播放器
-配置/API 热更新形成新 snapshot，由 Provider/State 或明确 RenderObject setter 消费；
-扩展通过 Define 获得允许的 provider 和更新接口，更新本身不构成新的内容注入。
-`PlayerProvider.of(context)` 找不到祖先时报错，`maybe_of` 返回 `nil`；这些 API 返回
-Inherited Provider Widget，不是 `package:provider` 风格的业务值容器。
+监听式查询只允许在 `build()` 或 `did_change_dependencies()` 中使用。`read()` 和
+`maybe_read()` 在已挂载且未进入 dispose 的 context 中读取最近同类祖先，不建立依赖，
+适合 `init_state` 和事件回调。查询返回 Provider Widget。State 首次挂载和已有依赖变化
+都会经过 `did_change_dependencies()`，后续更新进入正常 build/dirty 管线。
+[播放器状态传播](PLAYER.md#当前状态传播)
 
 ## 新控件检查表
 
 - 选项表有 `_TypeNameOptions` 类型，构造器不修改调用方表。
 - Widget 字段只保存声明式配置，副作用放到事件或 State 生命周期。
-- 对应 RenderObject setter 正确区分 lib/src/layout/paint dirty。
+- 对应 RenderObject setter 正确区分 layout 和 paint dirty。
 - 独立模块、聚合入口和 `std.class` identity 有测试。
 - 需要 host 能力时通过回调、State 或 Define module 注入，不 require `mp`。

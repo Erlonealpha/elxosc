@@ -39,10 +39,9 @@ host uses the result's capture field only for pointer capture. Modifier fields
 remain absent when the mpv Lua binding does not expose reliable modifier state;
 the host does not invent them.
 
-The current input stage includes root-space mouse-area/section management; the next
-application stage adds config/API hot updates and multiple named OSD overlay layers.
-Overlay z-order is a presentation policy, not Widget or Define priority. Define remains
-the sole extension-content ingress.
+The production presenter accepts an overlay z-order at construction. `MpPlayerContext`
+feeds data updates into the player snapshot pipeline. An App with multiple named
+production overlays remains a roadmap item. [Host design](../dev/design/HOST.md#多层-overlay)
 
 `App` owns the clock, scheduler, display observers, input, canvas, presenter and
 its tree. WidgetsApp supplies display/default text only. PlayerHostApp wraps the
@@ -60,24 +59,9 @@ Shutdown/partial initialization release text IDs; failed removals retain ownersh
 for an explicit refresh or repeated shutdown cleanup retry. Further refreshes use
 estimates until that removal succeeds, keeping hidden ID ownership bounded. Presenter IDs stay separate.
 
-The player package comes from `player/init.lua`; the host adds get_snapshot/on_update.
-Framework, player and Define catalogs use static export descriptors. Host registers
-all exact package names, including low-level sources and export/module_loader tools,
-then adds the mp facade, player runtime functions and the external elxlib `std` package.
-Named packages are independent
-of collector fields; new registrations do not add builtins automatically.
-Define transaction and exact package registration are implemented by `define/src/`.
-MpDefine owns its facade subscriptions and main owns the initialization window timer.
-`import_as` returns local packages; new packages do not expand default builtins.
-Default builtins include `new_widget`/`new_state`, selected Lua functions, `math`,
-`table`. Components and framework values come from
-explicit owning-package imports. `rawlen` and `utf8` are optional runtime capabilities,
-not LuaJIT guarantees. Library tables are shared as-is; assigning a builtin name shadows
-only the current scope. `std` is registered in `mpv_define.lua`, outside the framework
-catalog and default builtins. `require('std')`/`import_as('std')` return a shallow package with
-the same class/function members. DefineSession supplies its protocol functions and
-host supplies `print`. Metadata describes these names on a local table type instead
-of defining editor globals.
+`MpDefine` owns facade subscriptions and `main.lua` owns the initialization timer.
+The host adds snapshot and subscription APIs to the player package.
+[Host transport and defaults](../dev/design/HOST.md#mpv-传输与默认环境)
 
 Host module types use `elxosc.mod.host.*`; instances/options/facades use
 `elxosc.host.*`. `MpPackage` and `PlayerPackage` describe the exact scoped additions.

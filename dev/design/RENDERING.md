@@ -5,8 +5,8 @@
 ## 约束布局
 
 布局遵循三个方向：**Constraints go down. Sizes go up. Parent sets position.**
-`Constraints` 的四个边界必须归一、有限（允许代表无界的 `math.huge`），RenderObject
-最终报告的尺寸必须有限并满足父约束。
+`Constraints` 的四个边界必须归一，可用 `math.huge` 表示无界。RenderObject 必须在输入
+约束内完成布局，非法或无穷的报告尺寸在布局边界拒绝。
 
 - `unbounded()` 表示 `0..∞`。
 - `expand()` 表示 Flutter 语义的紧无穷，只有与父约束合并后才会落地。
@@ -32,6 +32,10 @@ RenderObject 实例跨帧存活。setter 必须在属性边界验证值并选择
 
 动画控制器不决定 dirty 类别；目标 RenderObject 的 setter 决定。动画监听在节点
 脱离 owner 时必须解除，替换 controller/tween 时必须移除旧监听。
+
+`OffsetBox` 的平移和 `TransformBox` 的平移、缩放只影响绘制与输入逆映射。
+`LayoutScaleBox` 的缩放同时失效布局和绘制。其 alignment 若改变命中坐标，也要使
+输入区域快照失效。[输入和绘制的变换](#输入和绘制的变换)
 
 ## PipelineOwner 和 PaintingContext
 
@@ -122,16 +126,15 @@ ASS `osd-overlay` 的 `ass-events` 不提供本框架需要的 PTS 动画推进�
 
 ### 单 Canvas presentation
 
-OverlayState 的 plan 通过同一个 RenderObject tree 的 Offstage/Stack 生效；host 不复制
-Entry list 或再挂载内容。每个 dirty frame 只 reset/paint/submit 一次同一个 AssCanvas。
+OverlayState 的 plan 通过同一 RenderObject tree 的 Offstage/Stack 生效。
+paint-dirty 的帧 reset 并绘制一次 AssCanvas，再由 presenter 比较提交数据。
 `ass-events` 的每个非空行是一条 Text event；mpv 的 `sub/osd_libass.c` 中
 `update_external()` / `add_osd_ass_event()` 使用默认 Layer=0、递增 ReadOrder。后端保持
 绘制调用顺序并拒绝一个 event 中的原始换行/NUL，不把 Dialogue header 或物理排序字段
 暴露给 Widget。重叠颜色的真实宿主像素验证负责证明后写覆盖先写。
 
-AssPresenter 缓存已成功提交的数据与分辨率；失败提交可以重试。隐藏/清空输出提交空 ASS，
-保留同一 presenter；shutdown 幂等移除它，之后不可重新提交。空根完成 lib/src/layout/paint 后也
-清除 dirty 状态，不能变成持续刷新的空帧。
+空根完成布局和绘制后清除 dirty 状态，避免持续产生空帧。提交与清理由宿主负责。
+[AssPresenter](HOST.md#多层-overlay)
 
 ## 输入和绘制的变换
 
@@ -146,76 +149,60 @@ AssPresenter 缓存已成功提交的数据与分辨率；失败提交可以重�
 1. **DefaultApp/布局顺序**决定 Main、Extension 和 WindowLayer entries，以及 entry
    内 Widget 的父子关系；
 2. **Overlay/Widget Stack paint order**决定同一个 RenderObject tree 内的绘制先后；
-3. **未来 host overlay.z** 才决定不同 `osd_overlay` layer 的最终视觉层级。
+3. **宿主 `overlay.z`** 决定物理 overlay 的视觉层级。当前 App 的单个生产 presenter
+   支持该属性。[宿主呈现](HOST.md#多层-overlay)
 
-`OverlayEntry` 的 visible/opaque/occluded/paint/input plan 属于同一 Widget runtime，
-不创建第二个 owner，也不进入 Slot contribution priority。`overlay.z` 只属于未来 host
-presentation，不进入 Widget、Element、RenderObject 或 SlotSpec。未来 OverlayHost
-为每个命名 layer 保存独立的 root、RenderOwner、Canvas、presenter、dirty/cache、visible
-和 input policy。较高 z 视觉上位于较低 z 之上；相同 z 使用稳定注册顺序，不能依赖表遍历
-顺序。
-
-同一 Theatre 的 hidden/occluded entry 通过 Offstage 同时移除绘制、hit test 和 pointer
-regions；maintain_state 只保留 Element/State 生命周期。未来 host layer 的输入按可见、
-interactive layer 的 z 倒序查询，选中 layer 后再使用其 RenderOwner 的 pointer path 和
-capture 规则。passive layer 不因为 z 较高就吞掉背景输入；modal/exclusive layer 必须
-显式请求拦截。host layer 隐藏或移除时必须清掉自己的 ASS 输出、mouse area、hover 和
-capture。
-
-每个 overlay 的输出仍是独立的静态 ASS 帧。overlay 的 z 不替代 `Canvas:save()`、
-`Stack` 或页面布局，也不允许使用 `\move`/`\t` 实现跨层动画。
+逻辑 Entry 的绘制与命中资格由同一渲染树的 Overlay 计划决定。各类贡献顺序遵循独立的
+Slot 契约。[OverlayEntry 与 Theatre](WIDGETS.md#overlayentry-与-theatre) ·
+[多展示层方向](ROADMAP.md#逻辑页面与-host-layers)
 
 ## 配置/API 更新与绘制
 
-播放器配置和公开 API 的热更新先转换成不可变 snapshot，再进入 Provider/State 或
-明确的 RenderObject setter。它可以触发正常 rebuild/layout/paint，但不得重新执行
-扩展源代码、改变 Widget class identity 或直接修改 mounted Widget。扩展内容仍只能
-通过 Define/Slot 进入 DefaultApp 的初始化边界；更新接口只是数据和事件流。
+状态或配置数据进入当前 build 和 dirty 管线，按 setter 的失效范围更新布局与绘制。
+[播放器状态传播](PLAYER.md#当前状态传播)
 
-## 当前限制
+## 布局隔离与绘制重放
+
+局部队列和保留命令预算由当前 PipelineOwner 管理。Canvas 提供私有能力检测，渲染边界
+沿用通用绘制契约，保留命令的实现与具体后端隔离。
 
 `RenderRelayoutBoundary` 与基础
 `RelayoutBoundary({child, key})` 是单 child 透明包装；只在最后一次成功布局收到有限
 双轴 tight Constraints 时截断 descendant layout dirty。loose/unbounded 保守传播，
-不新增强制尺寸或裁剪。该首期合同不用全框架 parent_uses_size 声明；包住整个 Align
-等定位父即可保持其内部尺寸依赖。owner 按浅到深处理去重的局部队列，detach/reparent
-重新检查约束/归属；局部布局仍失效 paint/input，clean layout 仍 flush_prepare。
+边界保持原来的尺寸和裁剪语义，目前以该约束条件判断独立性。将整个 Align 等定位父节点
+包在边界内可保持其内部尺寸依赖。owner 按浅到深处理去重的局部队列，detach/reparent 后
+重新检查约束和归属。
+局部布局仍失效 paint 和 input，布局干净时也会调用 `flush_prepare()`。
 最后约束保存四个值；同对象字段变化也重新布局。layout/paint 失败保留 retry dirty，
 执行中再次 dirty 留给后续处理，不被成功收尾覆盖。
 
 `RenderRepaintBoundary`/`RepaintBoundary({child, key})` 保留私有逻辑命令，按原绘制位置
-加入同一 Canvas。本轮首先要求严格有效状态匹配，offset/transform/clip/opacity/font/
-subpixel/backend 环境变化全绘制，避免重排浮点运算。嵌套内层 dirty 使外层片段失效，
-外层重建时 clean 内层仍可重放。初期不增加已编码 ASS 缓存、公开 Picture/Layer 或
-额外 overlay。未知 backend/operation、custom painter/subclass 默认保守全绘制。
+加入同一 Canvas。offset、transform、clip、opacity、font、subpixel 或 backend 环境变化时
+完整绘制，避免重排浮点运算。内层 dirty 会失效外层片段，外层重建时干净的内层仍可重放。
+未知 backend 或 operation、自定义 painter、未支持的子类和直接覆盖的方法均走完整绘制。
 已知 built-in node 的绘制源值与已录制参数按值检查；保存快照不能代替源变化检测。
 自定义 painter 闭包的外部状态不可推断，任何未来 opt-in 必须明确通知合同。
 单边界64KiB/4096commands、owner1MiB/65536commands限制估计的私有数据量和命令数；
 估计值不等于Lua/native allocator总量。超限/不支持不保留，detach/root replacement释放。
-普通有界子树retain成功时仍每帧重编码ASS；源值检查和逻辑重放可能比直接paint慢，
-默认播放器不自动启用边界。已知支持集合以render私有实现为准；RenderCustomPaint、
-Slider/Timeline和未知subclass当前全绘制。直接方法覆盖也走保守路径。
+ASS 后端会对重放的逻辑命令重新编码。源值检查和逻辑重放可能慢于直接 paint，默认
+播放器未启用边界。RenderCustomPaint、Slider 和 Timeline 当前完整绘制。
+生产使用位置须经过同环境 benchmark、逐事件输出等价和输入/布局回归。
+[边界回归](../../test/test_flutter_runtime/test_boundaries.lua) · [测量方法](../../tools/README.md#hover-probes)
+
+## ASS 图元编码
 
 ASS rect/rrect直接编码与通用Path lowering采用相同subpixel、舍入、KAPPA、clip、
 opacity和事件顺序；自定义_emit_path/subclass保留原路径。TextStyle仅缺color时构造
 独立默认Color；RenderText没有实际override差异时保留原prepared paragraph。
 
-播放器按钮的 hover glow 是同一位置的额外模糊字形绘制，使用 `RenderText` 的 paint-only
-glow override；它不改变文字度量，也不映射为 ASS shadow 的 `\\be`。不可用按钮保留
-正常视觉树以同步前景样式，但不声明 pointer handlers。播放器唤醒区在应用组合层按
-Main 的实际 uniform scale 换算到 display space，通用 AutoHide 不读取播放器 scale。
+## 当前限制
 
 当前没有逐字精确的 libass ink bounds、baseline/ascent 模型、公开Layer/Picture或
 大列表虚拟化。新增能力必须先定义逻辑尺寸、绘制溢出和输入区域
 的区别，再添加后端和真实宿主回归。
 
-当前边界是有限合同，不提供Flutter engine Layer或任意尺寸独立推断。
-生产位置须经过同环境 benchmark、逐事件输出等价和输入/布局回归。
-动画控制器仍只提供时间和值，目标 RenderObject setter 决定
-paint-only 或 layout + paint；`RenderLayoutScaleBox` 的 alignment 若改变 pointer mapping
-必须同步 invalidates input snapshot。ModernX fade 使用 `RenderOpacity.hidden`：fade-out 完成
-前保持 paint/input，完成时才移除 pointer regions；fade-in 先恢复 hidden=false，再由
-AnimationController 逐帧更新 alpha。不得使用 `\move` 或 `\t` 替代 frame-clock 静态输出。
+当前边界使用有限约束和私有逻辑命令。已编码 ASS 缓存、Flutter engine Layer 和任意尺寸
+独立推断属于尚未提供的能力。[布局隔离与绘制重放](#布局隔离与绘制重放)
 
 工具侧的静态子树 Record 重放不提供生产 boundary/cache API；真实输入坐标偏移
 仍会使 region snapshot 失效。一般子树缓存需要独立定义样式、布局、文本、变换失效

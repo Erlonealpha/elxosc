@@ -104,7 +104,8 @@ Button、GestureDetector、Slider、时间线和其他可操作控件是 interac
 5. 显式 double-click handler 与普通 click 的互斥需要由控件另行定义；普通按钮快速
    点击可能仍产生多次正常 click，这不等于双击事件额外触发业务回调。
 
-这同时解决“按钮双击触发 fullscreen”和“背景双击仍可 fullscreen”两个需求。
+mpv 在选定 section 时决定是否触发默认绑定。区域间的空隙与背景都保留透传。
+[事件分发与默认绑定](#事件模型) · [真实双击用例](../../test/real_host/test_button_input.py)
 
 ## 输入 section 分区
 
@@ -114,7 +115,7 @@ Button、GestureDetector、Slider、时间线和其他可操作控件是 interac
 | --- | --- | --- |
 | `elxosc-input`、`elxosc-input-N` | Button、时间线、标题栏及其他交互区域 | 仅在区域内消费声明的鼠标事件 |
 | `elxosc-wheel`、`elxosc-wheel-N` | 声明滚轮能力的区域 | 仅在区域内消费对应滚轮事件 |
-| `elxosc-navigation` | Navigator 返回 | `can_pop()` 时才启用 ESC |
+| `elxosc-navigation` | 逻辑返回 | 当前 App 有可处理返回的 State 或可 pop 的 Navigator 时启用 ESC |
 
 mouse move/leave 的观察与应用 activity 路由不依赖全屏交互区域。显示监听、窗口拖动、
 modal 与键盘焦点是不同职责；它们不因表中的普通输入 section 自动成为独立 section。
@@ -184,8 +185,8 @@ boolean `handled` 不能区分“业务已处理”“请求 capture”和“停
 
 Keyboard 不伪装成 PointerEvent，当前已经提供独立的 `KeyEvent` 值对象，包含
 key、down/up/press、modifier、repeat 和 timestamp，并在构造边界校验和复制 modifier
-快照。宿主只为 Navigator 的 ESC 返回提供专用 section 和显式 callback；框架仍没有
-通用 keyboard target、focus owner、焦点遍历或全局 key policy。Gesture arena 尚未提供。
+快照。宿主通过独立 section 将 ESC 交给 App 指定的 State；未消费时回退至 Navigator。
+框架尚无通用 keyboard target、focus owner、焦点遍历、全局 key policy 和 Gesture arena。
 
 capture 归属包含当前 owner、target 和按键序列；在 capture 期间优先投递到原目标，
 不能因为移到另一个 entry 就重新命中。当前 legacy local point 在区域外为 nil；root-space

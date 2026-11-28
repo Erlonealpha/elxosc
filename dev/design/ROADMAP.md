@@ -61,13 +61,18 @@ idle 装饰。新产品与第三方 UI 集成应明确 capability、资源所有
 
 ## 逻辑页面与 host layers
 
-现有 Navigator/Route 运行在同一 Theatre；完整 focus、restoration、Hero、复杂 transition、
-nested Navigator 状态恢复和 browser parser 尚未支持。新增声明式页面入口必须与
-初始化 Define 贡献、运行时 State 行为和冲突诊断区分。
+现有 Navigator/Route 运行在同一 Theatre。完整 focus、restoration、Hero、复杂 transition、
+nested Navigator 状态恢复和 browser parser 尚未支持。新增声明式页面入口需要明确定义
+初始化贡献、运行时 State 与冲突诊断各自的职责。
 
-host-level 多 overlay、独立 Canvas/Presenter/root、z 排序和跨 surface 输入尚未提供。
-新增 layer 必须定义 create/update/remove、缓存、可见性、输入 policy 和 owned cleanup；
-逻辑 OverlayEntry 的插入顺序不能当作 host `overlay.z`。支持边界见
+由一个 App 管理多个生产 overlay 仍是未来能力。每个命名 layer 需要定义独立 root、
+RenderOwner、Canvas、presenter、dirty/cache 和可见性，以及创建、更新、删除与资源
+清理。每层继续提交当前帧的静态 ASS。更新、清理、分辨率与 z 变化都需明确重试与缓存语义。
+
+视觉顺序可按 z 从低到高排列，相同 z 使用稳定注册顺序。输入可从高到低查找可见且可交互
+的层，再进入该层的命中和 capture 契约。passive 层保持背景透传，modal/exclusive 需
+显式声明拦截。隐藏或移除层须清理自身的 ASS 输出、mouse area、hover 和 capture。
+当前单 presenter 的 `z` 与逻辑 Entry 顺序见
 [HOST.md](HOST.md#多层-overlay) 和 [PLAYER.md](PLAYER.md#逻辑-overlay-与未来-host-layers)。
 
 ## 明确非目标

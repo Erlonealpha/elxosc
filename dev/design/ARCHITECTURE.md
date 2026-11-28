@@ -1,41 +1,19 @@
 # 架构与模块边界
 
-本文说明各层负责什么、允许依赖什么，以及三棵运行时树、应用组合层和 host overlay
-如何连接。更高层不能绕过契约
-直接操作低层实现；需要新能力时应在拥有该语义的层增加接口。
+本文说明各层的所有权、依赖和运行时接线。新增能力从拥有该语义的层扩展契约。
 
 ## 当前组织
 
-基础值 Offset/Point/Size/Rect/EdgeInsets/Matrix2D/Constraints/Color 使用独立 `elxlibs.dataclass`：direct mutable fields、shared methods、
-cached constructor；类型守卫/继承使用 dataclass 接口，不兼容 std reflection/MRO。
-source/collector保持类identity，custom init/operator保持现有调用行为；hooks在finish
-前定义，ordinary methods仍动态查找。Define复制保留识别的值对象，普通配置表继续
-递归复制，不替代PlayerSnapshot深拷贝。Widget/runtime hierarchy继续使用std。
+框架位于 `lib/src/`。`player/` 拥有媒体领域，`define/` 拥有初始化协议，`host/`
+持有宿主资源。播放器服务由宿主的播放器适配器显式接线。
 
-Color 使用生成初始化和通道转换器，保持现有 nil/false 默认处理；其额外位置参数
-现在报 dataclass 错误。其它已迁移基础值继续使用原 custom init 参数行为。
-
-Paint 也使用独立 dataclass。其默认 Color 每次构造，copy 保持原 Color 引用并复制
-Paint 字段；不新增冻结或深拷贝。不使用 std reflection/继承，hooks在finish前定义。
-
-TextPaint 使用独立 dataclass，继续校验 exact TextPaint/Offset identity、有限坐标与
-显式anchor标志，copy_with返回新值；视觉offset不改变layout/hit testing。
-
-Paragraph 使用独立 dataclass，保留 custom init 对 lines/metrics 的复制，以及
-with_style 的 prepared-result保护；不以浅层dataclass replace/asdict替代这些复制。
-
-框架位于 lib，player 与 Define 分别拥有媒体领域和初始化协议。通用 WidgetsApp 与
-host App 不默认加载或订阅 player。widgets 扁平组织并与 Material 分层；来源级 export、
-静态 catalog 和生产 namespace 的规则见下文。扩展类型提示见
-[meta](../../meta/README.md)。
+基础几何值、Color、Constraints、Paint、TextPaint 与 Paragraph 使用 `elxlibs.dataclass`，
+以直接可变字段、共享方法和缓存构造器保存值。Widget 与运行时层级使用 `std.class`。
+Define 组装保留已识别值对象的身份并复制普通配置，播放器快照有自己的复制与回收语义。
+[基础值](../../lib/src/foundation/README.md) · [绘制值](../../lib/src/painting/README.md) ·
+[文本值](../../lib/src/text/README.md) · [播放器快照](PLAYER.md#当前状态传播)
 
 ## 分区
-
-RenderObject 的两项透明边界归 render；基础 widgets 只创建单 child 的
-RepaintBoundary/RelayoutBoundary。局部 layout 队列和 retained 资源预算归同一
-PipelineOwner，私有逻辑绘制记录不导入 backend。Canvas提供私有能力匹配，未知实现
-回退全绘制；不创建公开Layer/Picture、第二棵tree或Presenter。有限tight layout隔离
-与保守source检查细节见RENDERING，collector/catalog/direct identity保持。
 
 | 分区 | 所有权 | 主要入口 |
 | --- | --- | --- |
@@ -55,25 +33,37 @@ PipelineOwner，私有逻辑绘制记录不导入 backend。Canvas提供私有�
 
 ## 依赖规则
 
+箭头从调用者指向它使用的层，图中列出主要依赖。
+
 ```text
-foundation → painting/text → layout → render → widget → host → main.lua
-                         scheduler ────────────────┘
-backends → painting/text contracts
-define → framework widget primitives
-player → framework + define Slot for initialization composition
-host → framework + explicit player/Define adapters
+painting / text / layout → foundation
+render → foundation / painting / text / layout
+widgets → render / layout / text / scheduler
+material → widgets / render
+animation → foundation / scheduler
+backends → painting / text
+define → framework
+player → framework / Define Slot
+host → framework / player / Define
+main.lua → host / player
 ```
 
-`render` 不认识 Widget，`widget` 不认识 mpv，`backends` 不读取 mpv 状态。宿主只
+`render` 不认识 Widget，`widgets` 不认识 mpv，`backends` 不读取 mpv 状态。宿主只
 通过 `Canvas`、`TextLayout`、`FrameClock` 和输入值对象进入核心。所有模块使用裸
 模块名并避免 require cycle；聚合入口必须返回直接模块导出的同一对象。
 
+只有 `host/`、`main.lua` 和 `elxlib_load.lua` 可以加载 `mp`。`lib/` 独立于 host、
+player 与 Define，基础 widgets 也独立于 Material。Material 重导出基础 widgets，
+为控件提供视觉默认，数值控件的 render 实现接收显式配置。
+
+### 模块加载
+
 框架源码统一位于 `lib/src/`。`lib/foundation.lua`、`lib/render.lua` 等每层入口
-收集来源中的成员，不把子模块表挂到整合表；这项职责独立于扩展系统。`lib/material.lua`
-收集框架控件和值类型；host/builtins.lua 手动选择默认 Define surface。
+收集来源成员。`lib/material.lua` 收集框架控件和值类型，扩展默认环境另由宿主选择。
 
 例如 `require('render').RenderStack` 与 `require('src.render.stack').RenderStack`
-保持身份；`render.stack` 本身通过独立 require/import_as 入口获取，整合表没有 stack 字段。
+保持身份。独立源码用 `require 'src.render.stack'` 加载，扩展用 `import_as('render.stack')`。
+整合表只公开成员，不附加 `stack` 子模块。
 Anchor、Curves 等来源定义的具名值表保持原对象。点分包名表达注册名称，不表示整合表
 中的嵌套模块；show/hide 仍只组织来源成员，不影响独立子包可导入性。
 
@@ -81,57 +71,24 @@ Anchor、Curves 等来源定义的具名值表保持原对象。点分包名表�
 加载公开 collector，`require 'src.foundation.geometry'` 加载源码。
 `require 'src/foundation/geometry.lua'` 和显式 `src/widgets/init.lua` 也支持，并映射到
 同一 canonical 模块，避免 class 和 Binding singleton 重复。项目代码优先使用点路径。
-所有生产模块表使用 `elxosc.mod.<canonical require>`，例如
-`elxosc.mod.src.foundation.geometry` 和 collector `elxosc.mod.foundation`；
-实例/Options/alias 使用对应 owning namespace。
-文件使用 `@namespace elxosc` 限定声明、`@using elxosc` 与必要 owner using 简写引用，
-类型身份保持上述完整名称；运行时名称和 class name 字符串不受影响。
-`init.lua` 单向转出 collector，不重复类型或 classes；类型名前缀不进入运行时路径。
-
-`define/` 是原 extension 的 sandbox、Define、ModuleRegistry、DSL 和 Slot 所有者。
-`lib/package_catalog.lua`、`player/package_catalog.lua` 和 `define/package_catalog.lua`
-分别枚举所属全部 runtime source、collector 和工具，使用 framework export 输出
-`{ name, exports }`。清单是显式声明，不扫描文件，也不依赖偶然 require 顺序。
-`host.package_catalog.collect()` 合并三个清单，host 加入 facade 和 `loader?`，
-host 增加 runtime facade 后统一注册。`import('render.stack')`、
-`import_as('material.slider')` 解析明确登记的多级包，不遍历任意对象字段。
-受保护父包同时保护未登记的子名称；新增包不扩大 host 默认 builtins。
+`src.<layer>.init` 单向转出 collector。播放器与 Define 的源码分别使用
+`player.src.*` 和 `define.src.*`，二者不另设裸 `src` 搜索根。
+[加载示例](../../lib/README.md) · [扩展导入](HOST.md#导入与发布) · [类型命名](../../codestyle.md#类型命名)
 
 ## 框架与应用的所有权
 
-各分区拥有以下入口和导出合同。
+框架的 Widget 基类入口为 `src.widgets.framework`。`player/init.lua` 和 `define/init.lua`
+分别提供应用与协议的公共成员。播放器初始化组合可以使用 Define 的 Slot 协议，具体
+Slot ID 与行为由播放器定义。[播放器 Slot](PLAYER.md#播放器-slot)
 
-| 目标分区 | 所有权和入口 |
-| --- | --- |
-| `lib/src/widgets/`、`lib/widgets.lua` | 扁平的 Widget/Element/State/Binding、基础布局/文字/输入/Provider/Overlay/导航；Widget 基类 source 名为 `src.widgets.framework` |
-| `lib/src/material/`、`lib/material.lua` | 现有设计 Theme、按钮 family、有样式 Slider/LinearProgressIndicator；重导出基础 widgets |
-| `player/` | 播放器 state/actions、DefaultApp/Main、Timeline、AutoHide、主题和布局；公共根 `player/init.lua` |
-| `define/` | 原 extension 的协议、sandbox/registry、bind/DSL/Slot/SlotBuilder；公共根 `define/init.lua` |
-| `host/` | 通用 mpv App、player/Define adapters、默认包/builtins 和 scoped facade 接线 |
-| `meta/` | 扩展开发统一类型提示入口和包类型声明管理；不属于 runtime catalog |
+### 静态导出与 catalog
 
-`lib/` source/collector 不加载 player、define 或 mp；基础 widgets 不反向加载 Material。
-player/Define 的领域与协议代码仍不加载 mp。player 的初始化 composition 可以依赖 Define
-的 Slot 协议，具体播放器 Slot ID/规则由 player 拥有。clock/property/message/presenter
-继续由 host 适配。基础值、render、animation/scheduler/backends 的现有分区保持。
+framework、player 和 Define 的 catalog 显式枚举 runtime source、collector、工具和
+字体资源。它们使用 `export` 形成 `{ name, exports }`，无需目录扫描或偶然的加载顺序。
+`show/hide` 只筛选声明的来源，整套框架仍可通过登记包导入。宿主合并 catalog 并加入
+必要的 `loader` 与 facade，包登记和默认 builtins 各自独立。`meta/` 只有编辑器声明。
 
-实际 class/function source 与层 collector 分开；每个 `lib/*.lua` 无条件收集所属导出。
-`src.<layer>.init` 是明确的单向 collector alias，collector 不加载该 alias；animation
-init 同样单向转出 animation collector。source/collector/alias 共享同一 class 和表
-身份。原 `src.widget.*`、`widget.*`、`extension.*`、`main_layout` 迁移后删除；现有
-WidgetBinding/RenderOwner 的 class identity alias 保留，不与旧 module path 混为一项删除。
-
-canonical require 为 `src.widgets.*`、`src.material.*`、`player.src.*`、`define.src.*`；
-不为 player/define 增加另一个裸 `src` 搜索根。包名为 widgets/material/player/define 及
-精确子包。模块表类型统一 `elxosc.mod.<canonical require>`，例如
-`elxosc.mod.src.widgets.framework`；生产实例/Options/alias 使用 elxosc namespace，
-Material/player/Define/host 类型放在相应子 namespace。运行时路径不添加 elxosc 前缀。
-
-框架整体向扩展开放，catalog 覆盖全部 framework runtime source、导出包和整合包。
-show/hide 是来源组合手段：先筛选各自来源再合并，不缩减框架注册范围。静态 descriptor
-为 `{ name, exports }`，普通 require 返回 exports；Define 接线才加入 `loader?`。
-
-export 声明浅复制 source 自身字段，支持 string/有限 integer key，保留 false/数组原 key。
+export 声明浅复制 source 自身字段，忽略元表，支持 string/有限 integer key，保留 false/数组原 key。
 show/hide 只对当前来源执行一次；不存在或重复筛选 key 报错。同键同对象/标量可去重，
 不同值冲突报错；需要别名时显式构造来源表，整包替换显式声明。get 首次发布目标，
 collect 验证全部待发布包后按首次声明顺序发布；失败不发布半成品。重复读取共享 exports
@@ -144,7 +101,7 @@ export 返回一次性 show/hide handle，声明其他包不使 handle 失效，
 handle 报 RuntimeError。成功发布后释放来源快照，保留普通 exports；collect 每次返回
 新 descriptor 容器。render 的同名 normalize helpers 通过显式来源表重命名；Material
 只选 Slider/LinearProgressIndicator，完整 helpers 仍可从独立子包导入。
-animation init 是单向 collector alias。Define collector 输出 sandbox 自身成员
+Define collector 输出 sandbox 自身成员
 load_chunk/new_env，不再附加 sandbox 子模块；player.PlayerIcons 保留原具名 API。
 
 PaintingBinding/SchedulerBinding/RendererBinding 当前在函数内引用具体 WidgetsBinding，
@@ -180,34 +137,11 @@ slash/`.lua`/`init` 拼写仍是受支持的同对象 alias；WidgetBinding/Widg
 PipelineOwner/RenderOwner 和 Main/PlayerMain 也保留 class identity alias。
 它们与已移除的旧目录入口不同。
 
-模块表类型现为 `elxosc.mod.<canonical require>`；例如 Slider 源模块为
-`elxosc.mod.src.material.slider`，实例/Options 为 `elxosc.material.Slider` / `SliderOptions`。
-类型中的 owner 与运行时 require/import 包名分别表达。
-
 ## 扩展类型提示
 
-生产模块表为 elxosc.mod.<canonical require>，框架实例/Options/alias 为 elxosc.*；
-Material/player/Define/host 分别使用 owning namespace。runtime require/类名字字符串
-保持原值，std.class.new 的类型模板通过 `@namespace`/`@using` 解析声明。PipelineOwner 的
-类型别名由 render owning source 声明，init 仅返回 collector，不重复声明模块类型。
-
-meta/elxosc.lua 不在 runtime catalog 中；扩展编辑器一次加载 owning sources、elxlib
-与该 meta 文件。tools/generate_meta.py 从三个显式 catalog 校验 source module types，
-生成登记包名的 literal import_as 重载，require 复用同一 callable；默认类工厂仅
-new_widget/new_state。协议和类工厂声明收集为 elxosc.meta.Builtins 局部表类型，
-不定义编辑器全局、不覆盖标准 Lua require/print。
-默认环境另含 host 手选的 Lua 工具；外部 std 包由 mpv_define 登记，复用 elxlib 类型与
-类/函数对象，不进入框架 catalog 或 builtins。生成器对该 host 包使用 elxstd 类型。
-mp/player 的 runtime additions 使用 host.MpPackage/PlayerPackage；筛选后的 collector
-仅提示实际成员。new_widget/new_state 复用 owning factory 的名称模板/父类约束。
-
-扩展 JSON 以 {name,type} 声明包类型，支持 named type/array 交集，按输入顺序组合。
-相同 name/type 去重，不同类型同名失败且保留原输出；与内建包冲突同样失败。该登记
-只生成提示，实际包仍经 Define mod transaction 发布。动态包名返回普通 table 提示；
-missing type 在实际消费时报诊断。import 不返回包；Define require 是 import_as 的同函数
-别名，返回 scope 包且不注入环境。编辑器不追踪任意环境字段注入；组件/值类型通过
-局部包取得。只加载一份完整生成文件，避免重复类型声明。
-配置和局部 builtins 表示例见 [meta/README.md](../../meta/README.md)。
+运行时模块名与 EmmyLua 类型名各有用途。扩展的包提示来自显式 catalog 和 scoped facade，
+加载方式与生成规则由 meta 维护。[类型命名](../../codestyle.md#类型命名) ·
+[扩展编辑器入口](../../meta/README.md)
 
 ## Flutter runtime 对齐
 
@@ -236,8 +170,9 @@ PipelineOwner 和 root Element，不复制第二套 Binding。
 `osd-overlay`。Layer/compositing、Semantics、multi-view 和 GlobalKey 跨父节点 reparent
 不因名称对齐而进入当前 API。
 
-初始化组合位于 WidgetTree 之前：Define payload → Contribution snapshot →
-`CompositionAssembler` → fresh Widget description → `WidgetsBinding:attach()`。
+启动时，宿主通过 `WidgetsBinding:attach()` 挂载默认 Widget 描述。Define 封存后，宿主将
+Contribution 快照交给 `CompositionAssembler`，再用新的描述更新同一 App 的根 Widget。
+扩展贡献先组装后进入运行时，根更新按通常的 reconciliation 规则复用可保留的 Element。
 `DefaultApp` 是播放器应用层的 Widget 组合契约，不是第四棵底层运行时树。它把稳定的
 Main、Extension 和 WindowLayer 作为同一个 `Theatre` 的逻辑 entries 组装；最终仍由
 Widget/Element/RenderObject 三棵树完成挂载和绘制。Define/Slot 是初始化期扩展内容进入
@@ -265,21 +200,9 @@ dirty propagation。父节点把约束传下去，子节点返回尺寸，父节
 
 ### Application composition
 
-应用组合位于 host service 和 Widget tree 之间：
-
-```text
-WidgetsApp
-└── DefaultApp
-    └── Theatre
-        ├── ExtensionEntry
-        ├── MainEntry → AutoHide → Main
-        └── WindowLayer
-```
-
-Main 的标题栏、时间线、底部信息和受控 host actions 由播放器拥有；扩展通过初始化
-Define/Slot 提供内容。Main 隐藏只改变自己的 AutoHide/Offstage entry，不卸载 Extension
-State。`Theatre`/`OverlayEntry` 负责同一逻辑 root 内的 entry 生命周期和 eligibility plan，
-不创建第二个 owner、presenter 或 surface。旧九宫格和 `more` 不属于当前生产入口。
+`DefaultApp` 组合同一逻辑根下的 Entry。框架解释 Entry 的挂载、绘制和输入资格，
+播放器拥有具体 shell 与扩展区域。[播放器应用构成](PLAYER.md#应用构成) ·
+[OverlayEntry 生命周期](WIDGETS.md#overlayentry-与-theatre)
 
 ### Host owner and overlay layers
 
@@ -288,10 +211,8 @@ input、AssCanvas、AssPresenter 和 shutdown。`MpInput` 通过最小的 Render
 callback 接口接入；它不持有整个 App。`MpFrameClock` 和 `AssPresenter` 位于 host primitive
 模块，但不创建第二个 runtime owner。
 
-多个 `osd_overlay` 属于 host/presentation 层，不属于 Widget z-order。每个命名
-layer 可以有独立的 root、RenderOwner、Canvas、presenter、dirty 状态、可见性和
-输入策略；`overlay.z` 只决定视觉顺序，较高 z 在视觉上位于较低 z 之上。同 z 使用
-稳定注册顺序，不能作为 Define scope 或 Bind priority。
+当前生产 presenter 支持 `z`，作用域为宿主呈现顺序。未来多层呈现的独立 root、Canvas、
+presenter 与输入策略见 [ROADMAP.md](ROADMAP.md#逻辑页面与-host-layers)。
 
 ## 运行时管线
 
@@ -301,17 +222,19 @@ config/API snapshot, State/set_state or host input
     → Scheduler frame
     → transient animation callbacks
     → Widget rebuild flush
-    → layout
-    → paint(Canvas)
-    → backend output / one or more host overlay presenters
+    → layout and prepare
+    → update input regions
+    → paint(Canvas) when dirty
+    → ASS presenter
 ```
 
 PlayerStore 位于 player 应用层且不依赖 mpv：宿主只负责将 property/API 数据
 校验后替换 Snapshot。`PlayerScope` 将 Store 更新转换为 State dirty，Provider
 依赖者再通过既有 BuildOwner 管线 rebuild。
 
-当前没有 RepaintBoundary 或 relayout boundary；dirty 会向根传播，ASS presenter 会
-跳过未变化的最终事件。性能优化不能改变公共布局和绘制契约。
+`RelayoutBoundary` 可以在有限双轴 tight 约束下隔离后代的 layout dirty。
+`RepaintBoundary` 可以在同一 Canvas 重放未失效的私有绘制命令。
+ASS presenter 跳过未变化的最终输出。边界的适用与回退见 [渲染边界](RENDERING.md#布局隔离与绘制重放)。
 
 ## 扩展原则
 

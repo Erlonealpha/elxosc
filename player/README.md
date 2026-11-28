@@ -31,9 +31,8 @@ the same classes as `player.src.*`; internal State and assembly helpers stay in 
   `description.lua`, `text_controls.lua`, `theme.lua`: default shell and media policy.
 - `src/extension_controls.lua`: appended bottom button bars and themed buttons.
 
-The targets are `app.extension`, `app.window_layer` (`set`/`replace`) and
-`player.controls.left`/`right` (`append`). Right buttons append inward from pin;
-empty groups reserve no space. Define assembles fresh descriptions before mounting.
+The default App mounts on startup. At seal it assembles the extension contributions
+into a fresh description and updates the root. [Player Slots and button placement](../dev/design/PLAYER.md#播放器-slot)
 
 Time/description/file-size previews keep their allocated anchors while their
 interactive content shrinks to a measured box (or time reservation). Long content

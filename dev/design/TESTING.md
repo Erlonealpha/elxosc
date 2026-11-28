@@ -7,6 +7,15 @@
 
 ## 测试范围选择
 
+代码变更需要格式检查、完整 Lua suite 和生产 EmmyLua 检查。加载、呈现、输入、Define
+接线或播放器集成受影响时，运行对应的真实宿主用例。影响广泛、范围难以界定或用户明确
+要求时才运行全量 real-host，并记录原因。纯文档改动检查链接、差异和契约。
+
+已通过的检查在输入和范围仍有效时可复用。失败、新改动或未解决的问题才需要扩大或重复
+验证。执行方式见 [test/README.md](../../test/README.md#running)。
+
+### 渲染与文本回归
+
 边界回归比较实际绘制/布局行为和工作减少：tight局部layout、loose兄弟定位、prepare/
 input、跨reset静态输出、nested更新、可变源值、异常retry、容量与卸载释放。
 通用Path编码是rect/rrect直编的独立byte oracle。行为比较允许优化改变内部工作计数，
@@ -18,23 +27,9 @@ input、跨reset静态输出、nested更新、可变源值、异常retry、容�
 消费者回归验证Tooltip同帧合并/固定label零测量、paint无native、队列取消及失败顺序，
 播放器时间/描述/文件大小内容命中、时间占位与本地toggle。真实输入用例覆盖对应区域
 点击、AutoHide/thumbfast及拖动，局部成本与整帧成本分别记录；多行推进按其支持范围验证。
-共用hover驱动的显式style_updates trace经production root更换文字颜色，保留原指针/
-时钟序列；phase模式将初始App服务的文本layout单列，区分布局调用、native测量和包含
-探针的服务成本。显式服务或环境替换后的新服务不由此instance探针覆盖，不能以缺项称零调用。
 
-共用 hover class-count 同时统计 std 的 default object.__new 和显式登记的独立
-dataclass cached class-call；finish 在 warmup 前，停止时恢复 call，原 custom
-allocation/init 不改。直接 allocate、未登记 dataclass 和 custom std __new 不在
-覆盖内，失败调用仍算一次入口。数量不是 physical allocations；无探针 baseline
-不改变类完成/调用路径，计数模式的调用开销必须单独比较。
-
-代码更改必须运行完整 Lua suite 和生产 EmmyLua 检查。真实宿主测试按受影响的行为
-选择文件或用例：script loading、presentation、input、Define wiring 和 player integration
-变化需要对应 real-host；纯文档或没有相关宿主影响的更改不需要 real-host。
-
-大部分情况下只运行相关 real-host。只有宿主影响广泛、无法合理界定，或用户明确要求
-时才运行全量，并说明范围和原因。已通过的检查不因准备提交而重复；新改动、失败或
-未解决问题才需要扩大或重复验证。
+hover 探针的场景、类计数与布局计时覆盖由工具说明维护。
+[Hover probes](../../tools/README.md#hover-probes)
 
 ## 必跑检查与开发依赖
 
@@ -102,7 +97,8 @@ caller-owned 配置修改、结构性变化与 paint-only 变化都需要边界�
   `read`/`maybe_read` 分别验证依赖行为。
 - State 首次挂载及依赖更新经过 `did_change_dependencies`；覆盖
   `update_should_notify == false`、依赖重查和 unmount 清理。
-- `init_state`/`dispose` 拒绝监听式 lookup，允许非监听式读取。
+- `init_state` 与事件回调允许对挂载 context 非监听式读取。监听式读取只在 `build`
+  和 `did_change_dependencies` 可用，进入 dispose 的 context 拒绝两种读取。
 - snapshot/selector 更新通过 State/Provider/setter 和既有 dirty 管线，不重新执行扩展
   源码或重复注册 class、observer、timer、host callback。
 - LuaJIT weak-key 表不具备 ephemeron 语义；GC 回归分别验证丢弃视图可回收、活视图

@@ -247,6 +247,12 @@ percentiles cannot be added. Phase wrappers include clock, pcall and return-tabl
 cost; separate mode ratios describe observed overhead plus natural JIT/GC noise,
 without subtracting an empty-function constant or claiming negative overhead.
 
+The `style_updates` trace changes text color through the production root while
+preserving the pointer and clock sequence. Phase mode tracks the initial App
+service's text layout separately from native measurements. Its timing includes
+the probe. If an explicit service or replacement environment is used, the probe
+cannot establish how many calls it made.
+
 Class mode counts the default `object.__new` entry once per actual runtime class,
 with constructor definition and stage, after warmup and before final oracle/GC/
 export/cleanup. It does not count every inherited `__init` as another instance.
