@@ -75,27 +75,17 @@ def test_json_input_empty_clip_and_resolution_coordinates(real_host_factory, tmp
 
 
 @pytest.mark.real_host
-def test_measure_benchmark_compares_real_bounds_for_all_strategies(real_host_factory, tmp_path):
-    import subprocess
-    class_new_repl = b'local AssMeasure = std.class.new(\'AssMeasure\', {})'
-    class_new_patch = b'local AssMeasure = std.class.new(\'AssMeasure\')'
-    legacy = subprocess.run(['git', 'show', '46bc4a2:host/ass_measure.lua'], cwd=ROOT,
-                            capture_output=True, check=True).stdout
-    legacy = legacy.replace(class_new_repl, class_new_patch)
-    source = tmp_path / 'legacy.lua'
-    source.write_bytes(legacy)
-    script = Path(__file__).with_name('ass_measure_benchmark.lua')
-    with real_host_factory(f'--script={script}', '--force-window=yes', '--geometry=640x360',
-            f'--osd-fonts-dir={ROOT / "lib" / "fonts"}') as (client, _, process, log):
-        measure_tool.wait_property(client, process, log, 'user-data/elxosc-ass-benchmark-ready', 10)
-        measure_tool.wait_viewport(client, process, 10)
-        client.command('script-message', 'elxosc-ass-benchmark', str(source), '2', '1', '1')
-        raw = measure_tool.wait_property(client, process, log, 'user-data/elxosc-ass-benchmark-report', 30)
-        report = json.loads(raw)
-        assert report['status'] == 'ok', report
-        assert len(report['scenarios']) == 14
-        for scene in report['scenarios']:
-            assert scene['output_equivalent']
-            assert set(scene['variants']) == {'legacy', 'overlay_update', 'native_reuse'}
-            assert scene['variants']['legacy']['rounds'][0]['timed_native_calls'] == 4
-            assert scene['variants']['native_reuse']['rounds'][0]['timed_native_calls'] == 2
+def test_measure_benchmark_compares_real_bounds_for_all_strategies(tmp_path):
+    spec = importlib.util.spec_from_file_location('real_ass_benchmark', ROOT / 'tools' / 'benchmark.py')
+    benchmark = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(benchmark)
+    (tmp_path / 'host').mkdir()
+    report = benchmark.host(2, 1, 1, tmp_path, '46bc4a2')
+    assert report['status'] == 'ok', report
+    assert report['legacy']['sha256'] != report['legacy']['staged_sha256']
+    assert len(report['scenarios']) == 14
+    for scene in report['scenarios']:
+        assert scene['output_equivalent']
+        assert set(scene['variants']) == {'legacy', 'overlay_update', 'native_reuse'}
+        assert scene['variants']['legacy']['rounds'][0]['timed_native_calls'] == 4
+        assert scene['variants']['native_reuse']['rounds'][0]['timed_native_calls'] == 2

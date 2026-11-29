@@ -17,10 +17,25 @@ M.distribution = distribution
 ---@param mode string
 ---@return table
 function M.new(mode)
-    local profiler = { mode = mode, active = false, stack = {}, nodes = {}, constructors = {},
-        sites = {}, restores = {}, samples = {}, states = {}, class_identities = {}, dataclass_targets = {},
-        sample_count = 0, dropped_samples = 0,
-        max_keys = 2048, keys = 0, frame_id = 0, batch_id = 0 } --[[@as table]]
+    local profiler = {
+        mode = mode,
+        active = false,
+        stack = {},
+        nodes = {},
+        constructors = {},
+        sites = {},
+        restores = {},
+        samples = {},
+        states = {},
+        class_identities = {},
+        dataclass_targets = {},
+        sample_count = 0,
+        dropped_samples = 0,
+        max_keys = 2048,
+        keys = 0,
+        frame_id = 0,
+        batch_id = 0
+    } --[[@as table]]
     local function pack(...)
         return { n = select('#', ...), ... }
     end
@@ -40,8 +55,7 @@ function M.new(mode)
             self.nodes[key] = { name = name, inclusive = {}, exclusive = {}, calls = 0, records = {} }
             self.keys = self.keys + 1
         end
-        local scope = { key = key, start = timing.now(), child = 0, frame_id = self.frame_id,
-            batch_id = self.batch_id }
+        local scope = { key = key, start = timing.now(), child = 0, frame_id = self.frame_id, batch_id = self.batch_id }
         self.stack[#self.stack + 1] = scope
         return scope
     end
@@ -57,8 +71,12 @@ function M.new(mode)
         assert(node.calls <= 32768, 'phase call capacity exceeded')
         node.inclusive[node.calls] = elapsed
         node.exclusive[node.calls] = math.max(0, elapsed - scope.child)
-        node.records[node.calls] = { frame_id = scope.frame_id, batch_id = scope.batch_id,
-            inclusive_seconds = elapsed, exclusive_seconds = node.exclusive[node.calls] }
+        node.records[node.calls] = {
+            frame_id = scope.frame_id,
+            batch_id = scope.batch_id,
+            inclusive_seconds = elapsed,
+            exclusive_seconds = node.exclusive[node.calls]
+        }
         local parent = self.stack[#self.stack]
         if parent then
             parent.child = parent.child + elapsed
@@ -86,10 +104,10 @@ function M.new(mode)
         local previous = rawget(target, slot)
         local callback = target[slot]
         assert(type(callback) == 'function', 'missing profile target: ' .. name)
-        target[slot] = function(...)
+        target[slot] = function (...)
             return self:call(name, callback, ...)
         end
-        self.restores[#self.restores + 1] = function()
+        self.restores[#self.restores + 1] = function ()
             target[slot] = previous
         end
     end
@@ -106,9 +124,18 @@ function M.new(mode)
         if not counts then
             assert(self.keys < self.max_keys, 'constructor key capacity exceeded')
             local definition = debug.getinfo(callback, 'S') --[[@as table]]
-            counts = { entries = 0, stages = {}, kind = kind, init_source = definition.source:gsub('\\', '/')
-                :gsub('^@.*[/]elxosc[/]', ''):gsub('^@.*[/]elxlib[/]', 'elxlib/')
-                :gsub('^@', ''):gsub('^%./', ''), init_line = definition.linedefined }
+            counts = {
+                entries = 0,
+                stages = {},
+                kind = kind,
+                init_source = definition.source
+                    :gsub('\\', '/')
+                    :gsub('^@.*[/]elxosc[/]', '')
+                    :gsub('^@.*[/]elxlib[/]', 'elxlib/')
+                    :gsub('^@', '')
+                    :gsub('^%./', ''),
+                init_line = definition.linedefined
+            }
             self.constructors[name] = counts
             self.keys = self.keys + 1
         end
@@ -134,11 +161,11 @@ function M.new(mode)
         local original = mt.__call
         local initializer = cls.__dataclass.initializer
         self.dataclass_targets[cls] = true
-        mt.__call = function(...)
+        mt.__call = function (...)
             self:count_constructor(cls, initializer, 'dataclass-call')
             return original(...)
         end
-        self.restores[#self.restores + 1] = function()
+        self.restores[#self.restores + 1] = function ()
             mt.__call = original
             self.dataclass_targets[cls] = nil
         end
@@ -148,11 +175,11 @@ function M.new(mode)
         if self.mode == 'class-count' then
             local object = require('elxlibs.std.class').object
             local original = object.__new --[[@as function]]
-            object.__new = function(cls, ...)
+            object.__new = function (cls, ...)
                 self:count_constructor(cls, cls.__init, 'std-default-new')
                 return original(cls, ...)
             end
-            self.restores[#self.restores + 1] = function()
+            self.restores[#self.restores + 1] = function ()
                 object.__new = original
             end
         elseif self.mode == 'sample-function' or self.mode == 'sample-line' then
@@ -162,7 +189,7 @@ function M.new(mode)
                 self.profile_api = api
                 local spec = self.mode == 'sample-line' and 'li10' or 'fi10'
                 self.sampling_spec = spec
-                api.start(spec, function(thread, count, state)
+                api.start(spec, function (thread, count, state)
                     if not self.active then
                         return
                     end
@@ -203,16 +230,32 @@ function M.new(mode)
         end
         local phases = {}
         for key, node in pairs(self.nodes) do
-            phases[key] = { name = node.name, calls = node.calls, inclusive = distribution(node.inclusive),
-                exclusive = distribution(node.exclusive), records = node.records }
+            phases[key] = {
+                name = node.name,
+                calls = node.calls,
+                inclusive = distribution(node.inclusive),
+                exclusive = distribution(node.exclusive),
+                records = node.records
+            }
         end
-        return { mode = self.mode, clock = timing.clock, phases = phases, constructors = self.constructors,
-            table_sites = self.sites, site_coverage = self.site_coverage, clock_probe = self.clock_probe,
-            states = self.states, stacks = self.samples, samples = self.sample_count,
-            dropped_samples = self.dropped_samples, max_keys = self.max_keys,
-            sampling_spec = self.sampling_spec, profile_available = self.profile_available,
+        return {
+            mode = self.mode,
+            clock = timing.clock,
+            phases = phases,
+            constructors = self.constructors,
+            table_sites = self.sites,
+            site_coverage = self.site_coverage,
+            clock_probe = self.clock_probe,
+            states = self.states,
+            stacks = self.samples,
+            samples = self.sample_count,
+            dropped_samples = self.dropped_samples,
+            max_keys = self.max_keys,
+            sampling_spec = self.sampling_spec,
+            profile_available = self.profile_available,
             unfinished_scopes = self.unfinished_scopes,
-            coverage = 'phase wrappers include clock/pcall/return-table cost; std default __new and registered dataclass calls only; direct allocate, unregistered classes and custom std __new excluded; entries are not physical allocations' }
+            coverage = 'phase wrappers include clock/pcall/return-table cost; std default __new and registered dataclass calls only; direct allocate, unregistered classes and custom std __new excluded; entries are not physical allocations'
+        }
     end
     return profiler
 end
@@ -220,34 +263,53 @@ end
 -- Selected source sites run only in fresh adapter processes before the driver imports
 -- these modules. Local environments carry the counter; production files are unchanged.
 local source_specs = {
-    ['player.src.context'] = { path = 'player/src/context.lua', edits = {
-        { '    local copy = {}\n', 'snapshot.copy_table', 'creation' },
-        { '        copy[copy_key(key)] =', 'snapshot.copy_field', 'field' },
-        { '    local fields = {}\n', 'snapshot.export_table', 'creation' },
-        { '        fields[name] = copy_value', 'snapshot.export_field', 'field' },
-        { '    local active = {}\n', 'store.compact_table', 'creation' },
-        { '        if subscription and subscription:is_active() then\n            active[#active + 1]',
-            'store.compact_visit', 'visit' },
-        { '        if not data_equal(value, right[key], seen) then', 'snapshot.equality_visit', 'visit' },
-    } },
-    ['src.render.region_snapshot'] = { path = 'lib/src/render/region_snapshot.lua', edits = {
-        { '    local copy = {}\n', 'regions.copy_array', 'creation' },
-        { '        copy[index] = {', 'regions.copy_record', 'creation' },
-    } },
-    ['src.render.render_object'] = { path = 'lib/src/render/render_object.lua', edits = {
-        { '    out[#out + 1] = { node = self, point = point }', 'pointer.path_record', 'creation' },
-        { '    self:_append_pointer_region(out, local_to_root)', 'regions.node_visit', 'visit' },
-        { '        local rect = out[index].rect:intersect(clip)', 'regions.ancestor_clip_entry', 'visit' },
-        { '    local wants_down = self:wants_pointer', 'regions.claim_visit', 'visit' },
-        { 'function RenderObject:mark_needs_layout()\n', 'dirty.layout_mark', 'call' },
-        { 'function RenderObject:mark_needs_paint()\n', 'dirty.paint_mark', 'call' },
-    } },
-    ['src.widgets.element'] = { path = 'lib/src/widgets/element.lua', edits = {
-        { 'function StatelessElement:element_children()\n', 'element.stateless_children', 'array-return call' },
-        { 'function StatefulElement:element_children()\n', 'element.stateful_children', 'array-return call' },
-        { 'function ProxyElement:element_children()\n', 'element.proxy_children', 'array-return call' },
-        { 'function MultiChildRenderObjectElement:element_children()\n', 'element.multichild_children', 'existing-array-return call' },
-    } },
+    ['player.src.context'] = {
+        path = 'player/src/context.lua',
+        edits = {
+            { '    local copy = {}\n', 'snapshot.copy_table', 'creation' },
+            { '        copy[copy_key(key)] =', 'snapshot.copy_field', 'field' },
+            { '    local fields = {}\n', 'snapshot.export_table', 'creation' },
+            { '        fields[name] = copy_value', 'snapshot.export_field', 'field' },
+            { '    local active = {}\n', 'store.compact_table', 'creation' },
+            {
+                '        if subscription and subscription:is_active() then\n            active[#active + 1]',
+                'store.compact_visit',
+                'visit'
+            },
+            { '        if not data_equal(value, right[key], seen) then', 'snapshot.equality_visit', 'visit' }
+        }
+    },
+    ['src.render.region_snapshot'] = {
+        path = 'lib/src/render/region_snapshot.lua',
+        edits = {
+            { '    local copy = {}\n', 'regions.copy_array', 'creation' },
+            { '        copy[index] = {', 'regions.copy_record', 'creation' }
+        }
+    },
+    ['src.render.render_object'] = {
+        path = 'lib/src/render/render_object.lua',
+        edits = {
+            { '    out[#out + 1] = { node = self, point = point }', 'pointer.path_record', 'creation' },
+            { '    self:_append_pointer_region(out, local_to_root, ancestor_clip)', 'regions.node_visit', 'visit' },
+            { '        local rect = out[index].rect:intersect(clip)', 'regions.ancestor_clip_entry', 'visit' },
+            { '    local wants_down = self:wants_pointer', 'regions.claim_visit', 'visit' },
+            { 'function RenderObject:mark_needs_layout()\n', 'dirty.layout_mark', 'call' },
+            { 'function RenderObject:mark_needs_paint()\n', 'dirty.paint_mark', 'call' }
+        }
+    },
+    ['src.widgets.element'] = {
+        path = 'lib/src/widgets/element.lua',
+        edits = {
+            { 'function StatelessElement:element_children()\n', 'element.stateless_children', 'array-return call' },
+            { 'function StatefulElement:element_children()\n', 'element.stateful_children', 'array-return call' },
+            { 'function ProxyElement:element_children()\n', 'element.proxy_children', 'array-return call' },
+            {
+                'function MultiChildRenderObjectElement:element_children()\n',
+                'element.multichild_children',
+                'existing-array-return call'
+            }
+        }
+    }
 }
 
 ---@param root string
@@ -271,11 +333,15 @@ function M.install_sites(root)
                 source = source:sub(1, last) .. marker .. source:sub(last + 1)
                 if edit[2] == 'dirty.layout_mark' or edit[2] == 'dirty.paint_mark' then
                     local field = edit[2] == 'dirty.layout_mark' and 'needs_layout' or 'needs_paint'
-                    source = source:sub(1, last + #marker) .. 'if self.' .. field
-                        .. ' then __hover_site(\'' .. edit[2] .. '.repeated\') end; '
+                    source = source:sub(1, last + #marker) .. 'if self.'
+                        .. field .. ' then __hover_site(\''
+                        .. edit[2] .. '.repeated\') end; '
                         .. source:sub(last + #marker + 1)
-                    state.coverage[edit[2] .. '.repeated'] = { module = name, source = spec.path,
-                        category = 'already-dirty call' }
+                    state.coverage[edit[2] .. '.repeated'] = {
+                        module = name,
+                        source = spec.path,
+                        category = 'already-dirty call'
+                    }
                 end
             else
                 source = source:sub(1, first - 1) .. marker .. source:sub(first)
@@ -283,11 +349,16 @@ function M.install_sites(root)
             state.coverage[edit[2]] = { module = name, source = spec.path, category = edit[3] }
         end
         local chunk = assert(loadstring(source, '@' .. spec.path))
-        setfenv(chunk, setmetatable({ __hover_site = function(site)
-            if state.active then
-                state.counts[site] = (state.counts[site] or 0) + 1
-            end
-        end }, { __index = _G }))
+        setfenv(
+            chunk,
+            setmetatable({
+                __hover_site = function (site)
+                    if state.active then
+                        state.counts[site] = (state.counts[site] or 0) + 1
+                    end
+                end
+            }, { __index = _G })
+        )
         state.originals[name] = { value = package.preload[name] }
         package.preload[name] = chunk
     end

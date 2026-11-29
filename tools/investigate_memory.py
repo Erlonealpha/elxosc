@@ -22,6 +22,7 @@ from ctypes import wintypes
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'test' / 'real_host'))
 import conftest as host_helpers
+from lifecycle import run_quiet
 from direct_input import DirectInput
 from window_input import owned_window_pid
 
@@ -55,7 +56,19 @@ def memory(pid):
 
 
 def git(*args, cwd=ROOT):
-    return subprocess.check_output(['git', *args], cwd=cwd, text=True).strip()
+    return run_quiet(['git', *args], cwd=cwd, stdout=subprocess.PIPE, text=True, check=True).stdout.strip()
+
+
+def stage_legacy_snapshot(destination, legacy_ref):
+    # Current widgets depend on newer PlayerSelector/Provider classes in the same module.
+    # Keep the cache tables and the whole PlayerSnapshot implementation together.
+    path = destination / 'player/src/context.lua'
+    current = path.read_text(encoding='utf-8')
+    legacy = git('show', f'{legacy_ref}:widget/player_context.lua')
+    start = 'local readonly_table_views ='
+    legacy_snapshot = legacy[legacy.index(start):legacy.index('---@class PlayerSubscription ')]
+    staged = current[:current.index(start)] + legacy_snapshot + current[current.index('---@class player.PlayerSubscription:'):]
+    path.write_text(staged, encoding='utf-8')
 
 
 def run_case(directory, media, name, seconds, warmup, interval, legacy_ref, collect_each_sample):
@@ -84,13 +97,7 @@ def run_case(directory, media, name, seconds, warmup, interval, legacy_ref, coll
         layout.write_text(layout_content, encoding='utf-8')
         shutil.copy2(ROOT / 'tools' / 'memory_host_probe.lua', destination / 'memory_host_probe.lua')
         if name.startswith('legacy_'):
-            # One-file causal comparison, not a full historical application.
-            old = git('show', f'{legacy_ref}:widget/player_context.lua')
-            old = old.replace("require 'foundation.", "require 'src.foundation.")
-            old = old.replace("require 'widget.widget'", "require 'src.widgets.framework'")
-            old = old.replace("require 'widget.", "require 'src.widgets.")
-            (destination / 'player' / 'src' / 'context.lua').write_text(
-                old + '\n', encoding='utf-8')
+            stage_legacy_snapshot(destination, legacy_ref)
 
     host_helpers._stage_elxosc = stage
     try:
@@ -167,6 +174,9 @@ def run_case(directory, media, name, seconds, warmup, interval, legacy_ref, coll
                           'ffmpeg_version': client.command('get_property', 'ffmpeg-version'),
                           'post_gc_delta': {key: last[key] - first[key] for key in (
                               'lua_kib', 'private_bytes', 'working_set_bytes', 'updates')}}
+                if pointer:
+                    context_file = config / 'scripts/elxosc/player/src/context.lua'
+                    result['staged_player_context_sha256'] = hashlib.sha256(context_file.read_bytes()).hexdigest()
                 if name != 'no_ui' and not name.startswith('ass_'):
                     for value in samples[:-1]:
                         states = value['visibility']
@@ -212,14 +222,14 @@ def main():
                                for name in ('investigate_memory.py', 'memory_host_probe.lua')},
               'player_context_sha256': hashlib.sha256((ROOT / 'player/src/context.lua').read_bytes()).hexdigest(),
               'media': 'generated 1280x720 H.264 testsrc2, 60 fps, no audio; software decode, gpu VO',
-              'limits': 'short isolated Windows probe, demo/debug off, no external thumbfast; process memory includes player/native; legacy differs only in player_context.lua; hidden controller hide with OS activity suppressed, visible AutoHide disabled in staging',
+              'limits': 'short isolated Windows probe, demo/debug off, no external thumbfast; process memory includes player/native; legacy uses the historical snapshot and cache implementation with the current store and UI; hidden controller hide with OS activity suppressed, visible AutoHide disabled in staging',
               'cases': []}
     with tempfile.TemporaryDirectory(prefix='elxosc-memory-') as folder:
         temp = Path(folder)
         media = temp / 'probe.mp4'
-        subprocess.run([args.ffmpeg, '-v', 'error', '-f', 'lavfi', '-i', 'testsrc2=size=1280x720:rate=60',
-                        '-t', str(args.seconds + args.warmup + 20), '-c:v', 'libx264', '-preset', 'ultrafast',
-                        '-crf', '35', '-an', str(media)], check=True)
+        run_quiet([args.ffmpeg, '-v', 'error', '-f', 'lavfi', '-i', 'testsrc2=size=1280x720:rate=60',
+                   '-t', str(args.seconds + args.warmup + 20), '-c:v', 'libx264', '-preset', 'ultrafast',
+                   '-crf', '35', '-an', str(media)], check=True)
         for index, name in enumerate(names):
             directory = temp / str(index)
             directory.mkdir()

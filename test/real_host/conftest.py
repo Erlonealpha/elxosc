@@ -8,43 +8,12 @@ import socket
 import subprocess
 import time
 import uuid
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 from pathlib import Path
 
 import pytest
 
-from lifecycle import OwnedProcess
-
-
-def _settle_quiet_windows(process, previous_foreground):
-    """Minimize only owned windows and undo mpv.net's startup activation."""
-    if os.name != 'nt':
-        return
-    from ctypes import wintypes
-    from window_input import _descendants
-    user = ctypes.WinDLL('user32', use_last_error=True)
-    user.GetForegroundWindow.restype = wintypes.HWND
-    user.GetWindowThreadProcessId.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.DWORD)]
-    user.ShowWindow.argtypes = [wintypes.HWND, ctypes.c_int]
-    user.IsWindow.argtypes = [wintypes.HWND]
-    user.SetForegroundWindow.argtypes = [wintypes.HWND]
-    owned = _descendants(process.pid)
-    callback_type = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
-
-    def minimize(hwnd, _):
-        pid = wintypes.DWORD()
-        user.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
-        if pid.value in owned:
-            user.ShowWindow(hwnd, 7)  # SW_SHOWMINNOACTIVE
-        return True
-
-    foreground = user.GetForegroundWindow()
-    pid = wintypes.DWORD()
-    user.GetWindowThreadProcessId(foreground, ctypes.byref(pid))
-    user.EnumWindows(callback_type(minimize), 0)
-    # Do not override a user switch to another window during startup.
-    if pid.value in owned and previous_foreground and user.IsWindow(previous_foreground):
-        user.SetForegroundWindow(previous_foreground)
+from lifecycle import NO_CONSOLE, OwnedProcess
 
 
 def settle_quiet_host(client, process):
@@ -55,7 +24,6 @@ def settle_quiet_host(client, process):
     deadline = time.monotonic() + 2
     stable_since = None
     while time.monotonic() < deadline:
-        _settle_quiet_windows(process, process._previous_foreground)
         if client.command('get_property', 'window-minimized', timeout=1) is True:
             stable_since = stable_since or time.monotonic()
             if time.monotonic() - stable_since >= .25:
@@ -308,33 +276,23 @@ def _running_host(tmp_path, extra_args=(), *, quiet=True, direct_input=False):
     else:
         address = str(tmp_path / "ipc.sock")
     log = tmp_path / "host.log"
-    previous_foreground = None
-    launch_options = {}
-    if os.name == 'nt':
-        # Logs already go to host.log; a console window has no test purpose.
-        launch_options['creationflags'] = subprocess.CREATE_NO_WINDOW
-        if quiet:
-            ctypes.windll.user32.GetForegroundWindow.restype = ctypes.c_void_p
-            previous_foreground = ctypes.windll.user32.GetForegroundWindow()
-            startup = subprocess.STARTUPINFO()
-            startup.dwFlags |= subprocess.STARTF_USESHOWWINDOW
-            startup.wShowWindow = 7  # SW_SHOWMINNOACTIVE: preserve VO, avoid focus.
-            launch_options['startupinfo'] = startup
     if quiet:
-        staged_args.extend(('--window-minimized=yes', '--focus-on-open=no'))
-    with log.open("wb") as output:
-        process = subprocess.Popen(
-            # Built-in OSC is independent of --load-scripts and can claim mouse
-            # areas above elxosc after media loads. Isolate the controller under test.
-            [executable, f"--config-dir={config}", "--idle=yes", "--force-window=no", "--load-scripts=no", "--osc=no",
-             f"--input-ipc-server={address}", *staged_args],
-            stdin=subprocess.DEVNULL, stdout=output, stderr=subprocess.STDOUT,
-            start_new_session=(os.name != "nt"),
-            **launch_options,
-        )
+        staged_args.append('--window-minimized=yes')
+        if os.name != 'nt':
+            staged_args.append('--focus-on-open=no')
+    arguments = [executable, f"--config-dir={config}", "--idle=yes", "--force-window=no",
+                 "--load-scripts=no", "--osc=no", f"--input-ipc-server={address}", *staged_args]
+    with ExitStack() as stack:
+        if os.name == 'nt' and quiet:
+            from quiet_desktop import launch_quiet_host
+            process = stack.enter_context(launch_quiet_host(arguments, log))
+        else:
+            output = stack.enter_context(log.open('wb'))
+            process = subprocess.Popen(arguments, stdin=subprocess.DEVNULL, stdout=output, stderr=subprocess.STDOUT,
+                                       start_new_session=(os.name != 'nt'),
+                                       creationflags=NO_CONSOLE)
         owned = OwnedProcess(process)
         process._quiet_host = quiet
-        process._previous_foreground = previous_foreground
         client = IpcClient(address)
         try:
             deadline = time.monotonic() + 10
@@ -351,7 +309,6 @@ def _running_host(tmp_path, extra_args=(), *, quiet=True, direct_input=False):
             if process.poll() is not None:
                 pytest.fail(f"host exited ({process.returncode}); log: {log.read_text(errors='replace')[-2000:]}")
             if quiet:
-                _settle_quiet_windows(process, previous_foreground)
                 settle_quiet_host(client, process)
             yield client, config, process, log
         finally:

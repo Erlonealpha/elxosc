@@ -9,6 +9,15 @@ import subprocess
 from ctypes import wintypes
 
 
+# Console helpers run outside the player's private desktop. A GUI-based
+# test runner may have no console for these children to inherit.
+NO_CONSOLE = getattr(subprocess, 'CREATE_NO_WINDOW', 0)
+
+
+def run_quiet(*args, **kwargs):
+    return subprocess.run(*args, creationflags=NO_CONSOLE, **kwargs)
+
+
 class _BasicLimitInformation(ctypes.Structure):
     _fields_ = [
         ("PerProcessUserTimeLimit", ctypes.c_int64), ("PerJobUserTimeLimit", ctypes.c_int64),

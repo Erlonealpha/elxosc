@@ -13,7 +13,7 @@ local function standalone_ass()
         standalone_overlay = mp.create_osd_overlay('ass-events')
         standalone_overlay.res_x, standalone_overlay.res_y = 1280, 720
         local tick = 0
-        standalone_timer = mp.add_periodic_timer(1 / 60, function()
+        standalone_timer = mp.add_periodic_timer(1 / 60, function ()
             tick = tick + 1
             local label = probe_options['elxosc-memory-ass'] == 'dynamic' and tostring(tick) or 'Static'
             standalone_overlay.data = '{\\an7\\pos(50,50)\\fs24\\fnArial\\bord0}' .. label
@@ -24,7 +24,7 @@ end
 
 local function stop_presentation()
     if current_app then
-        current_app.presenter.present = function()
+        current_app.presenter.present = function ()
             return false
         end
         current_app.presenter:remove()
@@ -38,7 +38,7 @@ local function stop_presentation()
 end
 mp.register_script_message('elxosc-memory-stop-present', stop_presentation)
 mp.register_event('shutdown', stop_presentation)
-mp.register_script_message('elxosc-memory-stop-app', function()
+mp.register_script_message('elxosc-memory-stop-app', function ()
     if current_app then
         current_app:shutdown()
     end
@@ -47,7 +47,7 @@ end)
 local function hide_main()
     local function visit(element)
         local state = element.state
-        if state and state.__name == 'DefaultAppState' then
+        if state and state.__class.__name == 'DefaultAppState' then
             state.main_controller:hide()
         end
         for _, child in ipairs(element:element_children()) do
@@ -72,7 +72,7 @@ local function visibility()
     local result = {}
     local function visit(element)
         local state = element.state
-        if state and state.__name == 'AutoHideState' then
+        if state and state.__class.__name == 'AutoHideState' then
             result[#result + 1] = { hidden = state.hidden, opacity = state.opacity }
         end
         for _, child in ipairs(element:element_children()) do
@@ -92,9 +92,14 @@ local function sample(force_gc)
         collectgarbage('collect')
     end
     mp.set_property_native('user-data/elxosc-memory', {
-        time = mp.get_time(), lua_kib = collectgarbage('count'), before_gc_kib = before,
-        forced_gc = force_gc == 'gc', updates = updates, weak_survivors = count_refs(),
-        visibility = visibility(), runtime = jit.version,
+        time = mp.get_time(),
+        lua_kib = collectgarbage('count'),
+        before_gc_kib = before,
+        forced_gc = force_gc == 'gc',
+        updates = updates,
+        weak_survivors = count_refs(),
+        visibility = visibility(),
+        runtime = jit.version
     })
 end
 
@@ -106,23 +111,24 @@ if mp.get_script_directory() then
     local player_mod = require 'player.src.context'
     local app_api = app_mod --[[@as any]]
     local start = app_api.start
-    app_api.start = function(build, options)
+    app_api.start = function (build, options)
         current_app = start(build, options)
         if probe_options['elxosc-memory-no-present'] == 'yes' then
-            current_app.presenter.present = function()
+            current_app.presenter.present = function ()
                 return false
             end
         end
         if probe_options['elxosc-memory-hidden'] == 'yes' then
-            current_app.notify_activity = function()
+            current_app.notify_activity = function ()
                 -- Suppress OS activity only in the isolated hidden control.
+
             end
         end
         return current_app
     end
     local store_class = player_mod.PlayerStore --[[@as any]]
     local replace = store_class.replace
-    store_class.replace = function(self, snapshot)
+    store_class.replace = function (self, snapshot)
         updates = updates + 1
         refs[(updates - 1) % 128 + 1] = self:get()
         return replace(self, snapshot)

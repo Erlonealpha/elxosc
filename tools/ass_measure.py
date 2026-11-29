@@ -8,7 +8,6 @@ import os
 from pathlib import Path
 import platform
 import re
-import subprocess
 import sys
 import tempfile
 import time
@@ -16,6 +15,7 @@ import time
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'test' / 'real_host'))
 import conftest as host_helpers
+from lifecycle import run_quiet
 
 
 def validate_bundle(bundle):
@@ -121,11 +121,11 @@ def measure(client, process, log, input_path='', repeats=3, timeout=5):
     font_file = ROOT / 'lib' / 'fonts' / 'MaterialSymbolsRounded-VariableFont_FILL,GRAD,opsz,wght.ttf'
     environment['bundled_font'] = {'file': f'lib/fonts/{font_file.name}',
         'sha256': hashlib.sha256(font_file.read_bytes()).hexdigest()}
-    revision = subprocess.run(['git', 'rev-parse', '--short', 'HEAD'], cwd=ROOT,
-                              capture_output=True, text=True)
+    revision = run_quiet(['git', 'rev-parse', '--short', 'HEAD'], cwd=ROOT,
+                         capture_output=True, text=True)
     environment['source_commit'] = revision.stdout.strip() if revision.returncode == 0 else None
-    modified = subprocess.run(['git', 'status', '--porcelain', '--untracked-files=normal'],
-                              cwd=ROOT, capture_output=True, text=True)
+    modified = run_quiet(['git', 'status', '--porcelain', '--untracked-files=normal'],
+                         cwd=ROOT, capture_output=True, text=True)
     environment['source_worktree_modified'] = bool(modified.stdout) if modified.returncode == 0 else None
     environment['source_files_sha256'] = {name: hashlib.sha256((ROOT / name).read_bytes()).hexdigest()
         for name in ('host/ass_measure.lua', 'tools/ass_measure_samples.lua',

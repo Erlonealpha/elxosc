@@ -6,7 +6,7 @@ from pathlib import Path
 from ctypes import wintypes
 
 import pytest
-from window_input import _descendants
+from window_input import _descendants, owned_window_pid
 
 ROOT = Path(__file__).resolve().parents[2]
 spec = importlib.util.spec_from_file_location('real_hover_driver_tool', ROOT / 'tools/hover_driver.py')
@@ -23,11 +23,26 @@ def test_shared_hover_traces_and_resource_cleanup(real_host_factory, tmp_path):
         tool.wait_property(client, process, log, 'user-data/elxosc-hover-driver-ready', 20)
         assert client.command('get_property', 'window-minimized') is True
         if os.name == 'nt':
+            owned = _descendants(process.pid)
+            assert owned_window_pid(process) in owned  # A real VO exists on the host desktop.
+            caller_windows = []
+            enumerate_window = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+
+            @enumerate_window
+            def visit(hwnd, _):
+                pid = wintypes.DWORD()
+                ctypes.windll.user32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
+                if pid.value in owned:
+                    caller_windows.append(hwnd)
+                return True
+
+            ctypes.windll.user32.GetWindowThreadProcessId.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.DWORD)]
+            assert ctypes.windll.user32.EnumWindows(visit, 0)
+            assert not caller_windows, 'quiet host exposed a window on the caller desktop'
             foreground = ctypes.windll.user32.GetForegroundWindow()
             foreground_pid = wintypes.DWORD()
-            ctypes.windll.user32.GetWindowThreadProcessId.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.DWORD)]
             ctypes.windll.user32.GetWindowThreadProcessId(foreground, ctypes.byref(foreground_pid))
-            assert foreground_pid.value not in _descendants(process.pid), 'quiet host stole focus'
+            assert foreground_pid.value not in owned, 'quiet host stole focus'
         client.command('set_property', 'user-data/elxosc-hover-driver-result', '')
         client.command('script-message', 'elxosc-hover-driver', 'playing', '4',
                        str(tmp_path / 'failed-run.json'), '3')

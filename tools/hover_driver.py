@@ -13,6 +13,7 @@ import time
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'test/real_host'))
 import conftest as host_helpers
+from lifecycle import run_quiet
 
 SCENES = ('paused-fixed', 'paused-ms', 'playing', 'stationary', 'burst', 'clean',
           'data-pressure', 'environment', 'preview')
@@ -42,8 +43,7 @@ def run_lua(scene, frames, directory, timeout, options=None):
         config = directory / 'options-lua.json'
         config.write_text(json.dumps(options), encoding='utf-8')
         arguments.append(str(config))
-    subprocess.run(arguments,
-                   cwd=ROOT, check=True, timeout=timeout, capture_output=True, text=True)
+    run_quiet(arguments, cwd=ROOT, check=True, timeout=timeout, capture_output=True, text=True)
     return read_report(output)
 
 
@@ -143,6 +143,7 @@ def source_manifest():
     for name in ('tools/hover_profiler.lua', 'tools/hover_measure.py', 'tools/benchmark_support.lua'):
         sources[name] = hashlib.sha256((ROOT / name).read_bytes()).hexdigest()
     for name in ('test/real_host/hover_driver.lua', 'test/real_host/conftest.py', 'test/real_host/lifecycle.py',
+                 'test/real_host/quiet_desktop.py', 'test/real_host/window_input.py',
                  'test/support.lua', 'test/dependency.lua'):
         sources[name] = hashlib.sha256((ROOT / name).read_bytes()).hexdigest()
     dependency = {}
@@ -150,10 +151,10 @@ def source_manifest():
         dependency[path.relative_to(ROOT.parent / 'elxlib').as_posix()] = hashlib.sha256(path.read_bytes()).hexdigest()
     for name in ('init.lua', 'version.lua'):
         dependency[name] = hashlib.sha256((ROOT.parent / 'elxlib' / name).read_bytes()).hexdigest()
-    revision = subprocess.run(['git', 'rev-parse', 'HEAD'], cwd=ROOT, check=True, capture_output=True, text=True)
-    dependency_commit = subprocess.run(['git', '-c', f'safe.directory={(ROOT.parent / "elxlib").as_posix()}',
-                                       'rev-parse', 'HEAD'], cwd=ROOT.parent / 'elxlib', check=True,
-                                      capture_output=True, text=True).stdout.strip()
+    revision = run_quiet(['git', 'rev-parse', 'HEAD'], cwd=ROOT, check=True, capture_output=True, text=True)
+    dependency_commit = run_quiet(['git', '-c', f'safe.directory={(ROOT.parent / "elxlib").as_posix()}',
+                                   'rev-parse', 'HEAD'], cwd=ROOT.parent / 'elxlib', check=True,
+                                  capture_output=True, text=True).stdout.strip()
     fonts = {p.name: hashlib.sha256(p.read_bytes()).hexdigest()
              for p in sorted((ROOT / 'lib/fonts').glob('*.ttf'))}
     return {'elxosc_commit': revision.stdout.strip(), 'source_sha256': sources,

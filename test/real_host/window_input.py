@@ -41,6 +41,13 @@ def _descendants(root):
         owned = extended
 
 
+def _enum_host_windows(user, process, callback):
+    desktop = getattr(process, '_quiet_desktop', None)
+    user.EnumDesktopWindows.argtypes = [wintypes.HANDLE, type(callback), wintypes.LPARAM]
+    if not user.EnumDesktopWindows(desktop, callback, 0):
+        raise ctypes.WinError(ctypes.get_last_error())
+
+
 def owned_window_pid(process):
     """Find the video window's process without activating it or moving input."""
     if os.name != 'nt':
@@ -66,7 +73,7 @@ def owned_window_pid(process):
             candidates.append((video_class, (rect.right - rect.left) * (rect.bottom - rect.top), pid.value))
         return True
 
-    user.EnumWindows(callback_type(visit), 0)
+    _enum_host_windows(user, process, callback_type(visit))
     if not candidates:
         raise RuntimeError('isolated host has no owned video window')
     return max(candidates)[2]
@@ -200,7 +207,7 @@ def resize_owned_window(process, width, height):
                 candidates.append((video_class, area, hwnd, pid.value))
         return True
 
-    user.EnumWindows(callback_type(visit), 0)
+    _enum_host_windows(user, process, callback_type(visit))
     if not candidates:
         raise RuntimeError('isolated host has no owned video window to resize')
     _, _, hwnd, expected_pid = max(candidates)

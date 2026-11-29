@@ -88,8 +88,9 @@ RenderOwner 不能单独证明默认绑定不穿透。交互区域的 `mbtn_left
 无 interactive area 的背景继续执行用户绑定；坐标缩放、resize、区域空隙和 capture
 需要按目标宿主验证。
 
-real-host fixture默认quiet：无console、最小化、不主动获取前台。App输入回归以staged
-测试桥接向生产MpInput发送坐标和事件，逐事件确认，物理mouse observer和位置刷新只在
+Windows 的 quiet real-host 在本次测试专用的 Win32 桌面启动。该桌面始终处于后台，
+宿主创建的 IME 和辅助窗口与用户正在输入的桌面隔离。视频窗口仍可最小化或调整尺寸。
+App 输入回归通过 staged 测试桥向生产 MpInput 发送坐标和事件，逐事件确认。物理 mouse observer 和位置刷新只在
 staging隔离；活动、capture、dispatch和真实frame/presenter保持。原生section与key解析
 另用mpv IPC验证；直接事件不能替代默认绑定优先级证明。背景回退记录调用，不切fullscreen。
 文本resize在桌面外以非激活方式恢复自有VO窗口并等待OSD匹配，保留native/libass。

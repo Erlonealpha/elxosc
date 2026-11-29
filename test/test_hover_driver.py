@@ -43,6 +43,7 @@ def test_timeout_is_propagated_for_owned_fixture_cleanup(tmp_path):
 def test_lua_subprocess_has_a_deadline(monkeypatch, tmp_path):
     def timeout(command, **kwargs):
         assert kwargs['timeout'] == .2
+        assert kwargs['creationflags'] == getattr(subprocess, 'CREATE_NO_WINDOW', 0)
         raise subprocess.TimeoutExpired(command, .2)
     monkeypatch.setattr(tool.subprocess, 'run', timeout)
     with pytest.raises(subprocess.TimeoutExpired):

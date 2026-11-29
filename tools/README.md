@@ -206,14 +206,14 @@ oracle preserves this existing ordering.
 owned overlay IDs are checked after shutdown; boundary slots and instance hooks
 are restored on failure. The fixture exits via owned process cleanup. `--host` or
 `ELXOSC_MPV_BINARY` selects the executable; local defaults come from `project.conf`.
-Direct-pointer hosts opt into fixture `quiet=True`: minimize the video window,
-disable focus-on-open, and keep logs in a file. Windows launches no console.
+Direct-pointer hosts opt into fixture `quiet=True`. Windows starts the host on
+a private desktop, with file logging and no console. Its video and IME windows
+are isolated from the user's input desktop throughout startup and teardown.
 Real VO/ASS/libass remain active; this is not `vo=null` or an offscreen estimate.
 The fixture defaults to quiet. `quiet=False` is an explicit opt-in for physical
 mouse input, screenshots or visual inspection; keyboard IPC needs no foreground.
-After script readiness, the fixture checks stable minimization and handles startup
-activation only for owned windows. It restores the previous foreground only if
-the test window still holds focus, preserving a user switch to another window.
+After script readiness, the fixture checks stable minimization. Fixed-viewport
+probes can restore and resize the video window on the same private desktop.
 Use `test/test_hover_driver.py` and `test/real_host/test_hover_driver_real.py` for
 the related behavior/timeout/real renderer regressions.
 
@@ -298,8 +298,12 @@ regressions are `test_hover_profiler.lua` and `test_hover_measure.py`.
 
 `benchmark_player_hover.lua` investigates the offline Lua path;
 `benchmark_real_player_hover.py` and `player_hover_probe.lua` measure real-player
-input through ASS submission. Run the host probe separately from input tests and
-memory probes because they share the physical mouse:
+input through ASS submission. This benchmark brings its Windows player to the
+foreground and moves the desktop cursor in both `--modes observe` and
+`--modes mouse_move`, for both paused and playing media. The default rates are
+60 and 240 Hz. The `--offline` option changes text measurement and still drives
+the same cursor. The automated input tests and memory probe use IPC or staged
+App input on their quiet hosts.
 
 ```text
 uv run --group test python tools/benchmark_real_player_hover.py --seconds 4 --output tmp/player-hover.json
@@ -368,8 +372,9 @@ viewport, scenario version, sampling and output hash. Ratios are descriptive wit
 automatic threshold; shared machine load and GC/JIT noise must be considered.
 
 `--host-measure` supplements the core result using the isolated fixture. It reads
-the original service from Git (`--legacy-ref`, default `46bc4a2`) without checking out
-or editing it, compares legacy/update/native-reuse for identical and changed ASS,
+the original service from Git (`--legacy-ref`, default `46bc4a2`). Its temporary
+copy adapts the old empty class declaration for the current elxlib and the report
+records the Git and staged SHA-256 values. It compares legacy/update/native-reuse for identical and changed ASS,
 and checks bounds equivalence before timing. Cold requests, initialization and disposal
 are separate; timed hot iterations include native/libass but no IPC or result cache.
 Host order rotates across rounds. Live heap delta is not cumulative allocation.
@@ -427,8 +432,9 @@ build/layout/paint while suppressing ASS submission, or submit a simple static/
 changing ASS label at 60 Hz without the framework. Final samples stop presentation,
 then shut down App, each with a five-second wait and full GC; these are separate
 from the measured interval's delta. `memory_host_probe.lua` is never loaded
-by production. The old case replaces only the snapshot module, keeping all other
-code and dependencies equal; it is not a historical full-application benchmark.
+by production. The legacy cases stage the historical snapshot and its read-only
+caches alongside the current store, selectors and UI. Each UI case records the
+SHA-256 of the staged context module.
 
 The memory driver uses quiet hosts and direct staged App input, with owned video
 process lookup that does not activate a window. It shares no desktop cursor.

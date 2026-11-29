@@ -31,8 +31,9 @@ measurement limits are documented in [tools/README.md](../tools/README.md#hover-
 `test_hover_profiler.lua` covers nested/recursive scope accounting, multiple returns,
 exceptions, bounded capacity and hook restoration. `test_hover_measure.py` checks
 separate modes against validation and rejects unknown native replay requests.
-The real-host fixture defaults to `quiet=True`; window minimization and focus
-retention are separate from raster/behavior parity. App input tests use
+The real-host fixture defaults to `quiet=True`. On Windows each quiet host starts
+on a private Win32 desktop, including its launcher, video window and IME windows.
+The test checks that the host has no windows on the caller's desktop. App input tests use
 `direct_input=True` and `DirectInput`, which serializes coordinates and events
 into the staged production `MpInput`, acknowledges every event and avoids the
 desktop cursor. Physical input tools must explicitly request `quiet=False`.
@@ -153,12 +154,18 @@ after the test, and has no user scripts. A missing host executable reports
 **SKIPPED** with a reason. Hosts that exit, IPC startup timeouts, and unexpected
 command or assertion failures fail the test.
 
+Every automated case under `test/real_host/` uses the quiet fixture when it
+starts a player. The same launch path serves `ass_measure.py`, the host part of
+`benchmark.py --host-measure`, both hover driver/measurement tools (including
+`--native-pair`), and every `investigate_memory.py` scene. Windows console
+helpers such as LuaJIT, Git and FFmpeg also start without a console window.
+
 The suite also includes elxosc integration tests. It loads
 `main.lua`, opens the injected Demo with `elxosc-demo-open`, sends `elxosc-demo`, checks that the host remains alive, and reads
-back `osd-dimensions`. The navigation demo test opens Page/Popup routes, sends real ESC
-keypresses, checks results and retained State, then verifies that home releases ESC
-to a separate host-script binding. The button fixture sends real mpv `mouse`
-commands and checks interactive double-click capture against a lower native
+back `osd-dimensions`. The navigation demo test opens Page/Popup routes, sends
+`keypress ESC` over IPC, checks results and retained State, then verifies that home releases ESC
+to a separate host-script binding. The button fixture sends mpv `mouse` commands
+over IPC and checks interactive double-click capture against a lower native
 fallback section. The fallback records delivery without changing fullscreen.
 This retains native section selection coverage; it does not prove every user's
 input.conf precedence or desktop clicks. These tests are not pixel-level OSD checks.
@@ -193,13 +200,11 @@ input, missing host and timeout reporting. CLI use and schema are in
 loaded, verifies output hashes and rejects incompatible baselines. Performance data
 is produced separately by `tools/benchmark.py`; behavior tests do not assert speed.
 
-The separate `tools/benchmark_real_player_hover.py` generates H.264 video with
-ffmpeg and measures native Windows pointer moves through the production player,
-frame loop and ASS presenter. It supports 60/240 Hz, pause/play, debug toggles and
-a staging-only mouse_move experiment. Use `--output` to save statistics; no probe
-is loaded into the workspace entry. Usage and the ASS submission endpoint are documented in
-[tools/README.md](../tools/README.md#hover-probes); individual run environments
-and results are recorded with their reports.
+The only maintained tool that takes foreground focus and moves the Windows cursor
+is `tools/benchmark_real_player_hover.py`. Its `observe` and `mouse_move`
+modes both drive physical pointer movement during paused and playing runs.
+`test_hover_benchmark.py` checks the statistics with synthetic samples.
+See the [native hover benchmark options](../tools/README.md#hover-probes).
 
 ### Demo navigation
 

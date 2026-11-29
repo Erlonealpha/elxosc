@@ -9,13 +9,13 @@ import platform
 from pathlib import Path
 import shutil
 import statistics
-import subprocess
 import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
 spec = importlib.util.spec_from_file_location('benchmark_measure_tool', ROOT / 'tools' / 'ass_measure.py')
 measure_tool = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(measure_tool)
+from lifecycle import run_quiet
 
 
 def executable(name):
@@ -29,8 +29,8 @@ def executable(name):
 
 
 def metadata(paths):
-    revision = subprocess.run(['git', 'rev-parse', 'HEAD'], cwd=ROOT, capture_output=True, text=True, check=True)
-    modified = subprocess.run(['git', 'status', '--porcelain'], cwd=ROOT, capture_output=True, text=True, check=True)
+    revision = run_quiet(['git', 'rev-parse', 'HEAD'], cwd=ROOT, capture_output=True, text=True, check=True)
+    modified = run_quiet(['git', 'status', '--porcelain'], cwd=ROOT, capture_output=True, text=True, check=True)
     return {'source_commit': revision.stdout.strip(), 'source_worktree_modified': bool(modified.stdout),
             'source_sha256': {name: hashlib.sha256((ROOT / name).read_bytes()).hexdigest() for name in paths}}
 
@@ -63,8 +63,8 @@ def core(iterations, warmup, rounds, directory):
     reports = []
     for index in range(rounds):
         output = directory / f'core-{index}.json'
-        subprocess.run([executable('luajit'), 'tools/benchmark_core.lua', str(iterations), str(warmup), str(output)],
-                       cwd=ROOT, check=True, capture_output=True, text=True)
+        run_quiet([executable('luajit'), 'tools/benchmark_core.lua', str(iterations), str(warmup), str(output)],
+                  cwd=ROOT, check=True, capture_output=True, text=True)
         reports.append(json.loads(output.read_text(encoding='utf-8')))
     report = reports[0]
     report['environment']['processor'] = platform.processor() or os.environ.get('PROCESSOR_IDENTIFIER')
@@ -88,10 +88,13 @@ def core(iterations, warmup, rounds, directory):
 
 
 def host(iterations, warmup, rounds, directory, legacy_ref):
-    legacy = subprocess.run(['git', 'show', f'{legacy_ref}:host/ass_measure.lua'], cwd=ROOT,
-                            capture_output=True, check=True).stdout
+    legacy = run_quiet(['git', 'show', f'{legacy_ref}:host/ass_measure.lua'], cwd=ROOT,
+                       capture_output=True, check=True).stdout
     legacy_file = directory / 'legacy-ass-measure.lua'
-    legacy_file.write_bytes(legacy)
+    # The pinned baseline passed an empty class dictionary where today's elxlib expects a parent.
+    staged_legacy = legacy.replace(b"local AssMeasure = std.class.new('AssMeasure', {})",
+                                   b"local AssMeasure = std.class.new('AssMeasure')")
+    legacy_file.write_bytes(staged_legacy)
     script = ROOT / 'test' / 'real_host' / 'ass_measure_benchmark.lua'
     with measure_tool.host_helpers._running_host(directory / 'host', (f'--script={script}', '--force-window=yes',
             '--geometry=640x360', f'--osd-fonts-dir={ROOT / "lib" / "fonts"}', '--msg-level=osd/libass=warn')) as (client, _, process, log):
@@ -127,7 +130,8 @@ def host(iterations, warmup, rounds, directory, legacy_ref):
     report.update(metadata(('host/ass_measure.lua', 'test/real_host/ass_measure_benchmark.lua',
                             'tools/ass_measure_samples.lua', 'tools/benchmark_support.lua', 'tools/benchmark.py')))
     report['legacy'] = {'git_ref': legacy_ref, 'file': 'host/ass_measure.lua',
-                        'sha256': hashlib.sha256(legacy).hexdigest()}
+                        'sha256': hashlib.sha256(legacy).hexdigest(),
+                        'staged_sha256': hashlib.sha256(staged_legacy).hexdigest()}
     report['environment']['libass_logging'] = 'warn during timed batches; font/version evidence uses separate calibration'
     report['limits'] = ['Lua plus synchronous native/libass time; no IPC inside timed iterations',
                         'legacy timing includes its original validation/report conversion',
