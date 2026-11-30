@@ -45,7 +45,7 @@ App 为文本服务持有隐藏测量实例，字体或 viewport 变化时替换
 
 ## 多层 overlay
 
-一个 App 持有一个生产 AssPresenter，`z` 默认 2000。Theatre 管同一逻辑根内的 Entry，
+一个 App 持有一个生产 AssPresenter，`z` 默认 2000。Theatre 管同一逻辑根内的 Entry，PipelineOwner 将逻辑绘制层按顺序合成为一份 ASS。
 物理 overlay 的顺序由 mpv 呈现。多套生产 presenter 和跨 surface 输入属于未来能力。
 [单 Canvas 呈现](details/ASS_BACKEND.md#单-canvas-presentation) ·
 [多展示层方向](ROADMAP.md#逻辑页面与-host-layers)

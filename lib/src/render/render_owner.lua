@@ -14,6 +14,7 @@ local std = require 'elxlibs.std'
 local geometry = require 'src.foundation.geometry'
 local constraints_mod = require 'src.layout.constraints'
 local pointer_event = require 'src.foundation.pointer_event'
+local paint_layers_mod = require 'src.render.paint_layers'
 local painting_context = require 'src.render.painting_context'
 local region_snapshot = require 'src.render.region_snapshot'
 
@@ -28,6 +29,7 @@ local type = type
 local Offset = geometry.Offset
 local Constraints = constraints_mod.Constraints
 local PointerEvent = pointer_event.PointerEvent
+local PaintLayers = paint_layers_mod.PaintLayers
 local PaintingContext = painting_context.PaintingContext
 local RegionSnapshot = region_snapshot.RegionSnapshot
 local raise = std.raise
@@ -116,6 +118,7 @@ end
 ---@field private _prepare_order      fun()[]
 ---@field private _active_prepare     table<fun(), true>?
 ---@field private _local_layout       table<RenderObject, true>
+---@field private _paint_layers       PaintLayers?
 ---@field _retained_bytes             integer                    internal boundary resource accounting
 ---@field _retained_commands          integer                    internal boundary resource accounting
 ---@overload fun(root: RenderObject?): self
@@ -145,6 +148,7 @@ function RenderOwner:__init(root)
     self._prepare_order = {}
     self._active_prepare = nil
     self._local_layout = {}
+    self._paint_layers = nil
     self._retained_bytes = 0
     self._retained_commands = 0
     if root then
@@ -163,6 +167,9 @@ function RenderOwner:set_root(root, notify)
     end
     self.root = root
     self._local_layout = {}
+    if self._paint_layers then
+        self._paint_layers:reset()
+    end
     if root then
         root:_set_owner(self)
     end
@@ -197,7 +204,51 @@ function RenderOwner:mark_needs_input()
 end
 
 function RenderOwner:mark_needs_paint()
+    if self._paint_layers then
+        self._paint_layers:invalidate()
+    end
+    self:schedule_paint_output()
+end
+
+--- Use retained scene assembly for this owner's frame Canvas.
+function RenderOwner:enable_paint_layers()
+    self._paint_layers = self._paint_layers or PaintLayers()
+    self:mark_needs_paint()
+end
+
+---@return boolean
+function RenderOwner:uses_paint_layers()
+    return self._paint_layers ~= nil
+end
+
+---@param node RenderObject
+---@return boolean
+function RenderOwner:has_paint_layer(node)
+    return self._paint_layers ~= nil and self._paint_layers:contains(node)
+end
+
+---@param node RenderObject
+function RenderOwner:forget_paint_layer(node)
+    if self._paint_layers then
+        self._paint_layers:forget(node)
+    end
+end
+
+---@param node RenderObject
+function RenderOwner:schedule_paint(node)
+    if self._paint_layers then
+        self._paint_layers:mark(node)
+    end
+    self:schedule_paint_output()
+end
+
+--- Request composition of the current scene, including a failed submission.
+function RenderOwner:schedule_paint_output()
     self._needs_paint = true
+    self:request_frame()
+end
+
+function RenderOwner:request_frame()
     if self.on_dirty then
         self.on_dirty()
     end
@@ -332,7 +383,7 @@ function RenderOwner:schedule_prepare(callback)
         self._prepare_callbacks[callback] = true
         self._prepare_order[#self._prepare_order + 1] = callback
     end
-    self:mark_needs_paint()
+    self:request_frame()
 end
 
 ---@param callback fun()
@@ -362,7 +413,6 @@ function RenderOwner:flush_prepare()
     for _, callback in ipairs(queued) do
         if callbacks[callback] then
             callbacks[callback] = nil
-            self._needs_paint = true
             local ok, err = pcall(callback)
             if not ok then
                 failure = failure or err
@@ -380,9 +430,14 @@ function RenderOwner:paint(canvas)
     local dirty = self._needs_paint
     self._needs_paint = false
     if self.root and dirty then
-        local ok, failure = pcall(self.root.paint, self.root, PaintingContext(canvas), Offset.zero())
+        local root = self.root
+        local ok, failure = pcall(function ()
+            if not self._paint_layers or not self._paint_layers:paint(root, canvas) then
+                root:paint(PaintingContext(canvas), Offset.zero())
+            end
+        end)
         if not ok then
-            self:mark_needs_paint()
+            self:schedule_paint_output()
             error(failure, 0)
         end
     end

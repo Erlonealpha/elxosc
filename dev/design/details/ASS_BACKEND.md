@@ -16,7 +16,7 @@ ASS `osd-overlay` 的 `ass-events` 不提供本框架需要的 PTS 动画推进�
 
 DefaultApp 决定 Main、Extension 和 WindowLayer 的组合以及 Entry 内的父子关系。
 `OverlayState` 通过同一棵 RenderObject 树的 Offstage/Stack 应用 Entry 的绘制与命中资格，
-逻辑绘制顺序由该树决定。paint-dirty 的帧重置并绘制一次 AssCanvas。一个生产 App 持有
+逻辑绘制顺序由该树决定。paint-dirty 的帧重置 AssCanvas 并按顺序展开逻辑层，仍生成完整的静态 ASS 数据。一个生产 App 持有
 一个 AssPresenter，`overlay.z` 决定该物理 overlay 在 mpv 中的叠放顺序。
 
 `ass-events` 的每个非空行是一条 Text event；mpv 的 `sub/osd_libass.c` 中
@@ -26,7 +26,7 @@ DefaultApp 决定 Main、Extension 和 WindowLayer 的组合以及 Entry 内的�
 
 AssPresenter 将 OSD 尺寸向下取整为 `res_x`、`res_y`，让逻辑像素和 ASS 坐标一致。
 它缓存最后一次成功提交的 ASS 与分辨率，只在数据或尺寸变化时提交。提交失败会抛错并保留
-缓存，调用方可以重试。清空时提交空 ASS 并继续持有 overlay。空根完成布局和绘制后清除
+缓存，App 请求下一帧重新合成和提交。清空时提交空 ASS 并继续持有 overlay。空根完成布局和绘制后清除
 dirty，避免持续产生空帧。App 退出时幂等移除 presenter，移除后停止提交。
 [呈现实现](../../../host/mpv_primitives.lua) · [逻辑 Entry](NAVIGATION.md#overlayentry-与-theatre)
 

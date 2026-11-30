@@ -29,6 +29,7 @@ local RenderRepaintBoundary = std.class.new('RenderRepaintBoundary', RenderObjec
 ---@param child RenderObject?
 function RenderRepaintBoundary:__init(child)
     RenderObject.__init(self)
+    self.is_repaint_boundary = true
     self._retained_ops = nil
     self._retained_sources = nil
     self._retained_key = nil
@@ -62,6 +63,11 @@ function RenderRepaintBoundary:_set_owner(owner)
 end
 
 function RenderRepaintBoundary:mark_needs_paint()
+    if self.owner and self.owner:uses_paint_layers() then
+        RenderObject.mark_needs_paint(self)
+        self._retained_ready = false
+        return
+    end
     self.needs_paint = true
     self._retained_ready = false
     local parent = self.parent
@@ -93,6 +99,10 @@ end
 ---@param context PaintingContext
 ---@param offset  Offset
 function RenderRepaintBoundary:__paint(context, offset)
+    if context:is_recording_layers() then
+        self:paint_children(context, offset)
+        return
+    end
     local canvas = context.canvas
     local state = canvas:_retained_state()
     local key = state and { state = state, offset = offset, size = self.size } or nil

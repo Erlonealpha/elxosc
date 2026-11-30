@@ -18,6 +18,7 @@ local error = error
 
 ---@class mod.src.render.retained_paint
 local M = {}
+local unsupported_operation = {}
 
 ---@type table<table, true>
 local value_classes = {}
@@ -327,18 +328,20 @@ function M.fresh(sources)
 end
 
 ---@class RetainedOperation
----@field name string
----@field n    integer
+---@field name   string
+---@field n      integer
+---@field layer  RenderObject?
+---@field offset Offset?
 
 ---@class RetainedPaintRecorder: Canvas
----@field target     Canvas
+---@field target     Canvas?
 ---@field ops        RetainedOperation[]
 ---@field size_bytes integer
 ---@field supported  boolean
----@overload fun(target: Canvas): self
+---@overload fun(target: Canvas?): self
 local Recorder = std.class.new('RetainedPaintRecorder', canvas_mod.Canvas)
 
----@param target Canvas
+---@param target Canvas?
 function Recorder:__init(target)
     self.target = target
     self.ops = {}
@@ -349,17 +352,25 @@ end
 ---@param name string
 ---@param ...  any
 function Recorder:_record(name, ...)
-    if not self.supported then
-        return self.target[name](self.target, ...)
+    local target = self.target
+    if target and not self.supported then
+        return target[name](target, ...)
     end
     local n = select('#', ...)
     local op = { name = name, n = n }
     for index = 1, n do
         local value = select(index, ...)
         if not supported_value(value) then
+            if not target then
+                error(unsupported_operation, 0)
+            end
             self.supported = false
         end
         op[index] = copy(value)
+    end
+    if not target then
+        self.ops[#self.ops + 1] = op
+        return
     end
     self.size_bytes = self.size_bytes + bytes(op)
     if self.size_bytes <= 65536 and #self.ops < 4096 then
@@ -367,7 +378,7 @@ function Recorder:_record(name, ...)
     else
         self.supported = false
     end
-    return self.target[name](self.target, ...)
+    return target[name](target, ...)
 end
 
 for _, name in ipairs({
@@ -386,6 +397,9 @@ for _, name in ipairs({
 }) do
     Recorder[name] = function (self, ...)
         if name == 'draw_image' then
+            if not self.target then
+                error(unsupported_operation, 0)
+            end
             self.supported = false
         end
         return self:_record(name, ...)
@@ -394,22 +408,27 @@ end
 
 ---@return table?
 function Recorder:_retained_state()
-    return self.target:_retained_state()
+    return self.target and self.target:_retained_state() or nil
 end
 
----@param ops    RetainedOperation[]
----@param canvas Canvas
-function M.replay(ops, canvas)
+---@param ops          RetainedOperation[]
+---@param canvas       Canvas
+---@param paint_layer? fun(node: RenderObject, offset: Offset)
+function M.replay(ops, canvas, paint_layer)
     local state = canvas:_retained_state()
     local depth = 0
     local ok, failure = pcall(function ()
         for _, op in ipairs(ops) do
-            local values = state and state.copy_arguments and copy(op) or op
-            canvas[op.name](canvas, unpack(values, 1, values.n))
-            if op.name == 'save' then
-                depth = depth + 1
-            elseif op.name == 'restore' then
-                depth = depth - 1
+            if op.layer and op.offset and paint_layer then
+                paint_layer(op.layer, op.offset)
+            else
+                local values = state and state.copy_arguments and copy(op) or op
+                canvas[op.name](canvas, unpack(values, 1, values.n))
+                if op.name == 'save' then
+                    depth = depth + 1
+                elseif op.name == 'restore' then
+                    depth = depth - 1
+                end
             end
         end
     end)
@@ -425,4 +444,5 @@ M.Recorder = Recorder
 M.copy = copy
 M.equal = equal
 M.bytes = bytes
+M.unsupported_operation = unsupported_operation
 return M

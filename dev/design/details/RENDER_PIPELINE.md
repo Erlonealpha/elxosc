@@ -47,9 +47,8 @@ RenderObject 实例跨帧存活。setter 必须在属性边界验证值并选择
 RenderObject 父节点将子节点的布局位置写入 `parent_data.offset`，绘制使用 Canvas 原语，
 布局与命中只依赖逻辑几何。
 
-RenderObject 的 paint 边界使用 `PaintingContext`：context 持有当前 Canvas，统一 child
-paint、offset、clip 和 save/restore；现有 Canvas 入口仍可直接调用。它不是
-Flutter Layer tree，不暴露 ASS `Layer`/`ReadOrder`，不改变布局或 hit testing。
+RenderObject 以 `PaintingContext` 统一 child paint、offset、clip 和 save/restore。
+生产帧用这个入口按绘制位置插入逻辑子层。直接 Canvas 入口仍可调用，层的组合独立于布局和命中。
 
 内置变换节点也通过 `paint_child` 遍历；`with_save`/`clip_rect_and_paint` 在子绘制或
 clip 抛错时仍 restore；`with_opacity` 使用同一 save/restore 边界应用 backend-neutral
@@ -59,7 +58,7 @@ clip 抛错时仍 restore；`with_opacity` 使用同一 save/restore 边界应�
 当前 frame 顺序为：transient/ticker → Widget build scopes → inactive finalize → layout
 → 局部prepare → input region snapshot → PaintingContext paint → presenter → post-frame callbacks。
 RenderOwner.schedule_prepare按稳定callback合并、有序执行，cancel_prepare用于卸载清理。
-layout即使无布局dirty也flush_prepare；准备不改父约束/尺寸，不触发整树layout。
+layout 即使没有布局 dirty 也执行 flush_prepare。队列只请求帧，回调在输出变化时标记相应的绘制节点。
 flush_prepare处理入队时的队列快照，准备中再次入队留到下一次flush，失败保留首错并执行其余项。
 当前每个 production owner scope 仍只支持一个 root 和一个 Canvas；Binding
 composition 不因 attached owner scope 增加而复制。
@@ -90,17 +89,16 @@ presenter。`host/mpv_primitives.lua` 提供时钟和 presenter 适配器，资�
 最后约束保存四个值；同对象字段变化也重新布局。layout/paint 失败保留 retry dirty，
 执行中再次 dirty 留给后续处理，不被成功收尾覆盖。
 
-`RenderRepaintBoundary`/`RepaintBoundary({child, key})` 保留私有逻辑命令，按原绘制位置
-加入同一 Canvas。offset、transform、clip、opacity、font、subpixel 或 backend 环境变化时
+`RenderRepaintBoundary`/`RepaintBoundary({child, key})` 在生产 owner 成为逻辑绘制层。最近已有层接收 paint dirty，局部重录时根和兄弟层可复用。父层记录按绘制顺序持有子层引用，clip、变换和逐图元 alpha 在同一 Canvas 组合时生效。层记录冻结 Canvas 绘制参数，可变绘制源变化时须标记 paint。卸载、隐藏、换根和换 owner 清理旧层引用。合成成功后发布新的层记录，失败保留后续处理。非录制操作使用直接绘制路径。
+
+直接 Canvas 下，旧重放按原绘制位置加入命令。offset、transform、clip、opacity、font、subpixel 或 backend 环境变化时
 完整绘制，避免重排浮点运算。内层 dirty 会失效外层片段，外层重建时干净的内层仍可重放。
 未知 backend 或 operation、自定义 painter、未支持的子类和直接覆盖的方法均走完整绘制。
 已知 built-in node 的绘制源值与已录制参数按值检查；保存快照不能代替源变化检测。
 自定义 painter 闭包的外部状态不可推断，任何未来 opt-in 必须明确通知合同。
 单边界64KiB/4096commands、owner1MiB/65536commands限制估计的私有数据量和命令数；
 估计值不等于Lua/native allocator总量。超限/不支持不保留，detach/root replacement释放。
-ASS 后端会对重放的逻辑命令重新编码。源值检查和逻辑重放可能慢于直接 paint，默认
-播放器未启用边界。RenderCustomPaint、Slider 和 Timeline 当前完整绘制。
-生产使用位置须经过同环境 benchmark、逐事件输出等价和输入/布局回归。
+ASS 后端重新编码每次组合的逻辑命令。普通 Canvas 协议的 RenderCustomPaint 可以参与生产层录制，直接绘制继续提供后端专用 Canvas。采用位置以同环境工作量、逐事件输出和输入/布局回归验证。
 [边界回归](../../../test/test_flutter_runtime/test_boundaries.lua) · [测量方法](../../../tools/README.md#hover-probes)
 
 ### 保留范围

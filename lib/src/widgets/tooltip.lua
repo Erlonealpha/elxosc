@@ -253,11 +253,15 @@ function TooltipState:_clear_hover(previous)
     self:_invalidate_paint()
 end
 
-function TooltipState:_invalidate_paint()
+function TooltipState:_mark_paint()
     local render_object = self.context and self.context:first_render_object()
     if render_object then
         render_object:mark_needs_paint()
     end
+end
+
+function TooltipState:_invalidate_paint()
+    self:_mark_paint()
     self:_schedule_text()
 end
 
@@ -294,6 +298,9 @@ function TooltipState:_prepare_text()
     local label = self:_label()
     local measurer = self._text_layout or text_layout_mod.get_default()
     if label == '' or measurer == nil then
+        if self._paragraph then
+            self:_mark_paint()
+        end
         self._paragraph = nil
         return
     end
@@ -310,6 +317,7 @@ function TooltipState:_prepare_text()
     self._paragraph_label = label
     self._paragraph_style = widget.style
     self._paragraph_width = max(width, paragraph.size.width)
+    self:_mark_paint()
 end
 
 ---@param canvas Canvas

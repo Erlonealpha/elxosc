@@ -16,6 +16,9 @@ local Color = require('src.foundation.color').Color
 local AssCanvas = require('src.backends.ass_canvas').AssCanvas
 local RenderCustomPaint = require('src.render.custom_paint').RenderCustomPaint
 local RenderOffsetBox = require('src.render.offset_box').RenderOffsetBox
+local RenderOpacity = require('src.render.opacity').RenderOpacity
+local Rect = geometry.Rect
+local Paint = require('src.painting.paint').Paint
 
 ---@param actual   any
 ---@param expected any
@@ -200,7 +203,6 @@ F.test('clean sibling retains complete ASS across Canvas reset', function ()
     owner:paint(canvas)
     local expected = canvas:text()
     local calls = 0
-    local Paint = require('src.painting.paint').Paint
     local mt = assert(debug.getmetatable(Paint))
     local original = mt.__call
     mt.__call = function (...)
@@ -446,4 +448,97 @@ F.test('known value method overrides fall back instead of replaying old data', f
     canvas:reset()
     boundary:paint(canvas, Offset.zero())
     ok(#canvas:text() > 0, 'unsupported nested value is fully drawn')
+end)
+
+F.test('frame composition updates only the dirty layer and keeps draw order', function ()
+    local calls = { before = 0, content = 0, after = 0 }
+    local tint = Color(0, 1, 0, 1)
+    local bad = false
+    local again = false
+    local content = RenderCustomPaint()
+    content.draw = function (canvas, offset)
+        calls.content = calls.content + 1
+        if bad then
+            error('layer painter failed')
+        end
+        canvas:draw_rect(Rect.from_ltwh(offset.x, offset.y, 5, 5), Paint(tint))
+        if again then
+            again = false
+            content:mark_needs_paint()
+        end
+    end
+    local inner = RenderRepaintBoundary(content)
+    local motion = RenderOffsetBox(Offset(2, 3), inner)
+    local outer = RenderRepaintBoundary(motion)
+    local opacity = RenderOpacity(0.5, outer)
+    local front = RenderCustomPaint(function (canvas, offset)
+        calls.after = calls.after + 1
+        canvas:draw_rect(Rect.from_ltwh(offset.x, offset.y, 2, 3), Paint(Color(0, 0, 1, 1)))
+    end)
+    local root = RenderCustomPaint(function (canvas, offset)
+        calls.before = calls.before + 1
+        canvas:draw_rect(Rect.from_ltwh(offset.x, offset.y, 6, 7), Paint(Color(1, 0, 0, 1)))
+    end)
+    root:set_children({ opacity, front })
+    local owner = RenderOwner(root)
+    owner:enable_paint_layers()
+    owner:set_viewport(Constraints.tight(20, 20))
+    owner:flush_layout()
+    local canvas = AssCanvas()
+    owner:flush_paint(canvas)
+    local before, original_content, after = unpack(canvas.events)
+    eq(#canvas.events, 3)
+    local direct = AssCanvas()
+    root:paint(direct, Offset.zero())
+    eq(canvas:text(), direct:text(), 'initial layer output matches direct rendering')
+    calls.before, calls.content, calls.after = 0, 0, 0
+    local region = owner:region_snapshot()
+    tint = Color(1, 1, 1, 1)
+    content:mark_needs_paint()
+    ok(not root.needs_paint and not outer.needs_paint, 'dirty stops at the inner boundary')
+    canvas:reset()
+    owner:flush_paint(canvas)
+    eq(calls.before, 0)
+    eq(calls.after, 0)
+    eq(calls.content, 1)
+    eq(canvas.events[1], before)
+    ok(canvas.events[2] ~= original_content, 'updated layer stays between its siblings')
+    eq(canvas.events[3], after)
+    eq(owner:region_snapshot(), region)
+
+    motion:set_offset(Offset(4, 7))
+    canvas:reset()
+    owner:flush_paint(canvas)
+    eq(calls.before, 0, 'ancestor layer does not reach the root')
+    eq(calls.content, 1, 'changed translation reuses the clean inner layer')
+
+    bad = true
+    content:mark_needs_paint()
+    canvas:reset()
+    F.raises(function () owner:flush_paint(canvas) end, 'layer painter failed', 'failed recording surfaces the error')
+    ok(owner:needs_paint(), 'failed recording stays pending')
+    eq(#canvas.events, 0, 'failed recording does not produce a partial composition')
+    bad = false
+    again = true
+    owner:flush_paint(canvas)
+    ok(owner:needs_paint(), 'dirtied during recording requests a later paint')
+    canvas:reset()
+    owner:flush_paint(canvas)
+    ok(not owner:needs_paint())
+
+    opacity:set_hidden(true)
+    canvas:reset()
+    owner:flush_paint(canvas)
+    eq(#canvas.events, 2, 'hidden subtree is omitted')
+    opacity:set_hidden(false)
+    canvas:reset()
+    owner:flush_paint(canvas)
+    eq(#canvas.events, 3, 'restored subtree paints')
+    root:remove_child(opacity)
+    content:mark_needs_paint()
+    owner:flush_layout()
+    canvas:reset()
+    owner:flush_paint(canvas)
+    eq(#canvas.events, 2, 'removed boundary cannot contribute stale content')
+    owner:dispose()
 end)

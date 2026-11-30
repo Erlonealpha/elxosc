@@ -36,8 +36,7 @@ LayoutScaleBox 的缩放参与布局。裁剪、父节点边界和坐标逆变�
 
 ## 布局隔离与绘制重放
 
-RelayoutBoundary 在有限双轴 tight 约束下隔离局部布局。RepaintBoundary 可在同一 Canvas
-重放匹配的私有命令，遇到不匹配或不支持的来源完整绘制。
+RelayoutBoundary 在有限双轴 tight 约束下隔离局部布局。生产帧的 RepaintBoundary 保留独立逻辑层，局部标脏时可以单独重录。宿主将各层按绘制顺序合成为一个 ASS 帧。直接 Canvas 绘制沿用既有重放与回退规则。
 [条件、回退与预算](details/RENDER_PIPELINE.md#布局隔离与绘制重放)
 
 ## 当前限制

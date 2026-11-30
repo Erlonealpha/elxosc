@@ -1,8 +1,7 @@
 -- This file is part of elxosc and is released under the terms of the MIT license.
 -- Copyright (C) 2026 ErloneAlpha
 
--- Minimal Flutter-like PaintingContext for the single Canvas backend.  Layer
--- trees and compositing are deliberately not part of this contract.
+-- Child painting and Canvas scopes shared by direct and layered drawing.
 
 ---@namespace elxosc
 ---@using elxosc
@@ -19,23 +18,36 @@ local Offset = geometry.Offset
 ---@class mod.src.render.painting_context
 local M = {}
 
+---@alias PaintLayerChild fun(child: RenderObject, offset: Offset): boolean
+
 ---@class PaintingContext: std.object
----@field canvas           Canvas
----@field estimated_bounds Rect?
----@overload fun(canvas: Canvas, estimated_bounds: Rect?): self
+---@field canvas                     Canvas
+---@field estimated_bounds           Rect?
+---@field private _paint_layer_child PaintLayerChild?
+---@overload fun(canvas: Canvas, estimated_bounds: Rect?, paint_layer_child: PaintLayerChild?): self
 local PaintingContext = std.class.new('PaintingContext')
 
----@param canvas           Canvas
----@param estimated_bounds Rect?
-function PaintingContext:__init(canvas, estimated_bounds)
+---@param canvas            Canvas
+---@param estimated_bounds  Rect?
+---@param paint_layer_child PaintLayerChild?
+function PaintingContext:__init(canvas, estimated_bounds, paint_layer_child)
     self.canvas = canvas
     self.estimated_bounds = estimated_bounds
+    self._paint_layer_child = paint_layer_child
 end
 
 ---@param child  RenderObject
 ---@param offset Offset
 function PaintingContext:paint_child(child, offset)
+    if self._paint_layer_child and self._paint_layer_child(child, offset) then
+        return
+    end
     child:paint(self, offset)
+end
+
+---@return boolean
+function PaintingContext:is_recording_layers()
+    return self._paint_layer_child ~= nil
 end
 
 ---@param children RenderObject[]

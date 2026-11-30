@@ -71,6 +71,7 @@ local M = {}
 ---@field constraints                 Constraints?
 ---@field needs_layout                boolean
 ---@field needs_paint                 boolean
+---@field is_repaint_boundary         boolean
 ---@field _children                   RenderObject[]
 ---@field private _layout_values      number[]?
 ---@field _layout_pass                integer                    internal layout entry generation
@@ -87,6 +88,7 @@ function RenderObject:__init()
     self.constraints = nil
     self.needs_layout = true
     self.needs_paint = true
+    self.is_repaint_boundary = false
     self._children = {}
     self._layout_values = nil
     self._layout_pass = 0
@@ -169,6 +171,7 @@ end
 function RenderObject:_set_owner(owner)
     if self.owner ~= owner and self.owner then
         self.owner:cancel_local_layout(self)
+        self.owner:forget_paint_layer(self)
     end
     if self.owner ~= owner then
         self.needs_layout = true
@@ -193,6 +196,9 @@ function RenderObject:layout(constraints)
     self._layout_pass = self._layout_pass + 1
     self.needs_layout = false
     self.needs_paint = true
+    if self.owner and self.owner:uses_paint_layers() then
+        self:mark_needs_paint()
+    end
     local ok, failure = pcall(self.__perform_layout, self, constraints)
     if not ok then
         self.needs_layout = true
@@ -509,11 +515,16 @@ end
 
 function RenderObject:mark_needs_paint()
     self.needs_paint = true
+    local owner = self.owner
+    if owner and owner:has_paint_layer(self) then
+        owner:schedule_paint(self)
+        return
+    end
     local parent = self.parent
     if parent then
         parent:mark_needs_paint()
-    elseif self.owner then
-        self.owner:mark_needs_paint()
+    elseif owner then
+        owner:schedule_paint(self)
     end
 end
 

@@ -139,6 +139,7 @@ function App:_initialize(root_widget, options)
     self.canvas = AssCanvas()
     self.widgets_binding = WidgetsBinding.ensure_initialized()
     self.owner = self.widgets_binding:create_pipeline_owner()
+    self.owner:enable_paint_layers()
     self.presenter = AssPresenter(options.z)
 
     self.owner.on_dirty = function ()
@@ -339,9 +340,8 @@ function App:refresh_text_layout()
             self._text_sessions[#self._text_sessions + 1] = session
             options.measure_ass = function (data)
                 local raw, err, kind = session:measure(data)
-                return
-                    raw --[[@as AssTextRawBounds?]]
-                    , err, kind
+                ---@cast raw AssTextRawBounds?
+                return raw, err, kind
             end
             options.res_x = session.res_x
             options.res_y = session.res_y
@@ -555,7 +555,13 @@ function App:render()
     end
     self.canvas:reset()
     self.owner:paint(self.canvas)
-    self.presenter:present(self.canvas, self.display.width, self.display.height)
+    local ok, failure = pcall(
+        self.presenter.present, self.presenter, self.canvas, self.display.width, self.display.height
+    )
+    if not ok then
+        self.owner:schedule_paint_output()
+        error(failure, 0)
+    end
 end
 
 --- Build a root widget and start rendering it.

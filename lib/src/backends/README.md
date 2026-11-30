@@ -15,6 +15,9 @@ Source modules load as `src.backends.*`; the host-independent collector is
 - `ass_text.lua` — shared font/shape and literal-text encoding for drawing and measurement.
 - `record.lua` — records drawing calls for unit tests and backend-independent checks.
 
+The production owner composes logical layers through the AssCanvas interface.
+AssCanvas handles state and encodes the resulting events in submission order.
+
 ASS output is a presentation format, not a layout input. Do not make RenderObject
 code parse ASS strings or add PTS-based `\move`/`\t` animation tags here.
 

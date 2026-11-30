@@ -12,16 +12,20 @@ Source modules load as `src.render.*`; the host-independent collector is
   root-space pointer regions, parent data, and dirty propagation.
 - `render_owner.lua` — compatibility implementation for the single-root owner.
   schedule_prepare/cancel_prepare/flush_prepare manage ordered, coalesced local
-  preparation after layout and before paint. This queue does not dirty input geometry
-  or layout; its snapshot preserves later work and runs other callbacks after a failure.
+  preparation after layout and before paint. The queue requests a frame; a callback
+  marks its changed output. Its snapshot preserves later work and runs other callbacks
+  after a failure.
 - `region_snapshot.lua` — immutable copies of one root's effective pointer regions;
   `RenderOwner:region_snapshot()` caches one snapshot per input generation.
 - `pipeline_owner.lua` — canonical `PipelineOwner` name; exports the same class as
   `RenderOwner`.
-- `painting_context.lua` — Canvas/child paint/clip boundary without a Layer tree.
+- `painting_context.lua` — Canvas/child paint/clip boundary and ordered child layer references.
   All built-in child traversal uses `paint_child`/`paint_children`; `with_save` and
   `clip_rect_and_paint` restore Canvas state on failure as well as success; `with_opacity`
   applies a backend-neutral paint-only subtree alpha scope.
+- `paint_layers.lua` — private owner-local command recording and composition used by
+  production frames. Established repaint boundaries update independently; the owner
+  composes the resulting scene into the frame Canvas.
 - `renderer_binding.lua` — RendererBinding role facade; it resolves to the shared WidgetsBinding
   composition and creates per-tree PipelineOwner copies.
 - Layout boxes — padding, align, flex, stack/positioned, sized/constrained/overflow/fitted boxes.

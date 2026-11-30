@@ -24,6 +24,7 @@ in `backends/`.
 
 `PaintingContext` belongs to `render/`, not this contract layer. It owns the current Canvas
 for a paint pass and forwards backend-neutral operations without exposing ASS details.
+Layer recording snapshots the arguments of these operations for ordered replay.
 `PaintingBinding` is a role facade over the shared concrete WidgetsBinding; Canvas resources
 remain owned by the attached host/tree scope.
 
