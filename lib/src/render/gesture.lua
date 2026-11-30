@@ -41,6 +41,8 @@ local M = {}
 ---@field on_wheel        (fun(self: RenderGesture, delta: number, event: PointerEvent?): boolean?)?
 ---@field initial_hovered boolean?                                                                                            state to restore when a widget rebuilds
 ---@field initial_pressed boolean?                                                                                            state to restore when a widget rebuilds
+---@field paint_on_hover  boolean?
+---@field on_size_change  fun()?
 
 ---@class RenderGesture: RenderObject
 ---@field handlers            GestureHandlers
@@ -67,6 +69,7 @@ end
 
 ---@param constraints Constraints
 function RenderGesture:__perform_layout(constraints)
+    local previous_size = self.size
     local child = self._children[1]
     if child then
         child:layout(constraints)
@@ -74,6 +77,9 @@ function RenderGesture:__perform_layout(constraints)
         self.size = child.size
     else
         self.size = constraints:constrain_size(Size(0, 0))
+    end
+    if self.size ~= previous_size and self.handlers.on_size_change then
+        self.handlers.on_size_change()
     end
     if self._initial_state_sync then
         self._initial_state_sync = false
@@ -233,7 +239,9 @@ function RenderGesture:on_pointer(event, point, data)
         if h.on_enter then
             h.on_enter(self)
         end
-        self:_notify_state_change()
+        if h.paint_on_hover ~= false then
+            self:_notify_state_change()
+        end
         return false
     elseif event == 'leave' then
         if self.hovered then
@@ -242,7 +250,9 @@ function RenderGesture:on_pointer(event, point, data)
                 h.on_leave(self)
             end
         end
-        self:_notify_state_change()
+        if h.paint_on_hover ~= false then
+            self:_notify_state_change()
+        end
         return false
     elseif event == 'move' then
         if h.on_move and point ~= nil then

@@ -66,11 +66,17 @@ function PaintLayers:_record(node, offset)
     local recorder = Recorder()
     ---@type RetainedOperation[]
     local children = {}
-    local context = PaintingContext(recorder, nil, function (child, child_offset)
-        if not child.is_repaint_boundary or child.owner ~= node.owner then
+    local context = PaintingContext(recorder, nil, function (child, child_offset, scope)
+        if (not child.is_repaint_boundary and not scope) or child.owner ~= node.owner then
             return false
         end
-        local entry = { name = 'layer', n = 0, layer = child, offset = Offset(child_offset.x, child_offset.y) }
+        local entry = {
+            name = 'layer',
+            n = 0,
+            layer = child,
+            offset = Offset(child_offset.x, child_offset.y),
+            scope = scope
+        }
         recorder.ops[#recorder.ops + 1] = entry
         children[#children + 1] = entry
         return true
@@ -122,11 +128,19 @@ function PaintLayers:paint(root, canvas)
         end
     end
 
-    ---@param node RenderObject
-    local function compose(node)
+    ---@param node    RenderObject
+    ---@param _offset Offset?
+    ---@param scope   PaintScope?
+    local function compose(node, _offset, scope)
         local layer = scene[node]
         if layer then
-            retained.replay(layer.ops, canvas, compose)
+            if scope then
+                scope(canvas, function ()
+                    retained.replay(layer.ops, canvas, compose)
+                end)
+            else
+                retained.replay(layer.ops, canvas, compose)
+            end
         end
     end
 

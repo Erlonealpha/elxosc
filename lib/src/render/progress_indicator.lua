@@ -81,6 +81,7 @@ local RenderLinearProgressIndicator = std.class.new('RenderLinearProgressIndicat
 ---@param options _RenderLinearProgressIndicatorOptions
 function RenderLinearProgressIndicator:__init(options)
     RenderObject.__init(self)
+    self.is_repaint_boundary = true
     self.phase = 0
     self:configure(options)
 end

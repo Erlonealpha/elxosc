@@ -11,6 +11,7 @@ local std = require 'elxlibs.std'
 local geometry = require 'src.foundation.geometry'
 local transform_mod = require 'src.foundation.transform'
 local render_object = require 'src.render.render_object'
+local context_mod = require 'src.render.painting_context'
 
 local math = math
 local type = type
@@ -45,6 +46,7 @@ local RenderOpacity = std.class.new('RenderOpacity', RenderObject)
 ---@param hidden  boolean?
 function RenderOpacity:__init(opacity, child, hidden)
     RenderObject.__init(self)
+    self.is_repaint_boundary = true
     local initial_opacity = opacity
     if initial_opacity == nil then
         initial_opacity = 1
@@ -66,7 +68,7 @@ function RenderOpacity:set_opacity(opacity)
         return
     end
     self.opacity = opacity
-    self:mark_needs_paint()
+    self:mark_needs_composition()
 end
 
 ---@param hidden boolean
@@ -104,9 +106,24 @@ function RenderOpacity:__paint(canvas, offset)
     if child == nil then
         return
     end
+    if canvas:is_recording_layers() then
+        canvas:paint_child(child, offset, function (target, paint)
+            context_mod.with_canvas_save(target, function ()
+                target:opacity(self.opacity)
+                paint()
+            end)
+        end)
+        return
+    end
     canvas:with_opacity(self.opacity, function ()
         canvas:paint_child(child, offset)
     end)
+end
+
+function RenderOpacity:child_paint_transform(child)
+    if not self.hidden then
+        return RenderObject.child_paint_transform(self, child)
+    end
 end
 
 ---@param position Offset

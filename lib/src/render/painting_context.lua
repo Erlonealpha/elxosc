@@ -18,7 +18,8 @@ local Offset = geometry.Offset
 ---@class mod.src.render.painting_context
 local M = {}
 
----@alias PaintLayerChild fun(child: RenderObject, offset: Offset): boolean
+---@alias PaintScope fun(canvas: Canvas, paint: fun())
+---@alias PaintLayerChild fun(child: RenderObject, offset: Offset, scope: PaintScope?): boolean
 
 ---@class PaintingContext: std.object
 ---@field canvas                     Canvas
@@ -38,11 +39,18 @@ end
 
 ---@param child  RenderObject
 ---@param offset Offset
-function PaintingContext:paint_child(child, offset)
-    if self._paint_layer_child and self._paint_layer_child(child, offset) then
+---@param scope  PaintScope?
+function PaintingContext:paint_child(child, offset, scope)
+    if self._paint_layer_child and self._paint_layer_child(child, offset, scope) then
         return
     end
-    child:paint(self, offset)
+    if scope then
+        scope(self.canvas, function ()
+            child:paint(self, offset)
+        end)
+    else
+        child:paint(self, offset)
+    end
 end
 
 ---@return boolean
@@ -74,9 +82,15 @@ end
 --- Restore clipping/transforms even if a child's painter fails.
 ---@param painter fun()
 function PaintingContext:with_save(painter)
-    self.canvas:save()
+    M.with_canvas_save(self.canvas, painter)
+end
+
+---@param canvas  Canvas
+---@param painter fun()
+function M.with_canvas_save(canvas, painter)
+    canvas:save()
     local ok, err = pcall(painter)
-    self.canvas:restore()
+    canvas:restore()
     if not ok then
         error(err, 0)
     end

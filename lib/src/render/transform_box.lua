@@ -11,6 +11,7 @@ local std = require 'elxlibs.std'
 local geometry = require 'src.foundation.geometry'
 local transform_mod = require 'src.foundation.transform'
 local render_object = require 'src.render.render_object'
+local context_mod = require 'src.render.painting_context'
 
 local math = math
 local type = type
@@ -74,6 +75,7 @@ end
 ---@param options _RenderTransformBoxOptions?
 function RenderTransformBox:__init(child, options)
     RenderObject.__init(self)
+    self.is_repaint_boundary = true
     options = options or {}
     self.scale = validate_scale(options.scale == nil and Size(1, 1) or options.scale)
     self.alignment = validate_alignment(options.alignment == nil and Offset(0.5, 0.5) or options.alignment)
@@ -99,7 +101,7 @@ function RenderTransformBox:set_scale(scale)
     end
     self.scale = scale
     self:mark_needs_input()
-    self:mark_needs_paint()
+    self:mark_needs_composition()
 end
 
 ---@param alignment Offset
@@ -110,7 +112,7 @@ function RenderTransformBox:set_alignment(alignment)
     end
     self.alignment = alignment
     self:mark_needs_input()
-    self:mark_needs_paint()
+    self:mark_needs_composition()
 end
 
 ---@param clip boolean
@@ -123,7 +125,7 @@ function RenderTransformBox:set_clip(clip)
     end
     self.clip = clip
     self:mark_needs_input()
-    self:mark_needs_paint()
+    self:mark_needs_composition()
 end
 
 ---@param constraints Constraints
@@ -148,11 +150,32 @@ function RenderTransformBox:_mapping()
     return matrix, matrix:inverse() -- positive scales are always invertible
 end
 
+function RenderTransformBox:child_paint_transform(_child)
+    local transform = self:_mapping()
+    return transform
+end
+
 ---@param offset Offset
 ---@param canvas PaintingContext
 function RenderTransformBox:__paint(canvas, offset)
     local child = self._children[1]
     if child == nil then
+        return
+    end
+    if canvas:is_recording_layers() then
+        canvas:paint_child(child, Offset.zero(), function (target, paint)
+            context_mod.with_canvas_save(target, function ()
+                local origin_x = self.size.width * self.alignment.x
+                local origin_y = self.size.height * self.alignment.y
+                if self.clip then
+                    target:clip_rect(Rect.from_offset_size(offset, self.size))
+                end
+                target:translate(offset.x + origin_x, offset.y + origin_y)
+                target:scale(self.scale.width, self.scale.height)
+                target:translate(-origin_x, -origin_y)
+                paint()
+            end)
+        end)
         return
     end
     local origin = Offset(self.size.width * self.alignment.x, self.size.height * self.alignment.y)

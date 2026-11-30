@@ -40,6 +40,8 @@
 结构变化分别走 layout 或 rebuild。`LayoutScaleBox` alignment setter 在 paint
 invalidation 外同时 invalidates input snapshot。
 
+Timeline 和常驻进度由现有渲染节点建立绘制边界，扩展 hitbox 和 capture 保留。默认 Tooltip 浮层在所属 Entry 后合成，条内 hover 只更新浮层内容。[浮层合同](NAVIGATION.md#tooltip-浮层)
+
 当前已实现 seekbar/volume tooltip、ModernX hover/pressed/glow、seekable cache ranges、
 persistent progress ranges、thumbfast capability fallback、description panel AutoHide 保持、
 download/SponsorBlock capability consumers 和 metadata/idle states。YouTube comments 仍保持

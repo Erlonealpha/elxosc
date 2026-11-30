@@ -18,6 +18,12 @@
 - `remove()`、visibility/opaque/maintain_state 变化和 `mark_needs_build()` 都通过
   OverlayState 的唯一 authoritative entry list 驱动 reconciliation。
 
+## Tooltip 浮层
+
+Tooltip 的状态、文本服务和指针回调由锚点持有。最近的 Overlay 管理浮层绘制。在来源 Entry 后、下一 Entry 前绘制，来自同一 Entry 的浮层按显示顺序叠放。坐标沿锚点的绘制变换映射至目标 Overlay，裁剪使用目标范围。浮层透传指针，原锚点继续参与 hover 和 capture。独立挂载且没有 Overlay 的组件沿用就地绘制。
+
+同一 App 的 hover 选中命中路径上首个可显示的提示，切换时取消旧请求并执行离开清理。手动显示独立，`TooltipState:ensure_tooltip_visible()` 可显式显示。`Tooltip.dismiss_all_tooltips(context)` 跨该 App 的 Overlay 关闭显示项和取消待显示项，返回是否处理了项目。被关闭的锚点在当前 hover 内维持关闭，离开后重新进入或显式显示可恢复。可选 `show_delay` 以秒为单位，在有 Scheduler 时由帧时钟推进。
+
 ## 逻辑导航
 
 `Navigator` 在当前运行时内持有一个 Theatre，用 `NavigatorScope` 提供对导航 State 的访问。

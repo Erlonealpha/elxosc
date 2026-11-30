@@ -26,6 +26,8 @@ Source modules load as `src.render.*`; the host-independent collector is
 - `paint_layers.lua` — private owner-local command recording and composition used by
   production frames. Established repaint boundaries update independently; the owner
   composes the resulting scene into the frame Canvas.
+- Opacity and paint-only offsets and scales update composition properties.
+  Linear progress indicators retain an independent content layer.
 - `renderer_binding.lua` — RendererBinding role facade; it resolves to the shared WidgetsBinding
   composition and creates per-tree PipelineOwner copies.
 - Layout boxes — padding, align, flex, stack/positioned, sized/constrained/overflow/fitted boxes.

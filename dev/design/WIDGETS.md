@@ -29,6 +29,8 @@ Slider、LinearProgressIndicator。渲染层接收显式视觉配置并负责输
 
 ## OverlayEntry 与 Theatre
 
+Tooltip 从锚点查找最近的 Overlay，浮层在来源 Entry 后独立绘制。一个 App 内的鼠标 hover 提示互斥，`Tooltip.dismiss_all_tooltips(context)` 可关闭显示项并取消待显示项。[浮层合同](details/NAVIGATION.md#tooltip-浮层)
+
 Overlay 与 Theatre 共用同一类对象。Entry 的可见性、遮挡和 `maintain_state` 决定
 挂载、绘制与输入资格。[Entry 生命周期](details/NAVIGATION.md#overlayentry-与-theatre)
 

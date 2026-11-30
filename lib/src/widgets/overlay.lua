@@ -19,6 +19,10 @@ local builder_mod = require 'src.widgets.builder'
 local state_mod = require 'src.widgets.state'
 local stack_mod = require 'src.widgets.stack'
 local offstage_mod = require 'src.widgets.visibility'
+local render_stack_mod = require 'src.render.stack'
+local render_object_mod = require 'src.render.render_object'
+local context_mod = require 'src.render.painting_context'
+local geometry = require 'src.foundation.geometry'
 
 local ipairs = ipairs
 local table = table
@@ -30,6 +34,10 @@ local StatelessWidget = widget_mod.StatelessWidget
 local State = state_mod.State
 local Stack = stack_mod.Stack
 local Offstage = offstage_mod.Offstage
+local RenderStack = render_stack_mod.RenderStack
+local RenderObject = render_object_mod.RenderObject
+local Offset = geometry.Offset
+local Rect = geometry.Rect
 
 local raise = std.raise
 
@@ -364,11 +372,149 @@ function OverlayScope.of(context)
     if context == nil or type(context.depend_on_inherited_widget_of_exact_type) ~= 'function' then
         raise(std.TypeError('Overlay lookup expects a BuildContext'))
     end
-    local scope = context:depend_on_inherited_widget_of_exact_type(OverlayScopeClass) --[[@as OverlayScope?]]
-    if scope == nil then
+    local state = OverlayScope.maybe_of(context)
+    if state == nil then
         raise(std.RuntimeError('no Overlay ancestor was found'))
     end
-    return scope.state
+    return state
+end
+
+---@param context BuildContext
+---@return OverlayState?
+function OverlayScope.maybe_of(context)
+    local scope = context:depend_on_inherited_widget_of_exact_type(OverlayScopeClass) --[[@as OverlayScope?]]
+    return scope and scope.state
+end
+
+---@class OverlayPortal
+---@field anchor  RenderObject
+---@field source  RenderObject
+---@field content RenderObject
+
+---@class RenderPortalSlot: RenderObject
+---@field portals OverlayPortal[]
+---@field overlay RenderOverlayStack
+---@overload fun(overlay: RenderOverlayStack): self
+local RenderPortalSlot = std.class.new('RenderPortalSlot', RenderObject)
+
+---@param overlay RenderOverlayStack
+function RenderPortalSlot:__init(overlay)
+    RenderObject.__init(self)
+    self.is_repaint_boundary = true
+    self.overlay = overlay
+    self.portals = {}
+end
+
+function RenderPortalSlot:_set_owner(owner)
+    RenderObject._set_owner(self, owner)
+    for _, portal in ipairs(self.portals) do
+        portal.content:_set_owner(owner)
+    end
+end
+
+function RenderPortalSlot:__paint(context, offset)
+    local overlay = self.overlay
+    for _, portal in ipairs(self.portals) do
+        local anchor = portal.anchor
+        context:paint_child(portal.content, Offset.zero(), function (canvas, paint)
+            local transform = anchor:paint_transform_to(overlay)
+            if not transform then
+                return
+            end
+            context_mod.with_canvas_save(canvas, function ()
+                canvas:clip_rect(Rect.from_offset_size(offset, overlay.size))
+                canvas:translate(offset.x + transform.tx, offset.y + transform.ty)
+                canvas:scale(transform.a, transform.d)
+                paint()
+            end)
+        end)
+    end
+end
+
+---@class RenderOverlayStack: RenderStack
+---@field slots table<RenderObject, RenderPortalSlot>
+---@overload fun(): self
+local RenderOverlayStack = std.class.new('RenderOverlayStack', RenderStack)
+
+function RenderOverlayStack:__init()
+    RenderStack.__init(self)
+    self.is_repaint_boundary = true
+    self.slots = {}
+end
+
+---@param source RenderObject
+---@return RenderPortalSlot
+function RenderOverlayStack:_slot(source)
+    local slot = self.slots[source]
+    if not slot then
+        slot = RenderPortalSlot(self)
+        slot.parent = self
+        slot:_set_owner(self.owner)
+        self.slots[source] = slot
+    end
+    return slot
+end
+
+---@param portal OverlayPortal
+function RenderOverlayStack:show_portal(portal)
+    local slot = self:_slot(portal.source)
+    portal.content.parent = slot
+    portal.content:_set_owner(self.owner)
+    slot.portals[#slot.portals + 1] = portal
+    slot:mark_needs_paint()
+end
+
+---@param portal OverlayPortal
+function RenderOverlayStack:hide_portal(portal)
+    local slot = self.slots[portal.source]
+    if not slot then
+        return
+    end
+    for i, current in ipairs(slot.portals) do
+        if current == portal then
+            table.remove(slot.portals, i)
+            portal.content.parent = nil
+            portal.content:_set_owner(nil)
+            slot:mark_needs_paint()
+            return
+        end
+    end
+end
+
+function RenderOverlayStack:_set_owner(owner)
+    RenderStack._set_owner(self, owner)
+    for _, slot in pairs(self.slots) do
+        slot:_set_owner(owner)
+    end
+end
+
+function RenderOverlayStack:set_children(children)
+    RenderStack.set_children(self, children)
+    for source, slot in pairs(self.slots) do
+        if source.parent ~= self then
+            slot.parent = nil
+            slot:_set_owner(nil)
+            self.slots[source] = nil
+        end
+    end
+end
+
+function RenderOverlayStack:__paint(context, offset)
+    for _, child in ipairs(self._children) do
+        context:paint_child(
+            child,
+            (offset + child.parent_data.offset) --[[@as Offset]]
+        )
+        context:paint_child(self:_slot(child), offset)
+    end
+end
+
+---@class OverlayStack: Stack
+---@overload fun(options: _StackOptions): self
+local OverlayStack = std.class.new('OverlayStack', Stack)
+
+function OverlayStack:create_render_object()
+    return RenderOverlayStack()
 end
 
 -- == overlay ================================================================
@@ -624,7 +770,7 @@ function OverlayState:build()
     end
     return OverlayScope({
         state = self,
-        child = Stack({ children = ordered })
+        child = OverlayStack({ children = ordered })
     })
 end
 

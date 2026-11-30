@@ -15,6 +15,7 @@ local std = require 'elxlibs.std'
 local geometry = require 'src.foundation.geometry'
 local transform_mod = require 'src.foundation.transform'
 local render_object = require 'src.render.render_object'
+local context_mod = require 'src.render.painting_context'
 
 local Offset = geometry.Offset
 local Size = geometry.Size
@@ -34,6 +35,7 @@ local RenderOffsetBox = std.class.new('RenderOffsetBox', RenderObject)
 ---@param child  RenderObject?
 function RenderOffsetBox:__init(offset, child)
     RenderObject.__init(self)
+    self.is_repaint_boundary = true
     self.offset = offset or Offset.zero()
     self._offset_animation = nil
     if child then
@@ -48,7 +50,7 @@ function RenderOffsetBox:set_offset(offset)
     end
     self.offset = offset
     self:mark_needs_input()
-    self:mark_needs_paint()
+    self:mark_needs_composition()
 end
 
 ---@param child_offset Offset
@@ -60,6 +62,11 @@ function RenderOffsetBox:_child_offset(child_offset)
         result = result + child_offset
     end
     return result --[[@as Offset]]
+end
+
+function RenderOffsetBox:child_paint_transform(child)
+    local offset = self:_child_offset(child.parent_data.offset)
+    return Matrix2D.translation(offset.x, offset.y)
 end
 
 ---@param constraints Constraints
@@ -78,6 +85,21 @@ end
 function RenderOffsetBox:__paint(canvas, offset)
     local child = self._children[1]
     if child == nil then
+        return
+    end
+    if canvas:is_recording_layers() then
+        canvas:paint_child(child, Offset.zero(), function (target, paint)
+            local translation = self:_child_offset(child.parent_data.offset)
+            local x, y = offset.x + translation.x, offset.y + translation.y
+            if x == 0 and y == 0 then
+                paint()
+                return
+            end
+            context_mod.with_canvas_save(target, function ()
+                target:translate(x, y)
+                paint()
+            end)
+        end)
         return
     end
     local child_offset = self:_child_offset(child.parent_data and child.parent_data.offset)

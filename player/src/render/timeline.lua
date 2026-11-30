@@ -257,6 +257,7 @@ function RenderTimeline:__init(options)
         thumb_radius = 0,
         overlay_radius = 0
     })
+    self.is_repaint_boundary = true
     options = options or {}
     self.progress = validate_fraction(options.progress or 0, 'RenderTimeline.progress')
     self.buffered = validate_fraction(options.buffered or 0, 'RenderTimeline.buffered')

@@ -108,6 +108,7 @@ end
 ---@field _needs_layout               boolean                    internal dirty state; inspected by regression consumers
 ---@field _needs_paint                boolean                    internal dirty state; inspected by regression consumers
 ---@field private _hovered            table<RenderObject, true>
+---@field hover_generation            integer
 ---@field private _capture            RenderObject?
 ---@field private _capture_buttons    table<PointerButton, true>
 ---@field private _cancelled_sequence boolean
@@ -137,6 +138,7 @@ function RenderOwner:__init(root)
     self._needs_paint = false
     ---@type table<RenderObject, true>
     self._hovered = {}
+    self.hover_generation = 0
     ---@type RenderObject?
     ---@type RenderObject?
     self._capture = nil
@@ -725,6 +727,7 @@ end
 ---@param path    { node: RenderObject, point: Offset } []
 ---@param pointer PointerEvent
 function RenderOwner:_update_hover(path, pointer)
+    self.hover_generation = self.hover_generation + 1
     local current = {}
     for _, entry in ipairs(path) do
         current[entry.node] = true

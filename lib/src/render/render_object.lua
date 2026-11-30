@@ -286,6 +286,31 @@ function RenderObject:paint_children(canvas, offset)
     canvas:paint_children(self._children, offset)
 end
 
+---@param child RenderObject
+---@return Matrix2D?
+function RenderObject:child_paint_transform(child)
+    local offset = child.parent_data.offset
+    return Matrix2D.translation(offset.x, offset.y)
+end
+
+--- Map coordinates into a paint ancestor, using the same transforms as child painting.
+---@param ancestor RenderObject
+---@return Matrix2D?
+function RenderObject:paint_transform_to(ancestor)
+    local current = self
+    local transform = Matrix2D.identity()
+    while current ~= ancestor do
+        local parent = current.parent
+        local step = parent and parent:child_paint_transform(current)
+        if not parent or not step then
+            return nil
+        end
+        transform = step:multiply(transform)
+        current = parent
+    end
+    return transform
+end
+
 -- == hit testing ==========================================================
 
 ---@param position Offset #in this node's coordinate space
@@ -525,6 +550,16 @@ function RenderObject:mark_needs_paint()
         parent:mark_needs_paint()
     elseif owner then
         owner:schedule_paint(self)
+    end
+end
+
+--- Invalidate a property that is read when composing an established layer.
+function RenderObject:mark_needs_composition()
+    local owner = self.owner
+    if owner and owner:has_paint_layer(self) then
+        owner:schedule_paint_output()
+    else
+        self:mark_needs_paint()
     end
 end
 

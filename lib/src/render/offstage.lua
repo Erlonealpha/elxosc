@@ -72,6 +72,12 @@ function RenderOffstage:__paint(canvas, offset)
     self:paint_children(canvas, offset)
 end
 
+function RenderOffstage:child_paint_transform(child)
+    if not self.offstage then
+        return RenderObject.child_paint_transform(self, child)
+    end
+end
+
 ---@param position Offset
 ---@return RenderObject?
 function RenderOffstage:hit_test(position)

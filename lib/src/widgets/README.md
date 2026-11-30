@@ -24,6 +24,9 @@ other sources directly; they do not load collectors, Material, player or Define.
   optional min_width; overwide text clips to its box, leaving allocated blanks passive.
 - Tooltip owns hover, measurement, anchoring and preview hooks. PlayerTooltip
   supplies player styling and AutoHide eligibility from above this layer.
+  The nearest Overlay composes the floating layer after its source Entry.
+  The anchor retains inherited dependencies and input. An app can dismiss
+  visible and pending tips with `Tooltip.dismiss_all_tooltips(context)`.
   Real hit-path movement restores suppressed hover and updates previews during
   child capture; policy changes alone do not synthesize hover or rebuild layout.
   Text changes enqueue one stable callback on RenderOwner; layout/flush_prepare
@@ -44,11 +47,10 @@ and `PipelineOwner` likewise remain the same class. These class aliases are not
 old module-path fallbacks. The old widget/widget.widgets/basic/layout collectors
 have been removed; use widgets, material or the owning source.
 
-`RepaintBoundary({child, key})` and `RelayoutBoundary({child, key})` are independent
-single-child descriptions for render-owned boundaries. They preserve layout/input/lifecycle
-semantics. Relayout isolation requires finite tight constraints on both axes; repaint retains
-only supported sources and falls back for custom painters. Neither adds clipping or a host
-overlay. Application placement requires a workload-specific measurement.
+`RepaintBoundary({child, key})` and `RelayoutBoundary({child, key})` are
+single-child descriptions for render-owned boundaries. In production frames,
+repaint boundaries can record standard Canvas operations from custom painters.
+The direct Canvas path retains the existing conservative replay rules.
 
 See [widgets](../../../dev/design/WIDGETS.md),
 [architecture](../../../dev/design/ARCHITECTURE.md) and

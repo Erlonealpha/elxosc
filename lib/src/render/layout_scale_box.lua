@@ -196,6 +196,11 @@ function RenderLayoutScaleBox:_mapping()
     return matrix, matrix:inverse()
 end
 
+function RenderLayoutScaleBox:child_paint_transform(_child)
+    local transform = self:_mapping()
+    return transform
+end
+
 ---@param offset Offset
 ---@param canvas PaintingContext
 function RenderLayoutScaleBox:__paint(canvas, offset)

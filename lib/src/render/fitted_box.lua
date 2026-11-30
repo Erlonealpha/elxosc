@@ -195,6 +195,11 @@ function RenderFittedBox:_mapping()
     }
 end
 
+function RenderFittedBox:child_paint_transform(_child)
+    local mapping = self:_mapping()
+    return mapping and mapping.transform or nil
+end
+
 ---@param canvas PaintingContext
 ---@param offset Offset
 function RenderFittedBox:__paint(canvas, offset)

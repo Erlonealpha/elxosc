@@ -1,9 +1,5 @@
--- Host-independent, in-tree hover tooltip.
---
--- The tooltip is deliberately rendered inside the existing Widget tree. It
--- does not create a second overlay or depend on mpv cursor APIs: the wrapping
--- GestureDetector owns only hover state while the wrapped control keeps its
--- normal click/capture behavior.
+-- Host-independent hover tooltip. Its anchor owns input and State while the
+-- nearest Overlay owns the floating paint position.
 
 ---@namespace elxosc
 ---@using elxosc
@@ -21,6 +17,8 @@ local text_layout_mod = require 'src.text.text_layout'
 local ambient_mod = require 'src.widgets.ambient'
 local text_paint_mod = require 'src.painting.text_paint'
 local anchor_mod = require 'src.foundation.anchor'
+local overlay_mod = require 'src.widgets.overlay'
+local render_paint_mod = require 'src.render.custom_paint'
 
 local assert = assert
 local error = error
@@ -44,6 +42,25 @@ local raise = std.raise
 ---@class mod.src.widgets.tooltip
 local M = {}
 local default_style = TextStyle({ wrap = false })
+
+---@class TooltipGroup
+---@field generation integer?
+---@field hover      TooltipState?
+---@field active     table<TooltipState, true>
+
+---@type table<RenderOwner, TooltipGroup>
+local groups = setmetatable({}, { __mode = 'kv' })
+
+---@param owner RenderOwner
+---@return TooltipGroup
+local function group_for(owner)
+    local group = groups[owner]
+    if not group then
+        group = { active = {} }
+        groups[owner] = group
+    end
+    return group
+end
 
 ---@param value        number?
 ---@param name         string
@@ -77,6 +94,7 @@ end
 ---@field anchor_height      number?
 ---@field margin             number?
 ---@field gap                number?
+---@field show_delay         number?                                                              seconds before hover display
 ---@field position_for_point (fun(point: Offset, label: string?): number?)?
 ---@field expand             number?
 ---@field on_hover_point     fun(point: Offset, label: string?)?
@@ -104,6 +122,7 @@ end
 ---@field anchor_height      number?
 ---@field margin             number
 ---@field gap                number
+---@field show_delay         number
 ---@field position_for_point (fun(point: Offset, label: string?): number?)?
 ---@field expand             number
 ---@field on_hover_point     fun(point: Offset, label: string?)?
@@ -135,6 +154,7 @@ function Tooltip:__init(options)
     self.anchor_height = coordinate(options.anchor_height, 'anchor_height', true)
     self.margin = coordinate(options.margin == nil and 12 or options.margin, 'margin', true)
     self.gap = coordinate(options.gap == nil and 0 or options.gap, 'gap', true)
+    self.show_delay = coordinate(options.show_delay or 0, 'show_delay', true)
     self.position_for_point = options.position_for_point
     self.expand = coordinate(options.expand or 0, 'expand', true)
     self.on_hover_point = options.on_hover_point
@@ -163,6 +183,17 @@ end
 ---@field _prepare_callback fun()
 ---@field _prepare_owner    RenderOwner?
 ---@field _paragraph_width  number?
+---@field _overlay          OverlayState?
+---@field _target           RenderOverlayStack?
+---@field _portal           OverlayPortal?
+---@field _pending_anchor   RenderObject?
+---@field _elapsed          number
+---@field _group            TooltipGroup?
+---@field _pending          boolean
+---@field _suppressed       boolean
+---@field _pointer_inside   boolean
+---@field _manual           boolean
+---@field _ticker           Ticker?
 ---@overload fun(): self
 local TooltipState = std.class.new('TooltipState', State)
 
@@ -171,6 +202,11 @@ function TooltipState:init_state()
     self.hover_label = ''
     self.hover_point = nil
     self._hover_enabled = true
+    self._pending = false
+    self._elapsed = 0
+    self._suppressed = false
+    self._pointer_inside = false
+    self._manual = false
     self._prepare_callback = function ()
         self:_prepare_text()
     end
@@ -218,7 +254,7 @@ function TooltipState:did_update_widget(old_widget)
     if old.bounds_width ~= widget.bounds_width or old.margin ~= widget.margin then
         self._paragraph = nil
     end
-    self:_schedule_text()
+    self:_invalidate_paint()
 end
 
 ---@return string
@@ -241,23 +277,161 @@ function TooltipState:dispose()
     self._prepare_owner = nil
 end
 
----@param previous Tooltip?
-function TooltipState:_clear_hover(previous)
-    local widget = previous or self.widget --[[@as Tooltip]]
-    if self.hovered and widget.on_hover_leave then
-        widget.on_hover_leave()
+---@param anchor RenderObject
+function TooltipState:_publish(anchor)
+    local overlay = self._overlay
+    local target = overlay and overlay.context and overlay.context:first_render_object() --[[@as RenderOverlayStack?]]
+    if not target then
+        return
     end
-    self.hovered = false
-    self.hover_label = ''
-    self.hover_point = nil
+    local source = anchor
+    while source.parent and source.parent ~= target do
+        source = source.parent
+    end
+    if source.parent ~= target then
+        return
+    end
+    local content = render_paint_mod.RenderCustomPaint(function (canvas, offset)
+        self:_paint_tooltip(canvas, offset, anchor.size)
+    end)
+    content.is_repaint_boundary = true
+    local portal = { anchor = anchor, source = source, content = content }
+    self._target, self._portal = target, portal
+    target:show_portal(portal)
+end
+
+function TooltipState:_remove_portal()
+    if self._target and self._portal then
+        self._target:hide_portal(self._portal)
+    end
+    self._target, self._portal = nil, nil
+end
+
+---@param anchor RenderObject
+function TooltipState:_show(anchor)
+    local was_pending = self._pending
+    self._pending = false
+    self._pending_anchor = nil
+    if self._ticker then
+        self._ticker:stop()
+    end
+    if not self.hovered then
+        self.hovered = true
+        self:_publish(anchor)
+    end
+    local widget = self.widget --[[@as Tooltip]]
+    if was_pending and self.hover_point and widget.on_hover_point then
+        widget.on_hover_point(self.hover_point, widget.text_for_point and self.hover_label or nil)
+    end
     self:_invalidate_paint()
 end
 
+---@param anchor RenderObject
+function TooltipState:_start_hover(anchor)
+    local widget = self.widget --[[@as Tooltip]]
+    local context = self.context
+    if widget.show_delay <= 0 or not (context and context.owner and context.owner.scheduler) then
+        self:_show(anchor)
+        return
+    end
+    self._pending = true
+    self._pending_anchor = anchor
+    self._elapsed = 0
+    if not self._ticker then
+        self._ticker = self:create_ticker(function (dt)
+            local pending = self._pending_anchor
+            if not pending or not pending.owner or not self:is_mounted() or not self:_hover_allowed() then
+                self:_clear_hover()
+                return
+            end
+            self._elapsed = self._elapsed + dt
+            local current = self.widget --[[@as Tooltip]]
+            if self._elapsed >= current.show_delay then
+                self:_show(pending)
+            end
+        end)
+    end
+    self._ticker:start()
+end
+
+---@param previous Tooltip?
+function TooltipState:_clear_hover(previous)
+    local widget = previous or self.widget --[[@as Tooltip]]
+    local shown = self.hovered
+    if self._ticker then
+        self._ticker:stop()
+    end
+    if self._group then
+        self._group.active[self] = nil
+        if self._group.hover == self then
+            self._group.hover = nil
+        end
+        self._group = nil
+    end
+    self.hovered = false
+    self._pending = false
+    self._pending_anchor = nil
+    self._manual = false
+    self.hover_label = ''
+    self.hover_point = nil
+    self:_remove_portal()
+    if self._prepare_owner then
+        self._prepare_owner:cancel_prepare(self._prepare_callback)
+    end
+    if shown then
+        self:_mark_paint()
+        if widget.on_hover_leave then
+            widget.on_hover_leave()
+        end
+    end
+end
+
 function TooltipState:_mark_paint()
-    local render_object = self.context and self.context:first_render_object()
+    local render_object = self._portal and self._portal.content
+    if not render_object and not self._overlay then
+        render_object = self.context and self.context:first_render_object()
+    end
     if render_object then
         render_object:mark_needs_paint()
     end
+end
+
+---@param context BuildContext
+---@return boolean
+function Tooltip.dismiss_all_tooltips(context)
+    local owner = context.owner and context.owner.render_owner
+    local group = owner and groups[owner]
+    if not group then
+        return false
+    end
+    local snapshot = {}
+    for state in pairs(group.active) do
+        snapshot[#snapshot + 1] = state
+    end
+    for _, state in ipairs(snapshot) do
+        state._suppressed = state._pointer_inside
+        state:_clear_hover()
+    end
+    return #snapshot > 0
+end
+
+---@return boolean
+function TooltipState:ensure_tooltip_visible()
+    local anchor = self.context and self.context:first_render_object()
+    local owner = anchor and anchor.owner
+    if not anchor or not owner or not self:_hover_allowed() or self:_label() == '' then
+        return false
+    end
+    local group = group_for(owner)
+    self._group = group
+    group.active[self] = true
+    if group.hover == self then
+        group.hover = nil
+    end
+    self._suppressed = false
+    self._manual = true
+    self:_show(anchor)
+    return true
 end
 
 function TooltipState:_invalidate_paint()
@@ -392,53 +566,78 @@ function TooltipState:build()
     -- dependency subscribed even when only the parent Widget changed.
     self:did_change_dependencies()
     local widget = self.widget --[[@as Tooltip]]
+    local overlay = overlay_mod.OverlayScope.maybe_of(assert(self.context))
+    if self._overlay ~= overlay then
+        self:_clear_hover()
+        self._overlay = overlay
+    end
     local children = {}
     if widget.child then
         children[1] = widget.child
     end
-    children[#children + 1] = Positioned({
-        left = 0,
-        top = 0,
-        right = 0,
-        bottom = 0,
-        child = CustomPaint({
-            draw = function (canvas, offset, size)
-                self:_paint_tooltip(canvas, offset, size)
-            end
+    if not overlay then
+        children[#children + 1] = Positioned({
+            left = 0,
+            top = 0,
+            right = 0,
+            bottom = 0,
+            child = CustomPaint({
+                draw = function (canvas, offset, size)
+                    self:_paint_tooltip(canvas, offset, size)
+                end
+            })
         })
-    })
+    end
     return GestureDetector(Stack({ children = children }), {
         expand = widget.expand,
-        on_enter = function ()
-            if self:_hover_allowed() and not self.hovered then
-                self.hovered = true
-                self:_invalidate_paint()
+        paint_on_hover = not overlay,
+        on_size_change = function ()
+            if self.hovered then
+                self:_mark_paint()
             end
         end,
         on_leave = function ()
-            if self.hovered then
+            self._pointer_inside = false
+            self._suppressed = false
+            if not self._manual then
                 self:_clear_hover()
             end
         end,
-        on_hover_move = function (_, point)
-            if not self:_hover_allowed() then
+        on_hover_move = function (anchor, point)
+            self._pointer_inside = true
+            if not self:_hover_allowed() or self._suppressed or not anchor.owner then
                 return
             end
-            if not self.hovered then
-                self.hovered = true
-                self:_invalidate_paint()
+            local label = widget.text_for_point and (widget.text_for_point(point) or '') or ''
+            if label == '' and widget.text == '' and (widget.enabled or widget.disabled_text == '') then
+                self:_clear_hover()
+                return
+            end
+            if not self._manual then
+                local group = group_for(anchor.owner)
+                local generation = anchor.owner.hover_generation
+                if group.generation == generation and group.hover ~= self then
+                    return
+                end
+                if group.hover and group.hover ~= self then
+                    group.hover:_clear_hover()
+                end
+                self._group = group
+                group.hover, group.generation = self, generation
+                group.active[self] = true
+            end
+            if not self.hovered and not self._pending then
+                self:_start_hover(anchor)
             end
             if widget.follow_pointer or widget.text_for_point or widget.on_hover_point or widget.paint_for_point then
-                local label_at_point = widget.text_for_point and (widget.text_for_point(point) or '') or nil
                 local changed = self.hover_point == nil or self.hover_point.x ~= point.x
-                    or self.hover_point.y ~= point.y or self.hover_label ~= (label_at_point or '')
+                    or self.hover_point.y ~= point.y or self.hover_label ~= label
                 if changed then
-                    if widget.on_hover_point then
-                        widget.on_hover_point(point, label_at_point)
-                    end
-                    self.hovered = true
-                    self.hover_label = label_at_point or ''
+                    self.hover_label = label
                     self.hover_point = point
+                    if self.hovered and widget.on_hover_point then
+                        widget.on_hover_point(point, widget.text_for_point and label or nil)
+                    end
                     self:_invalidate_paint()
                 end
             end

@@ -332,6 +332,7 @@ end
 ---@field n      integer
 ---@field layer  RenderObject?
 ---@field offset Offset?
+---@field scope  PaintScope?
 
 ---@class RetainedPaintRecorder: Canvas
 ---@field target     Canvas?
@@ -413,14 +414,14 @@ end
 
 ---@param ops          RetainedOperation[]
 ---@param canvas       Canvas
----@param paint_layer? fun(node: RenderObject, offset: Offset)
+---@param paint_layer? fun(node: RenderObject, offset: Offset, scope: PaintScope?)
 function M.replay(ops, canvas, paint_layer)
     local state = canvas:_retained_state()
     local depth = 0
     local ok, failure = pcall(function ()
         for _, op in ipairs(ops) do
             if op.layer and op.offset and paint_layer then
-                paint_layer(op.layer, op.offset)
+                paint_layer(op.layer, op.offset, op.scope)
             else
                 local values = state and state.copy_arguments and copy(op) or op
                 canvas[op.name](canvas, unpack(values, 1, values.n))
