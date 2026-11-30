@@ -8,6 +8,7 @@ RenderOwner 处理树内命中、分发与 capture。MpInput 将区域与结构�
 框架在布局、变换与可见性更新后导出 root-space 区域，宿主换算坐标并更新 mouse area。
 排版和装饰节点默认保持被动，交互节点声明自己的区域，modal 拦截由输入策略显式定义。
 背景和分离区域之间的空隙保留用户绑定。
+Tooltip 浮层透传指针，锚点保持原命中范围及捕获。普通 hover 移动复用输入区域快照。
 [区域模型与节点策略](details/INPUT_ROUTING.md#输入区域模型)
 
 ## 默认双击规则
