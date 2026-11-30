@@ -64,19 +64,21 @@ local M = {}
 ---@field stop_propagation boolean whether ancestor dispatch should stop
 
 ---@class RenderObject: std.object
----@field parent                      RenderObject?
----@field owner                       RenderOwner?
----@field parent_data                 BoxParentData
----@field size                        Size
----@field constraints                 Constraints?
----@field needs_layout                boolean
----@field needs_paint                 boolean
----@field is_repaint_boundary         boolean
----@field _children                   RenderObject[]
----@field private _layout_values      number[]?
----@field _layout_pass                integer                    internal layout entry generation
----@field private _relayout_isolation boolean
----@field _release_retained           (fun(self: RenderObject))? internal repaint capability
+---@field parent                        RenderObject?
+---@field owner                         RenderOwner?
+---@field parent_data                   BoxParentData
+---@field size                          Size
+---@field constraints                   Constraints?
+---@field needs_layout                  boolean
+---@field needs_paint                   boolean
+---@field is_repaint_boundary           boolean
+---@field _children                     RenderObject[]
+---@field private _layout_values        number[]?
+---@field _layout_pass                  integer                    internal layout entry generation
+---@field sized_by_parent               boolean
+---@field _parent_uses_size             boolean
+---@field private _last_sized_by_parent boolean?
+---@field _release_retained             (fun(self: RenderObject))? internal repaint capability
 ---@overload fun(): self
 local RenderObject = std.class.new('RenderObject')
 
@@ -92,7 +94,8 @@ function RenderObject:__init()
     self._children = {}
     self._layout_values = nil
     self._layout_pass = 0
-    self._relayout_isolation = false
+    self.sized_by_parent = false
+    self._parent_uses_size = true
 end
 
 ---@return RenderObject[]
@@ -187,9 +190,12 @@ end
 
 --- Lay this node (and its subtree) out under `constraints`. A node whose
 --- constraints are unchanged and that is not dirty is left untouched.
----@param constraints Constraints
-function RenderObject:layout(constraints)
-    if not self.needs_layout and self:layout_constraints_match(constraints) then
+---@param constraints      Constraints
+---@param parent_uses_size boolean?    defaults to true for existing Lua callers
+function RenderObject:layout(constraints, parent_uses_size)
+    self._parent_uses_size = parent_uses_size ~= false
+    if not self.needs_layout and self._last_sized_by_parent == self.sized_by_parent
+        and self:layout_constraints_match(constraints) then
         return
     end
     self.constraints = constraints
@@ -199,7 +205,13 @@ function RenderObject:layout(constraints)
     if self.owner and self.owner:uses_paint_layers() then
         self:mark_needs_paint()
     end
-    local ok, failure = pcall(self.__perform_layout, self, constraints)
+    local sized_by_parent = self.sized_by_parent
+    local ok, failure
+    if sized_by_parent then
+        ok, failure = pcall(self._layout_with_resize, self, constraints)
+    else
+        ok, failure = pcall(self.__perform_layout, self, constraints)
+    end
     if not ok then
         self.needs_layout = true
         error(failure, 0)
@@ -217,10 +229,19 @@ function RenderObject:layout(constraints)
         raise(std.RuntimeError('BoxConstraints forces an infinite height'))
     end
     self.size = size
+    self._last_sized_by_parent = sized_by_parent
     local values = self._layout_values or {}
     values[1], values[2] = constraints.min_width, constraints.max_width
     values[3], values[4] = constraints.min_height, constraints.max_height
     self._layout_values = values
+end
+
+---@param constraints Constraints
+function RenderObject:_layout_with_resize(constraints)
+    self:__perform_resize(constraints)
+    local size = self.size
+    self:__perform_layout(constraints)
+    self.size = size
 end
 
 --- Compare the last successful constraint values, including reused mutable objects.
@@ -232,15 +253,35 @@ function RenderObject:layout_constraints_match(constraints)
         and values[3] == constraints.min_height and values[4] == constraints.max_height
 end
 
---- Explicit boundaries isolate only a finite, fully constrained external size.
+--- Decide whether a child can run layout without rebuilding its parent's geometry.
 ---@return boolean
 function RenderObject:isolates_layout()
     local values = self._layout_values
-    return self._relayout_isolation and values ~= nil
-        and values[1] == values[2] and values[3] == values[4]
-        and values[2] < huge and values[4] < huge
-        and values[1] >= 0 and values[3] >= 0
-        and self.constraints ~= nil and self:layout_constraints_match(self.constraints)
+    if not values or not self.constraints or not self:layout_constraints_match(self.constraints) then
+        return false
+    end
+    local tight = values[1] == values[2] and values[3] == values[4] and values[2] < huge and values[4] < huge
+    return self.parent == nil or not self._parent_uses_size or self.sized_by_parent or tight
+end
+
+--- This step runs before child layout for nodes whose size depends only on constraints.
+---@param constraints Constraints
+function RenderObject:__perform_resize(constraints)
+    self.size = constraints:smallest()
+end
+
+---@param value boolean
+function RenderObject:set_sized_by_parent(value)
+    if self.sized_by_parent == value then
+        return
+    end
+    self.sized_by_parent = value
+    self.needs_layout = true
+    if self.parent then
+        self.parent:mark_needs_layout()
+    else
+        self:mark_needs_layout()
+    end
 end
 
 --- Subclasses set `self.size` here (and lay out their children).

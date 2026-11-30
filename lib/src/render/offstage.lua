@@ -55,7 +55,7 @@ end
 function RenderOffstage:__perform_layout(constraints)
     local child = self._children[1]
     if child then
-        child:layout(constraints)
+        child:layout(constraints, not self.offstage)
         child.parent_data.offset = Offset.zero()
         self.size = self.offstage and Size.zero() or child.size
     else

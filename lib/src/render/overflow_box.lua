@@ -47,7 +47,7 @@ function RenderUnconstrainedBox:__perform_layout(constraints)
         self.size = constraints:smallest()
         return
     end
-    child:layout(Constraints.unbounded())
+    child:layout(Constraints.unbounded(), true)
     self.size = constraints:constrain_size(child.size)
     child.parent_data.offset = Offset(
         (self.size.width - child.size.width) * self.alignment.x,
@@ -109,7 +109,7 @@ function RenderOverflowBox:__perform_layout(constraints)
     if child == nil then
         return
     end
-    child:layout(self:inner_constraints(constraints))
+    child:layout(self:inner_constraints(constraints), true)
     child.parent_data.offset = Offset(
         (self.size.width - child.size.width) * self.alignment.x,
         (self.size.height - child.size.height) * self.alignment.y

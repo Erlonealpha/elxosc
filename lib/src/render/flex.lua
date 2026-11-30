@@ -250,7 +250,7 @@ function RenderFlex:__perform_layout(constraints)
         if flex > 0 then
             total_flex = total_flex + flex
         else
-            child:layout(non_flex)
+            child:layout(non_flex, true)
             accumulated_main = accumulated_main + main_extent(horizontal, child.size)
             accumulated_cross = max(accumulated_cross, cross_extent(horizontal, child.size))
         end
@@ -266,7 +266,7 @@ function RenderFlex:__perform_layout(constraints)
                 local max_child_extent = space_per_flex * flex
                 local min_child_extent = fit_of(child) == 'tight' and max_child_extent or 0
                 child:layout(
-                    flex_child_constraints(horizontal, stretch, constraints, min_child_extent, max_child_extent)
+                    flex_child_constraints(horizontal, stretch, constraints, min_child_extent, max_child_extent), true
                 )
                 accumulated_main = accumulated_main + main_extent(horizontal, child.size)
                 accumulated_cross = max(accumulated_cross, cross_extent(horizontal, child.size))

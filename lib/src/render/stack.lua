@@ -55,7 +55,7 @@ function RenderStack:__perform_layout(constraints)
         local data = child.parent_data or {}
         if data.positioned ~= true then
             non_positioned = non_positioned + 1
-            child:layout(constraints:loosen())
+            child:layout(constraints:loosen(), true)
             width = max(width, child.size.width)
             height = max(height, child.size.height)
         end
@@ -107,7 +107,7 @@ function RenderStack:__perform_layout(constraints)
                 end
                 child_constraints = Constraints(child_constraints.min_width, child_constraints.max_width, 0, max_height)
             end
-            child:layout(child_constraints)
+            child:layout(child_constraints, left == nil or top == nil)
             local x = left
             if x == nil and right ~= nil then
                 x = self.size.width - right - child.size.width

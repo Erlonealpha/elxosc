@@ -54,7 +54,7 @@ function RenderAlign:__perform_layout(constraints)
         )
         return
     end
-    child:layout(constraints:loosen())
+    child:layout(constraints:loosen(), true)
     self.size = constraints:constrain_size(
         Size(
             shrink_wrap_width and child.size.width * (self.width_factor or 1) or math.huge,

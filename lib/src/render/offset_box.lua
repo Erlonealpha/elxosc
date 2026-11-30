@@ -76,7 +76,7 @@ function RenderOffsetBox:__perform_layout(constraints)
         self.size = constraints:constrain_size(Size.zero())
         return
     end
-    child:layout(constraints)
+    child:layout(constraints, true)
     self.size = child.size
 end
 

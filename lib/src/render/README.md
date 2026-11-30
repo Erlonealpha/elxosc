@@ -10,6 +10,9 @@ Source modules load as `src.render.*`; the host-independent collector is
 
 - `render_object.lua` — child ownership, layout/paint, hit testing, pointer paths,
   root-space pointer regions, parent data, and dirty propagation.
+  Layout derives boundaries from parent size dependence, constraint-sized nodes,
+  finite tight constraints, and the root. Existing one-argument layout calls
+  continue to declare dependent parents.
 - `render_owner.lua` — compatibility implementation for the single-root owner.
   schedule_prepare/cancel_prepare/flush_prepare manage ordered, coalesced local
   preparation after layout and before paint. The queue requests a frame; a callback

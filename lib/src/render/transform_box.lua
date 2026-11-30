@@ -135,7 +135,7 @@ function RenderTransformBox:__perform_layout(constraints)
         self.size = constraints:constrain_size(Size.zero())
         return
     end
-    child:layout(constraints)
+    child:layout(constraints, true)
     child.parent_data.offset = Offset.zero()
     self.size = child.size
 end

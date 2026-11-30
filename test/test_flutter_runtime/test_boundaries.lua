@@ -109,6 +109,65 @@ F.test('loose boundary propagates size dependency and repositions siblings', fun
     eq(root.size.width, 30)
 end)
 
+F.test('automatic boundaries honor loose independence, same-constraint changes and resize', function ()
+    local leaf = Node()
+    local root = Node()
+    root:adopt_child(leaf)
+    local uses_size = false
+    local constraints = Constraints.loose(100, 40)
+    root.__perform_layout = function (self)
+        self.layouts = self.layouts + 1
+        self.size = Size(100, 40)
+        leaf:layout(constraints, uses_size)
+        leaf.parent_data.offset = Offset(uses_size and 100 - leaf.size.width or 0, 0)
+    end
+    local owner = RenderOwner(root)
+    owner:set_viewport(Constraints.tight(100, 40))
+    owner:layout()
+    leaf.desired = 20
+    leaf:mark_needs_layout()
+    owner:layout()
+    eq(root.layouts, 1, 'loose child with an independent parent runs locally')
+    eq(leaf.layouts, 2)
+    uses_size = true
+    root:mark_needs_layout()
+    owner:layout()
+    eq(leaf.layouts, 2, 'unchanged constraints can retain layout when dependency changes')
+    leaf.desired = 30
+    leaf:mark_needs_layout()
+    owner:layout()
+    eq(root.layouts, 3, 'same-constraint dependency change propagates')
+    eq(leaf.parent_data.offset.x, 70, 'dependent parent updates placement')
+
+    leaf.__perform_resize = function (self)
+        self.size = Size(40, 10)
+    end
+    leaf:set_sized_by_parent(true)
+    owner:layout()
+    eq(root.layouts, 4, 'resize protocol change first updates the parent')
+    eq(leaf.parent_data.offset.x, 60)
+    leaf.desired = 15
+    leaf:mark_needs_layout()
+    owner:layout()
+    eq(root.layouts, 4, 'sized-by-parent child runs local layout under loose constraints')
+    eq(leaf.size.width, 40, 'resize owns the reported size')
+    leaf:set_sized_by_parent(false)
+    owner:layout()
+    eq(root.layouts, 5, 'returning to dependent layout repositions the child')
+    eq(leaf.size.width, 15)
+    eq(leaf.parent_data.offset.x, 85)
+
+    constraints = Constraints.tight(50, 10)
+    root:mark_needs_layout()
+    owner:layout()
+    leaf:mark_needs_layout()
+    owner:layout()
+    eq(root.layouts, 6, 'tight child isolates even when the parent reads size')
+    eq(leaf.size.width, 50)
+    ok(root:isolates_layout(), 'root owns its layout boundary')
+    owner:dispose()
+end)
+
 F.test('tight wrapper around Align updates internal child placement', function ()
     local leaf = Node()
     local align = RenderAlign(Offset(1, 0), leaf)

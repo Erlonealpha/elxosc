@@ -99,7 +99,7 @@ end
 function RenderDecoratedBox:__perform_layout(constraints)
     local child = self._children[1]
     if child then
-        child:layout(constraints)
+        child:layout(constraints, true)
         child.parent_data.offset = Offset.zero()
         self.size = child.size
     else

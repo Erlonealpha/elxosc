@@ -172,7 +172,7 @@ function RenderLayoutScaleBox:__perform_layout(constraints)
         self.size = constraints:constrain_size(Size.zero())
         return
     end
-    child:layout(inverse_constraints(constraints, self.scale))
+    child:layout(inverse_constraints(constraints, self.scale), true)
     child.parent_data.offset = Offset.zero()
     self.size = constraints:constrain_size(
         Size(multiply_size(child.size.width, self.scale.width), multiply_size(child.size.height, self.scale.height))

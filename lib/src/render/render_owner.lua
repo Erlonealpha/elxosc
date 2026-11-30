@@ -119,6 +119,7 @@ end
 ---@field private _prepare_order      fun()[]
 ---@field private _active_prepare     table<fun(), true>?
 ---@field private _local_layout       table<RenderObject, true>
+---@field private _flushing_layout    boolean
 ---@field private _paint_layers       PaintLayers?
 ---@field _retained_bytes             integer                    internal boundary resource accounting
 ---@field _retained_commands          integer                    internal boundary resource accounting
@@ -150,6 +151,7 @@ function RenderOwner:__init(root)
     self._prepare_order = {}
     self._active_prepare = nil
     self._local_layout = {}
+    self._flushing_layout = false
     self._paint_layers = nil
     self._retained_bytes = 0
     self._retained_commands = 0
@@ -241,7 +243,10 @@ function RenderOwner:schedule_paint(node)
     if self._paint_layers then
         self._paint_layers:mark(node)
     end
-    self:schedule_paint_output()
+    self._needs_paint = true
+    if not self._flushing_layout and not self._active_prepare then
+        self:request_frame()
+    end
 end
 
 --- Request composition of the current scene, including a failed submission.
@@ -287,8 +292,9 @@ function RenderOwner:layout()
     for node in pairs(queued) do
         passes[node] = node._layout_pass
     end
+    self._flushing_layout = true
     local ok, failure = pcall(function ()
-        root:layout(self.viewport)
+        root:layout(self.viewport, false)
         ---@type { node: RenderObject, path: integer[] } []
         local ordered = {}
         for node in pairs(queued) do
@@ -323,14 +329,15 @@ function RenderOwner:layout()
             local node = entry.node
             if node.owner == self and node.needs_layout and node._layout_pass == passes[node] then
                 if node:isolates_layout() and node.constraints then
-                    node:layout(node.constraints)
+                    node:layout(node.constraints, node._parent_uses_size)
                 else
                     node:mark_needs_layout()
-                    root:layout(self.viewport)
+                    root:layout(self.viewport, false)
                 end
             end
         end
     end)
+    self._flushing_layout = false
     if not ok then
         for node in pairs(queued) do
             if node.owner == self and node.needs_layout then

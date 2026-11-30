@@ -51,6 +51,7 @@ have been removed; use widgets, material or the owning source.
 single-child descriptions for render-owned boundaries. In production frames,
 repaint boundaries can record standard Canvas operations from custom painters.
 The direct Canvas path retains the existing conservative replay rules.
+The layout wrapper uses the same automatic boundary rules as other RenderObjects.
 
 See [widgets](../../../dev/design/WIDGETS.md),
 [architecture](../../../dev/design/ARCHITECTURE.md) and

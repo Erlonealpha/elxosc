@@ -54,7 +54,7 @@ function RenderSizedBox:__perform_layout(constraints)
     local inner = additional:enforce(constraints)
 
     if child then
-        child:layout(inner)
+        child:layout(inner, true)
         child.parent_data.offset = Offset.zero()
         self.size = child.size
     else

@@ -14,32 +14,41 @@ local offset_mod = require 'src.render.offset_box'
 local transform_mod = require 'src.render.transform_box'
 local scale_mod = require 'src.render.layout_scale_box'
 local fitted_mod = require 'src.render.fitted_box'
+local object_mod = require 'src.render.render_object'
 local Offset, Size, Rect = geometry.Offset, geometry.Size, geometry.Rect
 local Constraints = constraints_mod.Constraints
 local PaintingContext = context_mod.PaintingContext
 local RecordCanvas, AssCanvas = record_mod.RecordCanvas, ass_mod.AssCanvas
 
 local variants = {
-    { 'offset', function(child) return offset_mod.RenderOffsetBox(Offset(2, 3), child) end },
-    { 'zero offset', function(child) return offset_mod.RenderOffsetBox(Offset.zero(), child) end },
-    { 'transform', function(child)
-        return transform_mod.RenderTransformBox(child, { scale = Size(2, 2), clip = true })
-    end },
-    { 'layout scale', function(child)
-        return scale_mod.RenderLayoutScaleBox(child, { scale = Size(2, 2), clip = true })
-    end },
-    { 'fitted', function(child) return fitted_mod.RenderFittedBox(child, { clip = true }) end },
+    { 'offset', function (child) return offset_mod.RenderOffsetBox(Offset(2, 3), child) end },
+    { 'zero offset', function (child) return offset_mod.RenderOffsetBox(Offset.zero(), child) end },
+    {
+        'transform',
+        function (child)
+            return transform_mod.RenderTransformBox(child, { scale = Size(2, 2), clip = true })
+        end
+    },
+    {
+        'layout scale',
+        function (child)
+            return scale_mod.RenderLayoutScaleBox(child, { scale = Size(2, 2), clip = true })
+        end
+    },
+    { 'fitted', function (child) return fitted_mod.RenderFittedBox(child, { clip = true }) end }
 }
 
 local function content()
-    return sized_mod.RenderSizedBox(10, 5, decorated_mod.RenderDecoratedBox(
-        decorated_mod.Decoration({ color = color_mod.Color.rgba255(255, 0, 0) })))
+    return sized_mod.RenderSizedBox(
+        10, 5,
+        decorated_mod.RenderDecoratedBox(decorated_mod.Decoration({ color = color_mod.Color.rgba255(255, 0, 0) }))
+    )
 end
 
 F.section('runtime: PaintingContext traversal and backend output')
 
 for _, variant in ipairs(variants) do
-    F.test(variant[1] .. ' traverses the context and preserves Record/ASS output', function()
+    F.test(variant[1] .. ' traverses the context and preserves Record/ASS output', function ()
         local child = content()
         local root = variant[2](child)
         root:layout(Constraints.loose(100, 100))
@@ -47,7 +56,7 @@ for _, variant in ipairs(variants) do
         local canvas = RecordCanvas()
         local context = PaintingContext(canvas)
         local visited = {}
-        context.paint_child = function(self, node, offset)
+        context.paint_child = function (self, node, offset)
             visited[#visited + 1] = node
             PaintingContext.paint_child(self, node, offset)
         end
@@ -66,13 +75,13 @@ for _, variant in ipairs(variants) do
         F.eq(root:hit_test(Offset(1, 1)), hit_before, 'painting does not change hit result')
     end)
 
-    F.test(variant[1] .. ' restores the Canvas after a child throws', function()
+    F.test(variant[1] .. ' restores the Canvas after a child throws', function ()
         local child = content()
-        child.__paint = function(self, canvas, offset) error('paint failure') end
+        child.__paint = function (self, canvas, offset) error('paint failure') end
         local root = variant[2](child)
         root:layout(Constraints.loose(100, 100))
         local canvas = AssCanvas()
-        F.raises(function() root:paint(canvas, Offset.zero()) end, 'paint failure', 'error propagated')
+        F.raises(function () root:paint(canvas, Offset.zero()) end, 'paint failure', 'error propagated')
         local clean = AssCanvas()
         local leaf = content()
         leaf:layout(Constraints.loose(100, 100))
@@ -82,24 +91,24 @@ for _, variant in ipairs(variants) do
     end)
 end
 
-F.test('clip scope restores even when clipping itself fails', function()
+F.test('clip scope restores even when clipping itself fails', function ()
     local record = RecordCanvas()
-    record.clip_rect = function() error('clip failure') end
-    F.raises(function()
-        PaintingContext(record):clip_rect_and_paint(Rect.from_ltwh(0, 0, 5, 5), function() end)
+    record.clip_rect = function () error('clip failure') end
+    F.raises(function ()
+        PaintingContext(record):clip_rect_and_paint(Rect.from_ltwh(0, 0, 5, 5), function () end)
     end, 'clip failure', 'clip error propagated')
     F.eq(table.concat(record:names(), ','), 'save,restore', 'save restored on clip error')
 end)
 
-F.test('duplicate dirty requests coalesce traversal and paint-only skips layout', function()
+F.test('duplicate dirty requests coalesce traversal and paint-only skips layout', function ()
     local root = content()
     local layouts, paints = 0, 0
     local layout, paint = root.__perform_layout, root.__paint
-    root.__perform_layout = function(self, constraints)
+    root.__perform_layout = function (self, constraints)
         layouts = layouts + 1
         return layout(self, constraints)
     end
-    root.__paint = function(self, canvas, offset)
+    root.__paint = function (self, canvas, offset)
         paints = paints + 1
         return paint(self, canvas, offset)
     end
@@ -121,19 +130,19 @@ F.test('duplicate dirty requests coalesce traversal and paint-only skips layout'
     owner:dispose()
 end)
 
-F.test('dirty propagation preserves custom ancestors and unscheduled owner notifications', function()
-    local root = content()
-    local leaf = root:children()[1]
+F.test('dirty propagation preserves custom ancestors and unscheduled owner notifications', function ()
+    local leaf = object_mod.RenderObject()
+    local root = offset_mod.RenderOffsetBox(Offset.zero(), leaf)
     local owner = owner_mod.PipelineOwner(root)
     owner:set_viewport(Constraints.loose(100, 100))
     owner:flush_layout()
     owner:flush_paint(RecordCanvas())
     local requests, parent_calls = 0, 0
-    owner.on_dirty = function()
+    owner.on_dirty = function ()
         requests = requests + 1
     end
     local original = root.mark_needs_layout
-    root.mark_needs_layout = function(self)
+    root.mark_needs_layout = function (self)
         parent_calls = parent_calls + 1
         return original(self)
     end

@@ -79,12 +79,14 @@ presenter。`host/mpv_primitives.lua` 提供时钟和 presenter 适配器，资�
 局部队列和保留命令预算由当前 PipelineOwner 管理。Canvas 提供私有能力检测，渲染边界
 沿用通用绘制契约，保留命令的实现与具体后端隔离。
 
-`RenderRelayoutBoundary` 与基础
-`RelayoutBoundary({child, key})` 是单 child 透明包装；只在最后一次成功布局收到有限
-双轴 tight Constraints 时截断 descendant layout dirty。loose/unbounded 保守传播，
-边界保持原来的尺寸和裁剪语义，目前以该约束条件判断独立性。将整个 Align 等定位父节点
-包在边界内可保持其内部尺寸依赖。owner 按浅到深处理去重的局部队列，detach/reparent 后
-重新检查约束和归属。
+布局自动隔离符合任一条件的 RenderObject。
+
+1. 父节点调用 `child:layout(constraints, false)`，其布局决策独立于该子节点的输出。
+2. 节点设置 `sized_by_parent`，由 `__perform_resize` 根据约束报告尺寸，再由 `__perform_layout` 布置子节点。已挂载节点通过 `set_sized_by_parent()` 改变协议并使父布局失效。
+3. 双轴约束 tight 且有限。
+4. 节点是根。
+
+省略第二个参数表示父节点使用子布局结果。对相同约束再次调用也更新父依赖。Align、Flex 和按右、下或 alignment 定位的 Stack 分支保留其尺寸依赖，固定 left/top 的定位项可独立布局。`RenderRelayoutBoundary` 与 `RelayoutBoundary({child, key})` 保留单 child 兼容入口，使用相同判定。owner 按紧邻可用边界截断传播，按浅到深处理去重队列。约束改变、detach/reparent 与换 owner 时重新核对边界。
 局部布局仍失效 paint 和 input，布局干净时也会调用 `flush_prepare()`。
 最后约束保存四个值；同对象字段变化也重新布局。layout/paint 失败保留 retry dirty，
 执行中再次 dirty 留给后续处理，不被成功收尾覆盖。
@@ -103,8 +105,7 @@ ASS 后端重新编码每次组合的逻辑命令。普通 Canvas 协议的 Rend
 
 ### 保留范围
 
-当前边界使用有限约束和私有逻辑命令。已编码 ASS 缓存、Flutter engine Layer 和任意尺寸
-独立推断属于尚未提供的能力。
+当前布局使用有限结果和显式尺寸依赖协议，绘制层保留私有逻辑命令。已编码 ASS 缓存和 Flutter engine Layer 属于尚未提供的能力。
 
 工具侧的静态子树 Record 重放不提供生产 boundary/cache API；真实输入坐标偏移
 仍会使 region snapshot 失效。一般子树缓存需要独立定义样式、布局、文本、变换失效

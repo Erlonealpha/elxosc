@@ -103,7 +103,7 @@ function RenderFittedBox:__perform_layout(constraints)
         self.size = constraints:smallest()
         return
     end
-    child:layout(Constraints.unbounded())
+    child:layout(Constraints.unbounded(), true)
     if self.fit == 'scale_down' then
         local unconstrained = constraints:loosen()
             :constrain_size_and_attempt_to_preserve_aspect_ratio(child.size)

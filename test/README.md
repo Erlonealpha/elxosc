@@ -14,7 +14,7 @@ It starts no production App and is not a player hover benchmark.
 
 ## Running
 
-`test_flutter_runtime/test_boundaries.lua` covers finite tight isolation, loose dependency,
+`test_flutter_runtime/test_boundaries.lua` covers automatic layout isolation, loose dependency changes, resize,
 dirty/exception retry, static replay across reset, nested/mutable/unknown paths and resource
 release. It also checks independent painter counts, draw order, translation, visibility
 and retry through the layered frame path. `test_ass_primitives.lua` compares direct rect/rrect bytes against generic Path.

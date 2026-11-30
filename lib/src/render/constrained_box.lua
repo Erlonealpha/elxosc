@@ -47,7 +47,7 @@ function RenderConstrainedBox:__perform_layout(constraints)
     local inner = self.additional:enforce(constraints)
     local child = self._children[1]
     if child then
-        child:layout(inner)
+        child:layout(inner, true)
         child.parent_data.offset = Offset.zero()
         self.size = child.size
     else
@@ -89,7 +89,7 @@ function RenderLimitedBox:__perform_layout(constraints)
     local inner = self:limit_constraints(constraints)
     local child = self._children[1]
     if child then
-        child:layout(inner)
+        child:layout(inner, true)
         child.parent_data.offset = Offset.zero()
         self.size = constraints:constrain_size(child.size)
     else

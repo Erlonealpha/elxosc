@@ -51,7 +51,7 @@ function RenderCustomPaint:__perform_layout(constraints)
         -- `RenderProxyBox`: hand the incoming constraints down unchanged and
         -- match the child's size (a loosened box would let the child shrink
         -- below a tight parent).
-        child:layout(constraints)
+        child:layout(constraints, true)
         child.parent_data.offset = Offset.zero()
         self.size = child.size
     else

@@ -40,7 +40,7 @@ function RenderPadding:__perform_layout(constraints)
         self.size = constraints:constrain_size(Size(self.padding:horizontal(), self.padding:vertical()))
         return
     end
-    child:layout(constraints:deflate(self.padding))
+    child:layout(constraints:deflate(self.padding), true)
     child.parent_data.offset = Offset(self.padding.left, self.padding.top)
     self.size = Size(child.size.width + self.padding:horizontal(), child.size.height + self.padding:vertical())
 end

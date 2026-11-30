@@ -1,4 +1,4 @@
--- Transparent explicit layout isolation under finite tight constraints.
+-- Compatibility wrapper that participates in automatic layout isolation.
 ---@namespace elxosc
 ---@using elxosc
 
@@ -17,7 +17,6 @@ local RenderRelayoutBoundary = std.class.new('RenderRelayoutBoundary', RenderObj
 ---@param child RenderObject?
 function RenderRelayoutBoundary:__init(child)
     RenderObject.__init(self)
-    self._relayout_isolation = true
     if child then
         self:adopt_child(child)
     end
@@ -27,7 +26,7 @@ end
 function RenderRelayoutBoundary:__perform_layout(constraints)
     local child = self._children[1]
     if child then
-        child:layout(constraints)
+        child:layout(constraints, true)
         child.parent_data.offset = Offset.zero()
         self.size = child.size
     else
