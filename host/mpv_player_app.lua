@@ -108,6 +108,7 @@ function PlayerHostApp:__init(root_widget, options)
         self.actions = options.actions or mpv_actions.default({ player_context = context })
         if context then
             context:observe_default_properties({ batch = true })
+            context:observe_media_lifecycle()
             context:observe_thumbfast()
             context:observe_yt_dlp()
             context:observe_sponsorblock()

@@ -31,6 +31,11 @@ production clock/scheduler/app phases, compares per-frame ASS/input/Tooltip/acti
 and verifies resource and process cleanup. The real-host scope is this one file;
 it does not use the physical mouse or replace native binding tests. Driver CLI and
 measurement limits are documented in [tools/README.md](../tools/README.md#hover-probes).
+Timeline regressions in `test_flutter_runtime/test_layered_controls.lua` use a
+controlled frame clock to check seek coalescing, trailing delivery, release and
+cancellation. They also verify local repaint and input snapshot reuse during
+dragging. `real_host/test_elxosc.py` checks the default player through the mpv
+actions, including preview, pause ownership and file reload.
 `test_hover_profiler.lua` covers nested/recursive scope accounting, multiple returns,
 exceptions, bounded capacity and hook restoration. `test_hover_measure.py` checks
 separate modes against validation and rejects unknown native replay requests.

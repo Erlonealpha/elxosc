@@ -182,7 +182,7 @@ function PlayerLayout:build(context)
     if self.bottom then
         children[#children + 1] = positioned(layout_geometry.controller, self.bottom)
     else
-        local controller = default_controller(self.theme, self.actions, snapshot, self.title, layout_geometry)
+        local controller = default_controller(self.theme, self.actions, snapshot, self.title, layout_geometry, context)
         for _, child in ipairs(controller) do
             children[#children + 1] = child
         end

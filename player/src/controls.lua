@@ -17,12 +17,19 @@ local color_mod = require 'src.foundation.color'
 local data_mod = require 'player.src.data'
 local visuals_mod = require 'player.src.visuals'
 local text_controls_mod = require 'player.src.text_controls'
+local ticker_mod = require 'src.scheduler.ticker'
+local key_mod = require 'src.foundation.key'
 
 local PlayerSelector = context_mod.PlayerSelector
+local PlayerProvider = context_mod.PlayerProvider
+local Ticker = ticker_mod.Ticker
+local ValueKey = key_mod.ValueKey
 
 local ipairs = ipairs
 local math = math
 local pairs = pairs
+local pcall = pcall
+local error = error
 local string = string
 local tonumber = tonumber
 local type = type
@@ -85,13 +92,128 @@ local function time_value(snapshot)
     return snapshot_number(snapshot, 'time_pos')
 end
 
+local drag_seek_interval = 0.05
+
+---@param snapshot PlayerSnapshot?
+---@return PlayerSnapshotValue?
+local function media_identity(snapshot)
+    return snapshot and (snapshot:get('media_generation') or snapshot:get('path') or snapshot:get('filename'))
+end
+
+---@param context       BuildContext
+---@param actions       HostActions
+---@param snapshot      PlayerSnapshot?
+---@param duration      number
+---@param pause_on_drag boolean
+---@return fun(fraction: number, phase: TimelinePhase, mode: SeekMode)
+local function drag_seek_callback(context, actions, snapshot, duration, pause_on_drag)
+    local scheduler = context.owner and context.owner.scheduler
+    local media = media_identity(snapshot)
+    local mode = 'keyframe' --[[@as SeekMode]]
+    local active, pause_on_move, pause_owned = false, false, false
+    ---@type number?
+    local pending
+    local next_seek_time = 0
+    ---@type Ticker?
+    local ticker
+
+    local function current_snapshot()
+        local provider = PlayerProvider.maybe_read(context)
+        return provider and (provider.store and provider.store:get() or provider.snapshot) or snapshot
+    end
+
+    local function clear_pending()
+        pending = nil
+        if ticker then
+            ticker:stop()
+        end
+    end
+
+    local function finish()
+        clear_pending()
+        active = false
+        if pause_owned then
+            pause_owned = false
+            actions:set_pause(false)
+        end
+    end
+
+    ---@param current PlayerSnapshot?
+    local function same_media(current)
+        return media_identity(current) == media
+            and (current == nil or (current:get('media_loaded') ~= false and current:get('idle_active') ~= true))
+    end
+
+    ---@param seconds number
+    ---@param now     number
+    local function send(seconds, now)
+        clear_pending()
+        next_seek_time = now + drag_seek_interval
+        actions:seek_to(seconds, mode)
+    end
+
+    ---@param _    number
+    ---@param time number
+    local function flush(_, time)
+        if not context:is_active() or not same_media(current_snapshot()) then
+            finish()
+        elseif pending ~= nil then
+            local now = scheduler and scheduler.clock:now() or time
+            if now >= next_seek_time then
+                send(pending, now)
+            end
+        end
+    end
+
+    return function (fraction, phase, selected_mode)
+        if phase == 'cancel' then
+            finish()
+            return
+        end
+        local current = current_snapshot()
+        if not same_media(current) then
+            finish()
+            return
+        end
+        local seconds = duration * fraction
+        if phase == 'start' then
+            active = true
+            pause_on_move = pause_on_drag and current ~= nil and current:get('pause') ~= true
+            mode = selected_mode or 'keyframe'
+            send(seconds, scheduler and scheduler.clock:now() or 0)
+        elseif active and phase == 'update' then
+            if pause_on_move then
+                pause_on_move = false
+                pause_owned = true
+                actions:set_pause(true)
+            end
+            local now = scheduler and scheduler.clock:now() or 0
+            if not scheduler or now >= next_seek_time then
+                send(seconds, now)
+            else
+                pending = seconds
+                ticker = ticker or Ticker(scheduler, flush)
+                ticker:start()
+            end
+        elseif active and phase == 'end' then
+            clear_pending()
+            local ok, failure = pcall(actions.seek_to, actions, seconds, mode)
+            finish()
+            if not ok then
+                error(failure, 0)
+            end
+        end
+    end
+end
+
 ---@param theme           PlayerThemeData
 ---@param actions         HostActions
 ---@param snapshot        PlayerSnapshot?
 ---@param title           string
 ---@param layout_geometry table<string, any>
+---@param context         BuildContext
 ---@return Widget[]
-local function default_controller(theme, actions, snapshot, title, layout_geometry)
+local function default_controller(theme, actions, snapshot, title, layout_geometry, context)
     local children = {}
     ---@param interaction _PlayerControlInteraction?
     ---@param item_rect   Rect
@@ -225,37 +347,6 @@ local function default_controller(theme, actions, snapshot, title, layout_geomet
             layout_geometry.seekbar_background, Container({ color = theme.seekbar_track_color })
         )
     end
-    local seek_callback
-    local seek_state = { was_playing = false, pause_owned = false, mode = 'keyframe' }
-    if duration ~= nil and duration > 0 and actions:has('seek_to') then
-        seek_callback = function (fraction, phase, mode)
-            if phase == 'start' then
-                seek_state.was_playing = snapshot ~= nil and snapshot:get('pause') ~= true
-                seek_state.mode = mode or 'keyframe'
-                actions:seek_to(duration * fraction, seek_state.mode)
-            elseif phase == 'update' then
-                if seek_state.was_playing and not seek_state.pause_owned
-                    and theme.mouse_seek_pause and actions:has('set_pause') then
-                    seek_state.pause_owned = true
-                    actions:set_pause(true)
-                end
-                actions:seek_to(duration * fraction, seek_state.mode)
-            elseif phase == 'end' then
-                actions:seek_to(duration * fraction, seek_state.mode)
-                if seek_state.pause_owned then
-                    seek_state.pause_owned = false
-                    actions:set_pause(false)
-                end
-                seek_state.was_playing = false
-            elseif phase == 'cancel' then
-                if seek_state.pause_owned then
-                    seek_state.pause_owned = false
-                    actions:set_pause(false)
-                end
-                seek_state.was_playing = false
-            end
-        end
-    end
     local chapter_seek_callback
     if actions:has('set_chapter') and duration ~= nil and duration > 0 then
         chapter_seek_callback = function (fraction)
@@ -265,10 +356,20 @@ local function default_controller(theme, actions, snapshot, title, layout_geomet
             end
         end
     end
+    local seek_callback
+    if duration ~= nil and duration > 0
+        and (snapshot == nil or snapshot:get('media_loaded') ~= false) and actions:has('seek_to') then
+        seek_callback = drag_seek_callback(
+            context, actions, snapshot, duration, theme.mouse_seek_pause and actions:has('set_pause')
+        )
+    end
+    local media = media_identity(snapshot)
+    local timeline_key = media ~= nil and ValueKey(media) or nil
     local seekbar = PlayerSelector({
         selector = progress_value,
         builder = function (progress)
             return Timeline({
+                key = timeline_key,
                 progress = progress,
                 buffered = 0,
                 height = theme.progress_bar_height,

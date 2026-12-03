@@ -18,6 +18,7 @@ local widget_ambient_mod = require 'src.widgets.ambient'
 local record_mod = require 'src.backends.record'
 local ass_mod = require 'src.backends.ass_canvas'
 local clock_mod = require 'src.scheduler.frame_clock'
+local scheduler_mod = require 'src.scheduler.scheduler'
 local owner_mod = require 'src.render.render_owner'
 local binding_mod = require 'src.widgets.binding'
 
@@ -154,13 +155,107 @@ F.test('default layered Timeline keeps stable hover out of the root and seekbar 
     F.ok(canvas:text() ~= closed, 'leaving the anchor allows hover to show again')
     owner:dispatch_pointer('down', Offset(400, 610), 'left')
     F.ok(owner:has_pointer_capture(), 'extended Timeline area captures')
-    owner:dispatch_pointer('up', Offset(400, 610), 'left')
+    frame()
+    local drag_region = owner:region_snapshot()
+    counts.root, counts.timeline = 0, 0
+    owner:dispatch_pointer('move', Offset(500, 619))
+    F.ok(not owner:needs_layout(), 'drag move stays paint-only')
+    frame()
+    F.eq(counts.root, 0, 'drag move skips the root painter')
+    F.eq(counts.timeline, 1, 'drag move repaints its own Timeline')
+    F.eq(owner:region_snapshot(), drag_region, 'drag move reuses the input snapshot')
+    local record = RecordCanvas()
+    timeline:paint(record, Offset.zero())
+    local function handle_x()
+        local rect = record.ops[#record.ops][1]
+        return (rect.left + rect.right) / 2
+    end
+    F.close(handle_x(), 475, 'painted handle follows the pointer with unchanged playback progress')
+    owner:dispatch_pointer('up', Offset(500, 619), 'left')
+    record:reset()
+    timeline:paint(record, Offset.zero())
+    F.close(handle_x(), timeline.size.width * 0.25, 'released handle uses playback progress')
     F.ok(seeks > 0, 'extended Timeline area still seeks')
     binding:dispose()
 end)
 
+F.test('default Timeline coalesces moves and submits the latest target on release', function ()
+    local clock = ControlClock()
+    local scheduler = scheduler_mod.Scheduler(clock)
+    local calls = {}
+    local actions = HostActions({
+        seek_to = function (seconds, mode)
+            calls[#calls + 1] = { 'seek', seconds, mode }
+        end,
+        set_pause = function (value)
+            calls[#calls + 1] = { 'pause', value }
+        end
+    })
+    local store = PlayerStore({ duration = 100, percent_pos = 10, pause = false, media_generation = 1 })
+    text_layout.set_default(TestTextLayout())
+    local owner = RenderOwner()
+    local binding = WidgetBinding.ensure_initialized():attach(ambient_mod.PlayerApp({
+            actions = actions,
+            display = DisplaySnapshot({ width = 1280, height = 720, initialized = true }),
+            child = PlayerScope({ store = store, child = player_app_mod.Main() })
+        }), owner, scheduler)
+    owner:set_viewport(Constraints.tight(1280, 720))
+    owner:layout()
+    local bar = assert(find_timeline(assert(binding.root_element)))
+    local function point(fraction)
+        return Offset(25 + bar.size.width * fraction, 620)
+    end
+    owner:dispatch_pointer('down', point(0.2), 'left')
+    owner:dispatch_pointer('move', point(0.3))
+    clock:tick(0.02)
+    store:replace(store:get():copy({ pause = true, percent_pos = 13 }))
+    binding:flush_build()
+    owner:layout()
+    F.eq(find_timeline(assert(binding.root_element)), bar, 'pause rebuild preserves drag')
+    owner:dispatch_pointer('move', point(0.4))
+    clock:tick(0.049)
+    F.eq(#calls, 2, 'one immediate seek and one pause within 50 ms')
+    F.close(calls[1][2], 20, 'press seeks immediately')
+    F.eq(calls[2][2], true, 'first changed target pauses playback')
+    clock:tick(0.051)
+    F.eq(#calls, 3, 'a trailing seek is sent while the mouse is stationary')
+    F.close(calls[3][2], 40, 'queued target was replaced by the latest move')
+    owner:dispatch_pointer('move', point(0.6))
+    owner:dispatch_pointer('up', point(0.6), 'left')
+    F.close(calls[4][2], 60, 'release sends the pending target immediately')
+    F.eq(calls[4][3], 'keyframe', 'release preserves seek mode')
+    F.eq(calls[5][2], false, 'playback resumes after the final seek')
+    clock:tick(clock.time + 0.1)
+    F.eq(#calls, 5, 'release cancels the trailing callback')
+
+    owner:dispatch_pointer('down', point(0.2), 'left')
+    owner:dispatch_pointer('move', point(0.5))
+    store:replace(store:get():copy({ media_generation = 2 }))
+    clock:tick(clock.time + 0.1)
+    F.eq(#calls, 6, 'stale trailing seek is discarded before the next build')
+    binding:flush_build()
+    owner:layout()
+    F.ok(not owner:has_pointer_capture(), 'media replacement cancels capture')
+    owner:dispatch_pointer('up', point(0.5), 'left')
+    F.eq(#calls, 6, 'release after reload cannot seek the new file')
+    owner:dispatch_pointer('down', point(0.3), 'left')
+    owner:dispatch_pointer('move', point(0.7))
+    owner:cancel_pointer()
+    clock:tick(clock.time + 0.1)
+    F.eq(#calls, 7, 'initially paused drag cancels without resuming or seeking')
+    store:replace(store:get():copy({ pause = false }))
+    binding:flush_build()
+    owner:layout()
+    owner:dispatch_pointer('down', point(0.3), 'left')
+    owner:dispatch_pointer('move', point(0.7))
+    binding:dispose()
+    F.eq(calls[9][2], true, 'drag acquires pause before unmount')
+    F.eq(calls[10][2], false, 'unmount immediately releases pause')
+    clock:tick(clock.time + 0.1)
+    F.eq(#calls, 10, 'unmount cancels the trailing seek')
+end)
+
 F.test('portals use the nearest Overlay and dismissal cancels delayed hover', function ()
-    local scheduler_mod = require 'src.scheduler.scheduler'
     local clock = ControlClock()
     local owner = RenderOwner()
     local key = widgets.GlobalKey('nested-tip')

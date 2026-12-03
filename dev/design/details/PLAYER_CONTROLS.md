@@ -76,6 +76,11 @@ nested AutoHide、capability loss 和 dispose 均清理；可见性变化通知�
 下次操作；end/cancel 释放旧回调，禁用或移除 seek 回调仍取消当前操作。
 默认 `mouse_seek_pause` 只在拖动改变位置后暂停播放中的媒体；普通点击仅 seek。
 本次拖动持有的 pause 在 release/cancel、能力失效或卸载时恢复，原本暂停的媒体保持暂停。
+默认播放器按下立即 seek。在有帧时钟的 App 中，中间 seek 至少间隔 50 ms，窗口内只
+保留最新目标，并在到期后的首个可用帧补发。释放立即提交最终目标，再恢复本次持有的暂停。
+取消、控件卸载和媒体更换会丢弃待发目标。mpv 的文件事件覆盖同一路径重载。
+Timeline 捕获时用本地拖动位置绘制进度和手柄，结束后由快照接管显示。
+公开 `Timeline.on_seek` 每次有效拖动仍报告位置，调用方决定如何处理。
 
 thumbnail 的请求、时间标签和边框共享取整后的 host 像素坐标。`PlayerThemeData` 提供
 `thumbnail_border`（默认 1）、`thumbnail_border_radius`（默认 5）、

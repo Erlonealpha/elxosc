@@ -167,8 +167,9 @@ end
 local shell_fields = {
     'fullscreen', 'border', 'title_bar', 'idle_active', 'media_title', 'title', 'filename', 'is_url', 'url', 'path',
     'metadata', 'is_live', 'description', 'media_description', 'file_size', 'duration', 'eof_reached', 'pause',
-    'chapter_list', 'chapter', 'chapter_title', 'buffering', 'seekable_ranges', 'cache_state', 'sponsor_segments',
-    'capabilities', 'track_list', 'volume', 'volume_max', 'mute', 'playlist_count', 'playlist_pos', 'loop_file', 'ontop'
+    'media_generation', 'media_loaded', 'chapter_list', 'chapter', 'chapter_title', 'buffering', 'seekable_ranges',
+    'cache_state', 'sponsor_segments', 'capabilities', 'track_list', 'volume', 'volume_max', 'mute', 'playlist_count',
+    'playlist_pos', 'loop_file', 'ontop'
 }
 
 ---@param snapshot PlayerSnapshot

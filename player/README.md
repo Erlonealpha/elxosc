@@ -20,6 +20,9 @@ the same classes as `player.src.*`; internal State and assembly helpers stay in 
   Each interaction retains its starting seek callback across rebuilds and releases
   it on end/cancel. Default controls pause on changed drag movement, then restore
   only their own pause; click and initially paused media keep their playback state.
+  The default player coalesces intermediate seeks into a 50 ms interval with a
+  trailing update. Press and release seek immediately. During capture the fill
+  and handle follow the local drag position.
 - `src/auto_hide.lua`: frame-clock inactivity, scaled wake zones and local fade.
 - `src/tooltip.lua`: player style and hover eligibility for nested AutoHide ancestors.
   PlayerTimeTooltip retains PlayerTimeWidth in State across parent rebuilds.

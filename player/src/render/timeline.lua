@@ -342,7 +342,9 @@ function RenderTimeline:set_progress(progress)
     end
     self.progress = progress
     self.value = progress
-    self:mark_needs_paint()
+    if not self.dragging then
+        self:mark_needs_paint()
+    end
 end
 
 ---@param value number
@@ -671,7 +673,8 @@ function RenderTimeline:__paint(canvas, offset)
         draw_segmented(buffered_width, buffered_color)
     end
 
-    local progress_width = width * self.progress
+    local progress = self.dragging and self._last_fraction or self.progress
+    local progress_width = width * progress
     if progress_width > 0 then
         local progress_color = self.hovered and self.hover_progress_color or nil
         progress_color = progress_color or self.progress_color
@@ -787,6 +790,15 @@ function RenderTimeline:is_interactive()
     return self.enabled == true and self.on_seek ~= nil
 end
 
+---@param owner RenderOwner?
+function RenderTimeline:_set_owner(owner)
+    local previous_owner = self.owner
+    RenderSlider._set_owner(self, owner)
+    if previous_owner and previous_owner ~= owner then
+        self:_end_interaction(true)
+    end
+end
+
 ---@param value number
 function RenderTimeline:__interaction_start(value)
     self._seek_mode = self._pending_seek_mode or self.seek_mode
@@ -804,6 +816,7 @@ end
 function RenderTimeline:__interaction_update(value)
     if self._last_sent_fraction ~= value and self._interaction_seek then
         self._last_sent_fraction = value
+        self:mark_needs_paint()
         self._interaction_seek(value, 'update', self._seek_mode)
     end
 end

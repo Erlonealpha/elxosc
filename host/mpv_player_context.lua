@@ -557,6 +557,26 @@ function MpPlayerContext:observe_default_properties(options)
     return subscriptions
 end
 
+--- Fence Timeline interactions to one load, including reloads of the same path.
+function MpPlayerContext:observe_media_lifecycle()
+    ---@param event { event: string }
+    local function on_media_event(event)
+        local snapshot = self.store:get()
+        local loaded = event.event == 'file-loaded'
+        local generation = tonumber(snapshot:get('media_generation')) or 0
+        if not loaded then
+            generation = generation + 1
+        end
+        self.store:replace(snapshot:copy({ media_generation = generation, media_loaded = loaded }))
+    end
+    self:register_async(function ()
+        mp.unregister_event(on_media_event)
+    end)
+    mp.register_event('start-file', on_media_event)
+    mp.register_event('end-file', on_media_event)
+    mp.register_event('file-loaded', on_media_event)
+end
+
 ---@param name          string
 ---@param status        player.CapabilityStatus
 ---@param detail        string?

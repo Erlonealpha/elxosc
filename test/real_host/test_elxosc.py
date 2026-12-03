@@ -170,6 +170,11 @@ def test_timeline_click_drag_resume_and_thumbfast_follow(real_host_factory, tmp_
         "    mp.set_property('user-data/elxosc-test-thumb-time', seconds)\n"
         "end)\n"
         "mp.register_script_message('clear', function() end)\n"
+        "local loads = 0\n"
+        "mp.register_event('file-loaded', function()\n"
+        "    loads = loads + 1\n"
+        "    mp.set_property('user-data/elxosc-test-file-loads', tostring(loads))\n"
+        "end)\n"
         "mp.set_property('user-data/elxosc-test-thumb-time', '-1')\n",
         encoding="utf-8",
     )
@@ -233,10 +238,23 @@ def test_timeline_click_drag_resume_and_thumbfast_follow(real_host_factory, tmp_
             try:
                 pointer.move(int(left + span * 0.4), y)
                 time.sleep(0.3)
+                assert abs(client.command("get_property", "time-pos") - 60 * 0.4) < 1, (
+                    "a stationary drag must finish its pending seek before release"
+                )
             finally:
                 pointer.up()
             wait_for_property(client, process, log, "pause", True)
             assert abs(client.command("get_property", "time-pos") - 60 * 0.4) < 1
+
+            assert pointer.down()["capture"]
+            pointer.move(int(left + span * 0.8), y)
+            client.command("loadfile", str(media), "replace")
+            wait_for_property(client, process, log, "user-data/elxosc-test-file-loads", "2")
+            assert not pointer.up()["capture"]
+            time.sleep(0.15)
+            assert client.command("get_property", "time-pos") < 1, "old release must not seek the reloaded file"
+            assert pointer.down()["capture"], "a new drag must work on the reloaded file"
+            pointer.up()
 
 
 @pytest.mark.real_host
