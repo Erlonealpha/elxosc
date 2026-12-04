@@ -61,7 +61,7 @@ F.test('progress bar paints track, buffer, progress and handle', function()
     F.eq(#owner:pointer_regions(), 0, 'read-only progress bar does not claim input')
 end)
 
-F.test('progress updates are paint-only and seek capture keeps the last fraction', function()
+F.test('captured seek coordinates clamp to the track', function ()
     local phases = {}
     local fractions = {}
     local bar = RenderTimeline({
@@ -82,14 +82,14 @@ F.test('progress updates are paint-only and seek capture keeps the last fraction
     F.eq(#owner:pointer_regions(), 1, 'seek bar claims one input region')
 
     owner:dispatch_pointer('down', Offset(50, 10), 'left')
-    owner:dispatch_pointer('move', Offset(150, 10))
-    owner:dispatch_pointer('up', Offset(500, 10), 'left')
+    owner:dispatch_pointer('move', Offset(150, 50))
+    owner:dispatch_pointer('up', Offset(500, 50), 'left')
     F.eq(phases[1], 'start', 'drag starts')
     F.eq(phases[2], 'update', 'drag updates')
     F.eq(phases[3], 'end', 'drag ends after leaving the bar')
     F.close(fractions[1], 0.25, 'start fraction')
     F.close(fractions[2], 0.75, 'update fraction')
-    F.close(fractions[3], 0.75, 'last fraction is used on outside release')
+    F.close(fractions[3], 1, 'release beyond the bar clamps to its end')
     F.ok(not bar.dragging, 'capture state is released')
 end)
 

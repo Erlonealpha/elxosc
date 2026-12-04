@@ -68,6 +68,7 @@ ordered and independent. Regions are clipped by every ancestor's rectangular
 hit bounds. `RenderOwner:has_pointer_capture()` reports whether the captured node
 is still mounted; it cancels a detached capture before returning false, and the
 cancelled sequence's stale up/cancel is not retargeted to the replacement tree.
+Pass a subtree root to query capture within that subtree.
 Capture keeps the original target while additional button sequences are active;
 the target is released only after the final captured button is released or the
 sequence is cancelled.

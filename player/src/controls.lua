@@ -92,7 +92,7 @@ local function time_value(snapshot)
     return snapshot_number(snapshot, 'time_pos')
 end
 
-local drag_seek_interval = 0.05
+local drag_seek_interval = 0.1
 
 ---@param snapshot PlayerSnapshot?
 ---@return PlayerSnapshotValue?

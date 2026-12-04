@@ -511,13 +511,19 @@ end
 
 --- Return whether a pointer sequence is captured by a mounted node. If a
 --- subtree rebuild detached the target, cancel that sequence before returning.
+---@param subtree RenderObject? optional ancestor of the captured target
 ---@return boolean
-function RenderOwner:has_pointer_capture()
+function RenderOwner:has_pointer_capture(subtree)
     local capture = self._capture
     if capture and (capture.owner ~= self or self.root == nil) then
         self:cancel_pointer()
     end
     capture = self._capture
+    if subtree then
+        while capture and capture ~= subtree do
+            capture = capture.parent
+        end
+    end
     return capture ~= nil
 end
 

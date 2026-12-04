@@ -935,11 +935,8 @@ F.test('host capture keeps the press routed after leaving the button', function(
     local bindings = fake.bindings.list
     bindings[1][3]()
     fake.mouse = { x = 5000, y = 5000, hover = true }
-    for _, event in ipairs(fake.events) do
-        if event.name == 'mouse-pos' then event.cb(nil, fake.mouse) end
-    end
     bindings[1][2]()
-    F.eq(clicks, 0, 'release outside does not click')
+    F.eq(clicks, 0, 'release reads the mouse position before its observer is notified')
 end)
 
 F.test('host normalizes structured button, wheel and double-click fields', function()

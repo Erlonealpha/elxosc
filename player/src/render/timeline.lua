@@ -781,6 +781,14 @@ end
 function RenderTimeline:on_pointer_event(event, point)
     if event.type == 'down' and (event.button == 'left' or event.data == 'left') then
         self._pending_seek_mode = event.modifiers and event.modifiers.shift and 'exact' or self.seek_mode
+    elseif self.dragging and point == nil and event.point and (event.type == 'move' or event.type == 'up') then
+        -- Capture still delivers events after the pointer leaves the hit path.
+        local root = self.owner and self.owner.root
+        local transform = root and self:paint_transform_to(root)
+        local inverse = transform and transform:inverse()
+        if inverse then
+            point = inverse:transform_point(event.point)
+        end
     end
     return RenderSlider.on_pointer_event(self, event, point)
 end
@@ -833,7 +841,7 @@ function RenderTimeline:__interaction_end(value, cancelled)
 end
 
 ---@param event PointerEventType
----@param point Offset
+---@param point Offset?
 ---@param data  any              legacy button/wheel payload
 ---@return boolean | DispatchResult
 function RenderTimeline:on_pointer(event, point, data)
@@ -852,6 +860,8 @@ function RenderTimeline:on_pointer(event, point, data)
             self.on_wheel(delta)
             return true
         end
+    elseif event == 'up' and self.dragging and (data == nil or data == 'left') then
+        self._last_fraction = self:_fraction(point) or self._last_fraction
     elseif event == 'enter' or event == 'leave' then
         local hovered = event == 'enter' or self.dragging
         if self.hovered ~= hovered then

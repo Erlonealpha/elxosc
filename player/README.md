@@ -22,7 +22,8 @@ the same classes as `player.src.*`; internal State and assembly helpers stay in 
   only their own pause; click and initially paused media keep their playback state.
   The default player coalesces intermediate seeks into a 50 ms interval with a
   trailing update. Press and release seek immediately. During capture the fill
-  and handle follow the local drag position.
+  and handle follow the pointer's horizontal position, clamped to the track,
+  including when the pointer leaves the Timeline's hit area.
 - `src/auto_hide.lua`: frame-clock inactivity, scaled wake zones and local fade.
 - `src/tooltip.lua`: player style and hover eligibility for nested AutoHide ancestors.
   PlayerTimeTooltip retains PlayerTimeWidth in State across parent rebuilds.
@@ -42,7 +43,8 @@ Time/description/file-size previews keep their allocated anchors while their
 interactive content shrinks to a measured box (or time reservation). Long content
 clips within the available width, so blanks and neighboring controls remain passive.
 
-AutoHide changes only Main. At fade start it refreshes descendant hover policies;
+AutoHide changes only Main. Capture within Main keeps it visible across
+pointer movement and inactivity. At fade start it refreshes descendant hover policies;
 PlayerTooltip clears thumbfast immediately and blocks fading preview requests.
 Nested hiding, controller replacement, capability loss and disposal preserve cleanup.
 Input capture remains until fade completion. Thumbnail/frame/text use shared rounded

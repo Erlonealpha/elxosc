@@ -369,7 +369,7 @@ function RenderSlider:_end_interaction(cancelled)
 end
 
 ---@param event PointerEventType
----@param point Offset
+---@param point Offset?
 ---@param data  any              legacy button/wheel payload
 ---@return boolean | DispatchResult
 function RenderSlider:on_pointer(event, point, data)

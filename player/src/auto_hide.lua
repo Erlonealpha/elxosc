@@ -247,6 +247,11 @@ end
 
 ---@return boolean
 function AutoHideState:_child_requests_visibility()
+    local render_object = self:_render_opacity()
+    local owner = render_object and render_object.owner
+    if owner and owner:has_pointer_capture(render_object) then
+        return true
+    end
     for _, state in ipairs(self:_policy_targets()) do
         if state and type(state.keep_auto_hide_visible) == 'function' and state:keep_auto_hide_visible() then
             return true

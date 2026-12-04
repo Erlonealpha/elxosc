@@ -11,6 +11,7 @@ local text_layout = require 'src.text.text_layout'
 local widgets = require 'widgets'
 local player_app_mod = require 'player.src.app'
 local player_context = require 'player.src.context'
+local auto_hide_mod = require 'player.src.auto_hide'
 local timeline_mod = require 'player.src.timeline'
 local actions_mod = require 'player.src.actions'
 local ambient_mod = require 'player.src.ambients'
@@ -93,17 +94,24 @@ F.section('layered player and Overlay controls')
 
 F.test('default layered Timeline keeps stable hover out of the root and seekbar painters', function ()
     local owner = RenderOwner()
+    local clock = ControlClock()
+    local scheduler = scheduler_mod.Scheduler(clock)
     local WidgetApp = ambient_mod.PlayerApp
     text_layout.set_default(TestTextLayout())
-    local seeks = 0
+    local seeks = {}
+    local store = PlayerStore({ duration = 100, percent_pos = 25, pause = true })
+    local visibility = auto_hide_mod.AutoHideController()
     local binding = WidgetBinding.ensure_initialized():attach(WidgetApp({
-            actions = HostActions({ seek_to = function () seeks = seeks + 1 end }),
+            actions = HostActions({ seek_to = function (seconds) seeks[#seeks + 1] = seconds end }),
             display = DisplaySnapshot({ width = 1280, height = 720, initialized = true }),
             child = PlayerScope({
-                store = PlayerStore({ duration = 100, percent_pos = 25, pause = true }),
-                child = player_app_mod.DefaultApp()
+                store = store,
+                child = player_app_mod.DefaultApp({
+                    auto_hide_controller = visibility,
+                    auto_hide_bottom_hover = true
+                })
             })
-        }), owner)
+        }), owner, scheduler)
     owner:set_viewport(Constraints.tight(1280, 720))
     owner:enable_paint_layers()
     local canvas = AssCanvas()
@@ -114,6 +122,7 @@ F.test('default layered Timeline keeps stable hover out of the root and seekbar 
         owner:flush_paint(canvas)
     end
     frame()
+    clock:tick(0)
     local timeline = assert(find_timeline(assert(binding.root_element)))
     local root = owner.root
     local counts = { root = 0, timeline = 0 }
@@ -158,7 +167,9 @@ F.test('default layered Timeline keeps stable hover out of the root and seekbar 
     frame()
     local drag_region = owner:region_snapshot()
     counts.root, counts.timeline = 0, 0
-    owner:dispatch_pointer('move', Offset(500, 619))
+    visibility:activity(500, 400, geometry.Rect(0, 0, 1280, 720))
+    F.ok(visibility.visible, 'leaving the wake zone keeps the captured Timeline visible')
+    owner:dispatch_pointer('move', Offset(500, 400))
     F.ok(not owner:needs_layout(), 'drag move stays paint-only')
     frame()
     F.eq(counts.root, 0, 'drag move skips the root painter')
@@ -170,13 +181,24 @@ F.test('default layered Timeline keeps stable hover out of the root and seekbar 
         local rect = record.ops[#record.ops][1]
         return (rect.left + rect.right) / 2
     end
-    F.close(handle_x(), 475, 'painted handle follows the pointer with unchanged playback progress')
-    owner:dispatch_pointer('up', Offset(500, 619), 'left')
+    F.close(handle_x(), 475, 'painted handle follows the captured pointer outside the hit area')
+    F.eq(#seeks, 1, 'the handle moves before the throttled seek')
+    store:replace(store:get():copy({ percent_pos = 30 }))
+    frame()
     record:reset()
     timeline:paint(record, Offset.zero())
-    F.close(handle_x(), timeline.size.width * 0.25, 'released handle uses playback progress')
-    F.ok(seeks > 0, 'extended Timeline area still seeks')
+    F.close(handle_x(), 475, 'playback progress does not move the captured handle')
+    clock:tick(2)
+    F.ok(visibility.visible, 'a stationary captured drag stays visible past the inactivity timeout')
+    owner:dispatch_pointer('up', Offset(600, 400), 'left')
+    record:reset()
+    timeline:paint(record, Offset.zero())
+    F.close(seeks[#seeks], 100 * 575 / timeline.size.width, 'release seeks to its own pointer position')
+    F.close(handle_x(), timeline.size.width * 0.3, 'released handle uses playback progress')
+    clock:tick(4)
+    F.ok(not visibility.visible, 'inactivity can hide the controls again after release')
     binding:dispose()
+    scheduler:dispose()
 end)
 
 F.test('default Timeline coalesces moves and submits the latest target on release', function ()
@@ -214,10 +236,10 @@ F.test('default Timeline coalesces moves and submits the latest target on releas
     F.eq(find_timeline(assert(binding.root_element)), bar, 'pause rebuild preserves drag')
     owner:dispatch_pointer('move', point(0.4))
     clock:tick(0.049)
-    F.eq(#calls, 2, 'one immediate seek and one pause within 50 ms')
+    F.eq(#calls, 2, 'one immediate seek and one pause within the seek window')
     F.close(calls[1][2], 20, 'press seeks immediately')
     F.eq(calls[2][2], true, 'first changed target pauses playback')
-    clock:tick(0.051)
+    clock:tick(0.101)
     F.eq(#calls, 3, 'a trailing seek is sent while the mouse is stationary')
     F.close(calls[3][2], 40, 'queued target was replaced by the latest move')
     owner:dispatch_pointer('move', point(0.6))

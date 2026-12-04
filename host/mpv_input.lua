@@ -231,7 +231,7 @@ function MpInput:_dispatch(event, data, section, modifiers)
         return
     end
     debug_msgf('MpInput:_dispatch(%s)', event)
-    if event == 'down' or event == 'double' then
+    if event == 'down' or event == 'double' or (event == 'up' and self._pressed) then
         self:_refresh_position()
     end
     if event == 'move' or event == 'down' or event == 'double' or event == 'wheel' then

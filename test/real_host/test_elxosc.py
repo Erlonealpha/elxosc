@@ -236,16 +236,23 @@ def test_timeline_click_drag_resume_and_thumbfast_follow(real_host_factory, tmp_
             pointer.move(x, y)
             pointer.down()
             try:
-                pointer.move(int(left + span * 0.4), y)
+                pointer.move(int(left + span * 0.4), int(height / 2))
                 time.sleep(0.3)
                 assert abs(client.command("get_property", "time-pos") - 60 * 0.4) < 1, (
                     "a stationary drag must finish its pending seek before release"
                 )
             finally:
-                pointer.up()
+                pointer.send("up", int(left + span * 0.45), int(height / 2), "left")
             wait_for_property(client, process, log, "pause", True)
-            assert abs(client.command("get_property", "time-pos") - 60 * 0.4) < 1
+            deadline = time.monotonic() + 5
+            while True:
+                position = client.command("get_property", "time-pos")
+                if abs(position - 60 * 0.45) < 1:
+                    break
+                assert time.monotonic() < deadline, f"release position stayed at {position}"
+                time.sleep(0.05)
 
+            pointer.move(x, y)
             assert pointer.down()["capture"]
             pointer.move(int(left + span * 0.8), y)
             client.command("loadfile", str(media), "replace")
