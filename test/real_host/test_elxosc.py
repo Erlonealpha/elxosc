@@ -157,7 +157,8 @@ def test_autohide_clears_thumbfast_without_a_pointer_leave(real_host_factory, tm
 
 
 @pytest.mark.real_host
-def test_timeline_click_drag_resume_and_thumbfast_follow(real_host_factory, tmp_path):
+@pytest.mark.parametrize("sync_seek", [False, True], ids=["async-default", "sync-opt-out"])
+def test_timeline_click_drag_resume_and_thumbfast_follow(real_host_factory, tmp_path, sync_seek):
     script = Path(__file__).parents[2] / "main.lua"
     peer = tmp_path / "thumbfast.lua"
     peer.write_text(
@@ -182,7 +183,8 @@ def test_timeline_click_drag_resume_and_thumbfast_follow(real_host_factory, tmp_
     with wave.open(str(media), "wb") as stream:
         stream.setparams((1, 2, 48000, 0, "NONE", "not compressed"))
         stream.writeframes(bytes(48000 * 2 * 60))
-    with real_host_factory(f"--script={script}", "--force-window=yes",
+    script_options = ["--script-opts=elxosc-timeline-async-seek=no"] if sync_seek else []
+    with real_host_factory(f"--script={script}", "--force-window=yes", *script_options,
                            "--geometry=1280x720", direct_input=True) as (client, _, process, log):
         wait_for_property(client, process, log, "user-data/elxosc-demo-open", "false")
         client.command("load-script", str(peer))
@@ -198,6 +200,7 @@ def test_timeline_click_drag_resume_and_thumbfast_follow(real_host_factory, tmp_
         left, span = 25 * 1.5, width - 50 * 1.5
         x, target_x, y = int(left + span * 0.2), int(left + span * 0.5), int(height - 100 * 1.5)
         with DirectInput(process, client) as pointer:
+            assert client.command("get_property", "user-data/elxosc-test-timeline-async") is (not sync_seek)
             pointer.move(x, y)
             time.sleep(0.3)
             pointer.down()

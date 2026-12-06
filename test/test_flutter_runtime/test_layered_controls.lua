@@ -206,10 +206,16 @@ F.test('default Timeline coalesces moves and submits the latest target on releas
     local scheduler = scheduler_mod.Scheduler(clock)
     local calls = {}
     local actions = HostActions({
-        seek_to = function (seconds, mode)
+        seek_to = function ()
+            error('Timeline must use the supplied async seek')
+        end,
+        seek_to_async = function (seconds, mode)
             calls[#calls + 1] = { 'seek', seconds, mode }
         end,
-        set_pause = function (value)
+        set_pause = function ()
+            error('Timeline must use the matching async pause')
+        end,
+        set_pause_async = function (value)
             calls[#calls + 1] = { 'pause', value }
         end
     })

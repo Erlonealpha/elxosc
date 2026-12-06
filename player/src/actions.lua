@@ -25,7 +25,9 @@ local M = {}
 ---@field replay                   fun()?
 ---@field seek                     fun(seconds: number, mode: 'relative' | 'absolute')?
 ---@field seek_to                  fun(seconds: number, mode: 'keyframe' | 'exact')?    absolute position in seconds
+---@field seek_to_async            fun(seconds: number, mode: 'keyframe' | 'exact')?
 ---@field set_pause                fun(paused: boolean)?
+---@field set_pause_async          fun(paused: boolean)?
 ---@field thumbfast_request        fun(seconds: number, x: number, y: number)?
 ---@field thumbfast_clear          fun()?
 ---@field open_url                 fun(url: string)?
@@ -71,13 +73,13 @@ local M = {}
 local HostActions = std.class.new('HostActions')
 
 local ACTIONS = {
-    'play_pause', 'replay', 'seek', 'seek_to', 'set_pause', 'thumbfast_request', 'thumbfast_clear', 'open_url',
-    'playlist_prev', 'playlist_next', 'select_playlist', 'chapter_prev', 'chapter_next', 'set_chapter', 'select_chapter',
-    'set_track', 'clear_audio_filter', 'select_audio_track', 'load_audio_track', 'clear_secondary_subtitle',
-    'select_subtitle', 'cycle_audio', 'cycle_audio_reverse', 'cycle_subtitle', 'cycle_subtitle_reverse', 'toggle_mute',
-    'set_volume', 'select_audio_device', 'frame_step', 'frame_back_step', 'toggle_fullscreen', 'toggle_maximized',
-    'minimize', 'toggle_ontop', 'toggle_loop', 'screenshot', 'show_stats', 'download', 'show_message', 'close',
-    'playlist_shuffle', 'playlist_first', 'playlist_last'
+    'play_pause', 'replay', 'seek', 'seek_to', 'seek_to_async', 'set_pause', 'set_pause_async', 'thumbfast_request',
+    'thumbfast_clear', 'open_url', 'playlist_prev', 'playlist_next', 'select_playlist', 'chapter_prev', 'chapter_next',
+    'set_chapter', 'select_chapter', 'set_track', 'clear_audio_filter', 'select_audio_track', 'load_audio_track',
+    'clear_secondary_subtitle', 'select_subtitle', 'cycle_audio', 'cycle_audio_reverse', 'cycle_subtitle',
+    'cycle_subtitle_reverse', 'toggle_mute', 'set_volume', 'select_audio_device', 'frame_step', 'frame_back_step',
+    'toggle_fullscreen', 'toggle_maximized', 'minimize', 'toggle_ontop', 'toggle_loop', 'screenshot', 'show_stats',
+    'download', 'show_message', 'close', 'playlist_shuffle', 'playlist_first', 'playlist_last'
 }
 
 ---@param name  string
@@ -145,25 +147,29 @@ function HostActions:seek(seconds, mode)
     return self:call('seek', require_finite('seek', seconds), mode)
 end
 
----@param seconds number
----@param mode    'keyframe' | 'exact'?
+---@param seconds      number
+---@param mode         'keyframe' | 'exact'?
+---@param prefer_async boolean?
 ---@return any callback result
-function HostActions:seek_to(seconds, mode)
+function HostActions:seek_to(seconds, mode, prefer_async)
     if mode == nil then
         mode = 'exact'
     elseif mode ~= 'keyframe' and mode ~= 'exact' then
         raise(std.ValueError('HostActions.seek_to mode must be keyframe or exact'))
     end
-    return self:call('seek_to', require_finite('seek_to', seconds), mode)
+    local name = prefer_async and self:has('seek_to_async') and 'seek_to_async' or 'seek_to'
+    return self:call(name, require_finite('seek_to', seconds), mode)
 end
 
----@param paused boolean
+---@param paused       boolean
+---@param prefer_async boolean?
 ---@return any callback result
-function HostActions:set_pause(paused)
+function HostActions:set_pause(paused, prefer_async)
     if type(paused) ~= 'boolean' then
         raise(std.TypeError('HostActions.set_pause expects a boolean'))
     end
-    return self:call('set_pause', paused)
+    local name = prefer_async and self:has('set_pause_async') and 'set_pause_async' or 'set_pause'
+    return self:call(name, paused)
 end
 
 ---@param seconds number

@@ -25,14 +25,15 @@ local PlayerThemeData = player_theme.PlayerThemeData
 local M = {}
 
 ---@class host._PlayerHostAppOptions
----@field z                  number?
----@field delay              number?
----@field player_store       player.PlayerStore?
----@field player_context     MpPlayerContext?
----@field theme              material.ThemeData?
----@field player_theme       player.PlayerThemeData?
----@field actions            player.HostActions?
----@field default_text_style TextStyle?
+---@field z                   number?
+---@field delay               number?
+---@field player_store        player.PlayerStore?
+---@field player_context      MpPlayerContext?
+---@field theme               material.ThemeData?
+---@field player_theme        player.PlayerThemeData?
+---@field actions             player.HostActions?
+---@field default_text_style  TextStyle?
+---@field timeline_async_seek boolean?
 
 ---@class host.PlayerHostApp: host.App
 ---@field player_store    player.PlayerStore?
@@ -105,7 +106,11 @@ function PlayerHostApp:__init(root_widget, options)
     end
 
     local ok, err = pcall(function ()
-        self.actions = options.actions or mpv_actions.default({ player_context = context })
+        self.actions = options.actions
+            or mpv_actions.default({
+                player_context = context,
+                timeline_async_seek = options.timeline_async_seek
+            })
         if context then
             context:observe_default_properties({ batch = true })
             context:observe_media_lifecycle()

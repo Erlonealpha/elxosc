@@ -36,8 +36,8 @@ controlled frame clock to check seek coalescing, trailing delivery, release and
 cancellation. They verify the handle follows the captured pointer outside the
 hit area before the next seek and across playback updates. They also check local
 repaint and input snapshot reuse during dragging. `real_host/test_elxosc.py`
-checks the default player through the mpv actions, including release outside the
-wake zone, preview, pause ownership and file reload.
+checks the default async Timeline and synchronous opt-out on mpv, including
+release outside the wake zone, preview, pause ownership and file reload.
 `test_hover_profiler.lua` covers nested/recursive scope accounting, multiple returns,
 exceptions, bounded capacity and hook restoration. `test_hover_measure.py` checks
 separate modes against validation and rejects unknown native replay requests.

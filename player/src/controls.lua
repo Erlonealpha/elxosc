@@ -109,6 +109,7 @@ end
 local function drag_seek_callback(context, actions, snapshot, duration, pause_on_drag)
     local scheduler = context.owner and context.owner.scheduler
     local media = media_identity(snapshot)
+    local prefer_async = actions:has('seek_to_async') and (not pause_on_drag or actions:has('set_pause_async'))
     local mode = 'keyframe' --[[@as SeekMode]]
     local active, pause_on_move, pause_owned = false, false, false
     ---@type number?
@@ -134,7 +135,7 @@ local function drag_seek_callback(context, actions, snapshot, duration, pause_on
         active = false
         if pause_owned then
             pause_owned = false
-            actions:set_pause(false)
+            actions:set_pause(false, prefer_async)
         end
     end
 
@@ -149,7 +150,7 @@ local function drag_seek_callback(context, actions, snapshot, duration, pause_on
     local function send(seconds, now)
         clear_pending()
         next_seek_time = now + drag_seek_interval
-        actions:seek_to(seconds, mode)
+        actions:seek_to(seconds, mode, prefer_async)
     end
 
     ---@param _    number
@@ -185,7 +186,7 @@ local function drag_seek_callback(context, actions, snapshot, duration, pause_on
             if pause_on_move then
                 pause_on_move = false
                 pause_owned = true
-                actions:set_pause(true)
+                actions:set_pause(true, prefer_async)
             end
             local now = scheduler and scheduler.clock:now() or 0
             if not scheduler or now >= next_seek_time then
@@ -197,7 +198,7 @@ local function drag_seek_callback(context, actions, snapshot, duration, pause_on
             end
         elseif active and phase == 'end' then
             clear_pending()
-            local ok, failure = pcall(actions.seek_to, actions, seconds, mode)
+            local ok, failure = pcall(actions.seek_to, actions, seconds, mode, prefer_async)
             finish()
             if not ok then
                 error(failure, 0)

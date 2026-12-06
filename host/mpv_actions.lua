@@ -30,11 +30,37 @@ local function open_url_command(url)
     return { 'xdg-open', url }
 end
 
+---@param mode 'keyframe' | 'exact'
+---@return string
+local function absolute_seek_flags(mode)
+    return mode == 'keyframe' and 'absolute' or 'absolute+exact'
+end
+
+---@param command string[]
+local function submit_playback_command(command)
+    mp.command_native_async(command, function (success, _, failure)
+        if not success then
+            mp.msg.warn('Playback command failed: ' .. command[1] .. ': ' .. tostring(failure))
+        end
+    end)
+end
+
 ---@return player.HostActions
----@param options? { player_context: MpPlayerContext? }
+---@param options? { player_context: MpPlayerContext?, timeline_async_seek: boolean? }
 function M.default(options)
     options = options or {}
     local player_context = options.player_context
+    local seek_to_async, set_pause_async
+    if options.timeline_async_seek ~= false and type(mp.command_native_async) == 'function' then
+        seek_to_async = function (seconds, mode)
+            submit_playback_command({ 'seek', tostring(seconds), absolute_seek_flags(mode) })
+        end
+        set_pause_async = function (paused)
+            -- Seek and its playback state changes enter the same core dispatch queue.
+            submit_playback_command({ 'set', 'pause', paused and 'yes' or 'no' })
+        end
+    end
+
     local function set_capability(status, detail, error_message)
         if player_context and type(player_context.set_capability) == 'function' then
             pcall(player_context.set_capability, player_context, 'download', status, detail, error_message)
@@ -57,12 +83,13 @@ function M.default(options)
             mp.commandv('seek', tostring(seconds), mode or 'relative')
         end,
         seek_to = function (seconds, mode)
-            local flags = mode == 'keyframe' and 'absolute' or 'absolute+exact'
-            mp.commandv('seek', tostring(seconds), flags)
+            mp.commandv('seek', tostring(seconds), absolute_seek_flags(mode))
         end,
+        seek_to_async = seek_to_async,
         set_pause = function (paused)
             mp.set_property_native('pause', paused)
         end,
+        set_pause_async = set_pause_async,
         thumbfast_request = function (seconds, x, y)
             mp.commandv('script-message-to', 'thumbfast', 'thumb', tostring(seconds), tostring(x), tostring(y))
         end,

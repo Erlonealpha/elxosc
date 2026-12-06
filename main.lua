@@ -86,9 +86,11 @@ local function build_app()
     return main_layout.build_app()
 end
 
+local script_options = mp.get_property_native('options/script-opts')
 local app = mpv_app.start(build_app, {
     player_store = player_store,
-    player_context = player_updates
+    player_context = player_updates,
+    timeline_async_seek = type(script_options) ~= 'table' or script_options['elxosc-timeline-async-seek'] ~= 'no'
 })
 
 --- Assemble the sealed contributions into a fresh application description and

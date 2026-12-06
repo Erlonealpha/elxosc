@@ -40,6 +40,14 @@ remain absent when the mpv Lua binding does not expose reliable modifier state;
 the host does not invent them.
 On a captured mouse release, MpInput samples the current position from mpv.
 
+The default Timeline requests async seek and pause commands during its drag
+interaction. Other callers can request that path explicitly through
+`HostActions:seek_to(seconds, mode, true)` and `HostActions:set_pause(paused, true)`.
+The methods use their synchronous callbacks by default and fall back to them
+when the host has no async path. Set `--script-opts=elxosc-timeline-async-seek=no`
+in mpv to use synchronous commands for Timeline, or pass `timeline_async_seek = false`
+to `PlayerHostApp` when it supplies the default mpv actions.
+
 The production presenter accepts an overlay z-order at construction. `MpPlayerContext`
 feeds data updates into the player snapshot pipeline. An App with multiple named
 production overlays remains a roadmap item. [Host design](../dev/design/HOST.md#多层-overlay)
