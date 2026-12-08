@@ -272,7 +272,7 @@ function TooltipState:_label()
 end
 
 function TooltipState:dispose()
-    self:_clear_hover()
+    self:_clear_hover(nil, true)
     if self._prepare_owner then
         self._prepare_owner:cancel_prepare(self._prepare_callback)
     end
@@ -385,8 +385,9 @@ function TooltipState:_start_hover(anchor)
     self._ticker:start()
 end
 
----@param previous Tooltip?
-function TooltipState:_clear_hover(previous)
+---@param previous    Tooltip?
+---@param defer_leave boolean?
+function TooltipState:_clear_hover(previous, defer_leave)
     local widget = previous or self.widget --[[@as Tooltip]]
     local shown = self.hovered
     if self._ticker then
@@ -411,8 +412,14 @@ function TooltipState:_clear_hover(previous)
     end
     if shown then
         self:_mark_paint()
-        if widget.on_hover_leave then
-            widget.on_hover_leave()
+        local on_hover_leave = widget.on_hover_leave
+        if on_hover_leave then
+            local owner = defer_leave and self.context and self.context.owner or nil
+            if owner then
+                owner:after_finalize(on_hover_leave)
+            else
+                on_hover_leave()
+            end
         end
     end
 end

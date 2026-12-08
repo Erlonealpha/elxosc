@@ -60,9 +60,9 @@ local WidgetBinding = binding_mod.WidgetBinding
 local StatefulWidget = widget_mod.StatefulWidget
 local State = state_mod.State
 
----@class AnimationClock : FrameClock
----@field time number
----@field pending boolean
+---@class AnimationClock: FrameClock
+---@field time     number
+---@field pending  boolean
 ---@field requests integer
 ---@overload fun(time: number?): self
 local ManualClock = std.class.new('AnimationClock', FrameClock)
@@ -109,28 +109,24 @@ end
 
 F.section('transform: Matrix2D')
 
-F.test('identity, translation and scale transform logical points', function()
+F.test('identity, translation and scale transform logical points', function ()
     local identity = Matrix2D.identity()
     F.ok(identity:is_identity(), 'identity reports itself')
     F.ok(identity:transform_point(Offset(3, 4)) == Offset(3, 4), 'identity point')
-    F.ok(Matrix2D.translation(10, 20):transform_point(Offset(3, 4)) == Offset(13, 24),
-        'translation point')
-    F.ok(Matrix2D.scale(2, 3):transform_point(Offset(3, 4)) == Offset(6, 12),
-        'axis scale point')
+    F.ok(Matrix2D.translation(10, 20):transform_point(Offset(3, 4)) == Offset(13, 24), 'translation point')
+    F.ok(Matrix2D.scale(2, 3):transform_point(Offset(3, 4)) == Offset(6, 12), 'axis scale point')
 end)
 
-F.test('multiply follows column-vector order and transforms rectangles', function()
+F.test('multiply follows column-vector order and transforms rectangles', function ()
     local translate_then_scale = Matrix2D.translation(10, 20):multiply(Matrix2D.scale(2, 3))
-    F.ok(translate_then_scale:transform_point(Offset(3, 4)) == Offset(16, 32),
-        'scale first, translation second')
+    F.ok(translate_then_scale:transform_point(Offset(3, 4)) == Offset(16, 32), 'scale first, translation second')
     local bounds = translate_then_scale:transform_rect(Rect(0, 0, 5, 7))
     F.ok(bounds == Rect(10, 20, 20, 41), 'transformed AABB')
     local reverse = Matrix2D.scale(2):multiply(Matrix2D.translation(10, 20))
-    F.ok(reverse:transform_point(Offset(3, 4)) == Offset(26, 48),
-        'translation first, scale second')
+    F.ok(reverse:transform_point(Offset(3, 4)) == Offset(26, 48), 'translation first, scale second')
 end)
 
-F.test('inverse round-trips points and singular transforms are explicit', function()
+F.test('inverse round-trips points and singular transforms are explicit', function ()
     local matrix = Matrix2D.translation(10, -3):multiply(Matrix2D.scale(2, 4))
     local inverse = matrix:inverse()
     F.ok(inverse ~= nil, 'regular transform has an inverse')
@@ -139,20 +135,27 @@ F.test('inverse round-trips points and singular transforms are explicit', functi
     F.eq(Matrix2D.scale(0, 2):inverse(), nil, 'singular transform has no inverse')
 end)
 
-F.test('rectangle bounds support reflection, shear, empty and unordered corners', function()
-    F.ok(Matrix2D(-2, 1, 3, -4, 5, 6):transform_rect(Rect(-1, 2, 4, 7))
-        == Rect(3, -23, 28, 2), 'general affine bounds include all four corners')
-    F.ok(Matrix2D(-2, 1, 3, -4, 5, 6):transform_rect(Rect(4, 7, -1, 2))
-        == Rect(3, -23, 28, 2), 'unordered corners preserve bounding semantics')
-    F.ok(Matrix2D(0, 1, -1, 0, 0, 0):transform_rect(Rect(2, 3, 2, 3))
-        == Rect(-3, 2, -3, 2), 'zero-area point bounds')
-    F.ok(Matrix2D(0, 0, 0, 0, 9, -7):transform_rect(Rect(-4, 2, 6, 8))
-        == Rect(9, -7, 9, -7), 'singular forward mapping still has bounds')
-    F.ok(Matrix2D(1e100, 0, 0, -1e100, 0, 0):transform_rect(Rect(-1e100, -2e100, 3e100, 4e100))
-        == Rect(-1e200, -4e200, 3e200, 2e200), 'finite extremes retain arithmetic behavior')
+F.test('rectangle bounds support reflection, shear, empty and unordered corners', function ()
+    F.ok(
+        Matrix2D(-2, 1, 3, -4, 5, 6):transform_rect(Rect(-1, 2, 4, 7)) == Rect(3, -23, 28, 2),
+        'general affine bounds include all four corners'
+    )
+    F.ok(
+        Matrix2D(-2, 1, 3, -4, 5, 6):transform_rect(Rect(4, 7, -1, 2)) == Rect(3, -23, 28, 2),
+        'unordered corners preserve bounding semantics'
+    )
+    F.ok(Matrix2D(0, 1, -1, 0, 0, 0):transform_rect(Rect(2, 3, 2, 3)) == Rect(-3, 2, -3, 2), 'zero-area point bounds')
+    F.ok(
+        Matrix2D(0, 0, 0, 0, 9, -7):transform_rect(Rect(-4, 2, 6, 8)) == Rect(9, -7, 9, -7),
+        'singular forward mapping still has bounds'
+    )
+    F.ok(
+        Matrix2D(1e100, 0, 0, -1e100, 0, 0):transform_rect(Rect(-1e100, -2e100, 3e100, 4e100))
+            == Rect(-1e200, -4e200, 3e200, 2e200), 'finite extremes retain arithmetic behavior'
+    )
 end)
 
-F.test('rectangle mapping returns independent values without editing inputs', function()
+F.test('rectangle mapping returns independent values without editing inputs', function ()
     local matrix = Matrix2D.translation(4, 5)
     local rect = Rect(1, 2, 3, 4)
     local first = matrix:transform_rect(rect)
@@ -164,11 +167,11 @@ F.test('rectangle mapping returns independent values without editing inputs', fu
     F.ok(matrix == Matrix2D.translation(4, 5), 'input matrix preserved')
 end)
 
-F.test('rectangle mapping honors a custom point transform', function()
+F.test('rectangle mapping honors a custom point transform', function ()
     local custom = Matrix2D.identity()
     local calls = 0
     ---@diagnostic disable-next-line: redundant-parameter
-    custom.transform_offset = function(_, point)
+    custom.transform_offset = function (_, point)
         calls = calls + 1
         return Offset(point.x * 2 + 4, point.y * 3 - 5)
     end
@@ -178,8 +181,8 @@ end)
 
 F.section('render: OffsetBox')
 
-F.test('offset preserves layout size and translates ASS drawing output', function()
-    local child = RenderCustomPaint(function(canvas, offset, size)
+F.test('offset preserves layout size and translates ASS drawing output', function ()
+    local child = RenderCustomPaint(function (canvas, offset, size)
         canvas:draw_rect(Rect.from_offset_size(offset, size), Paint())
     end, { preferred_size = Size(20, 10) })
     local root = RenderOffsetBox(Offset(15, 5), child)
@@ -199,7 +202,7 @@ F.test('offset preserves layout size and translates ASS drawing output', functio
     F.contains(canvas:text(), 'm 120 40', 'ASS geometry receives the offset')
 end)
 
-F.test('offset reverses child coordinates for hit testing and stays parent-clipped', function()
+F.test('offset reverses child coordinates for hit testing and stays parent-clipped', function ()
     local child = box(20, 10)
     local root = RenderOffsetBox(Offset(15, 5), child)
     layout_root(root)
@@ -212,15 +215,18 @@ F.test('offset reverses child coordinates for hit testing and stays parent-clipp
     F.ok(outside[1].node == root, 'root remains the clipped hit target')
 end)
 
-F.test('offset animation marks paint without relayout and detaches cleanly', function()
+F.test('offset animation marks paint without relayout and detaches cleanly', function ()
     local clock = ManualClock()
     local scheduler = Scheduler(clock)
     local child = box(20, 10)
     local root = RenderOffsetBox(Offset.zero(), child)
     local owner = layout_root(root)
-    owner.on_dirty = function() end
+    owner.on_dirty = function () end
     local controller = AnimationController(scheduler, { duration = 1 })
-    root:bind_offset_animation(controller, Tween(Offset.zero(), Offset(10, 0))--[[@as Tween<Offset>]])
+    root:bind_offset_animation(
+        controller,
+        Tween(Offset.zero(), Offset(10, 0)) --[[@as Tween<Offset>]]
+    )
     controller:forward()
     clock:tick(0)
     owner._needs_layout = false
@@ -234,7 +240,7 @@ F.test('offset animation marks paint without relayout and detaches cleanly', fun
     controller:dispose()
 end)
 
-F.test('transform scale animation is paint-only and detaches cleanly', function()
+F.test('transform scale animation is paint-only and detaches cleanly', function ()
     local clock = ManualClock()
     local scheduler = Scheduler(clock)
     local child = box(20, 10)
@@ -242,7 +248,10 @@ F.test('transform scale animation is paint-only and detaches cleanly', function(
     local owner = layout_root(root)
     owner:paint(RecordCanvas())
     local controller = AnimationController(scheduler, { duration = 1 })
-    root:set_scale_animation(controller, Tween(Size(1, 1), Size(2, 2))--[[@as Tween<Size>]])
+    root:set_scale_animation(
+        controller,
+        Tween(Size(1, 1), Size(2, 2)) --[[@as Tween<Size>]]
+    )
     controller:forward()
     clock:tick(0)
     owner._needs_layout = false
@@ -258,14 +267,17 @@ F.test('transform scale animation is paint-only and detaches cleanly', function(
     controller:dispose()
 end)
 
-F.test('layout scale animation requests relayout', function()
+F.test('layout scale animation requests relayout', function ()
     local clock = ManualClock()
     local scheduler = Scheduler(clock)
     local root = RenderLayoutScaleBox(box(20, 10), { scale = Size(1, 1) })
     local owner = layout_root(root)
     owner:paint(RecordCanvas())
     local controller = AnimationController(scheduler, { duration = 1 })
-    root:set_scale_animation(controller, Tween(Size(1, 1), Size(2, 2))--[[@as Tween<Size>]])
+    root:set_scale_animation(
+        controller,
+        Tween(Size(1, 1), Size(2, 2)) --[[@as Tween<Size>]]
+    )
     controller:forward()
     clock:tick(0)
     owner._needs_layout = false
@@ -278,15 +290,21 @@ F.test('layout scale animation requests relayout', function()
     controller:dispose()
 end)
 
-F.test('replacing a scale animation removes the old controller listener', function()
+F.test('replacing a scale animation removes the old controller listener', function ()
     local clock = ManualClock()
     local scheduler = Scheduler(clock)
     local root = RenderTransformBox(box(20, 10), { scale = Size(1, 1) })
     layout_root(root)
     local first = AnimationController(scheduler, { duration = 1 })
     local second = AnimationController(scheduler, { duration = 1 })
-    root:set_scale_animation(first, Tween(Size(1, 1), Size(2, 2))--[[@as Tween<Size>]])
-    root:set_scale_animation(second, Tween(Size(1, 1), Size(3, 3))--[[@as Tween<Size>]])
+    root:set_scale_animation(
+        first,
+        Tween(Size(1, 1), Size(2, 2)) --[[@as Tween<Size>]]
+    )
+    root:set_scale_animation(
+        second,
+        Tween(Size(1, 1), Size(3, 3)) --[[@as Tween<Size>]]
+    )
     first:forward()
     second:forward()
     clock:tick(0)
@@ -300,15 +318,15 @@ F.test('replacing a scale animation removes the old controller listener', functi
     second:dispose()
 end)
 
-F.test('TransformBox widget binds a paint-only scale animation', function()
+F.test('TransformBox widget binds a paint-only scale animation', function ()
     local clock = ManualClock()
     local scheduler = Scheduler(clock)
     local controller = AnimationController(scheduler, { duration = 1 })
     local owner = RenderOwner()
     WidgetBinding.ensure_initialized():attach(TransformBox(SizedBox({ width = 20, height = 10 }), {
-        scale_controller = controller,
-        scale_tween = Tween(Size(1, 1), Size(2, 2))--[[@as Tween<Size>]],
-    }), owner, scheduler)
+            scale_controller = controller,
+            scale_tween = Tween(Size(1, 1), Size(2, 2)) --[[@as Tween<Size>]]
+        }), owner, scheduler)
     owner:set_viewport(Constraints.loose(100, 100))
     owner:layout()
     owner:paint(RecordCanvas())
@@ -323,26 +341,29 @@ F.test('TransformBox widget binds a paint-only scale animation', function()
     controller:dispose()
 end)
 
-F.test('center-aligned TransformBox keeps its text target fixed while scaling', function()
-    local child = RenderText('TransformBox', TextStyle({
-        font_size = 12,
-        wrap = false,
-        align = Align.CENTER,
-    }), AssTextLayout())
+F.test('center-aligned TransformBox keeps its text target fixed while scaling', function ()
+    local child = RenderText(
+        'TransformBox',
+        TextStyle({
+            font_size = 12,
+            wrap = false,
+            align = Align.CENTER
+        }),
+        AssTextLayout()
+    )
     local root = RenderTransformBox(child, { scale = Size(1, 1) })
     root:layout(Constraints.unbounded())
     for _, scale in ipairs({ 1, 1.05, 1.1, 1.2 }) do
         root:set_scale(Size(scale, scale))
         local canvas = AssCanvas()
         root:paint(canvas, Offset.zero())
-        F.contains(canvas:text(), '\\pos(36,7)\\rDefault\\an5',
-            'center target is stable at scale ' .. tostring(scale))
+        F.contains(canvas:text(), '\\pos(36,7)\\rDefault\\an5', 'center target is stable at scale ' .. tostring(scale))
     end
 end)
 
 F.section('animation: curves and tweens')
 
-F.test('curves stay normalized and preserve endpoints', function()
+F.test('curves stay normalized and preserve endpoints', function ()
     for _, curve in ipairs({ curve_mod.linear, curve_mod.ease_in, curve_mod.ease_out, curve_mod.ease_in_out }) do
         F.close(curve(0), 0, 'curve start')
         F.close(curve(1), 1, 'curve end')
@@ -351,16 +372,15 @@ F.test('curves stay normalized and preserve endpoints', function()
     F.close(curve_mod.ease_out(0.5), 0.75, 'ease out')
 end)
 
-F.test('tween interpolates supported values and accepts a custom lerp', function()
+F.test('tween interpolates supported values and accepts a custom lerp', function ()
     F.close(Tween(0, 10):value_at(0.25), 2.5, 'number tween')
     F.ok(Tween(Offset(0, 2), Offset(10, 6)):value_at(0.5) == Offset(5, 4), 'offset tween')
     F.ok(Tween(Size(0, 2), Size(10, 6)):value_at(0.5) == Size(5, 4), 'size tween')
-    F.ok(Tween(Color(0, 0, 0), Color(1, 1, 1)):value_at(0.5) == Color(0.5, 0.5, 0.5),
-        'color tween')
+    F.ok(Tween(Color(0, 0, 0), Color(1, 1, 1)):value_at(0.5) == Color(0.5, 0.5, 0.5), 'color tween')
     -- Custom lerp accepts strings at runtime; Tween's generic declaration only
     -- models the default interpolator's value types. Keep this extension test.
     ---@diagnostic disable-next-line: generic-constraint-mismatch
-    local custom = Tween('a', 'b', function(begin_value, end_value, t)
+    local custom = Tween('a', 'b', function (begin_value, end_value, t)
         return t < 0.5 and begin_value or end_value
     end)
     F.eq(custom:value_at(0.25), 'a', 'custom tween before midpoint')
@@ -369,12 +389,12 @@ end)
 
 F.section('animation: controller')
 
-F.test('controller samples on frames, completes, and stops requesting frames', function()
+F.test('controller samples on frames, completes, and stops requesting frames', function ()
     local clock = ManualClock(10)
     local scheduler = Scheduler(clock)
     local values = {}
     local controller = AnimationController(scheduler, { duration = 1 })
-    controller:add_listener(function(animation)
+    controller:add_listener(function (animation)
         values[#values + 1] = animation.value
     end)
     controller:forward()
@@ -392,7 +412,7 @@ F.test('controller samples on frames, completes, and stops requesting frames', f
     F.eq(clock.pending, false, 'clock goes idle after completion')
 end)
 
-F.test('ticker time is reset between animations after an idle gap', function()
+F.test('ticker time is reset between animations after an idle gap', function ()
     local clock = ManualClock(100)
     local scheduler = Scheduler(clock)
     local controller = AnimationController(scheduler, { duration = 1 })
@@ -406,12 +426,12 @@ F.test('ticker time is reset between animations after an idle gap', function()
     F.close(controller.value, 0.2, 'new animation starts without stale scheduler delta')
 end)
 
-F.test('reverse, reset, repeat, listener removal and disposal work', function()
+F.test('reverse, reset, repeat, listener removal and disposal work', function ()
     local clock = ManualClock()
     local scheduler = Scheduler(clock)
     local controller = AnimationController(scheduler, { duration = 1, value = 1 })
     local calls = 0
-    local listener = function() calls = calls + 1 end
+    local listener = function () calls = calls + 1 end
     controller:add_listener(listener)
     controller:reverse()
     clock:tick(0)
@@ -434,11 +454,11 @@ end)
 
 F.section('animation: State lifecycle')
 
-F.test('State-owned controllers receive a scheduler and dispose on unmount', function()
+F.test('State-owned controllers receive a scheduler and dispose on unmount', function ()
     local clock = ManualClock()
     local scheduler = Scheduler(clock)
     local disposed = 0
-    ---@class AnimationState : State
+    ---@class AnimationState: State
     ---@field controller AnimationController
     ---@overload fun(): self
     local AnimationState = std.class.new('AnimationState', State)
@@ -451,7 +471,7 @@ F.test('State-owned controllers receive a scheduler and dispose on unmount', fun
     function AnimationState:build()
         return OffsetBox({ offset = Offset.zero(), child = nil })
     end
-    ---@class AnimationWidget : StatefulWidget
+    ---@class AnimationWidget: StatefulWidget
     ---@overload fun(): self
     local AnimationWidget = std.class.new('AnimationWidget', StatefulWidget)
     function AnimationWidget:create_state()
@@ -469,9 +489,96 @@ F.test('State-owned controllers receive a scheduler and dispose on unmount', fun
     F.ok(not state.controller:is_animating(), 'owned controller is stopped after unmount')
 end)
 
+F.test('unmounting an active AnimationController with set_state listeners does not trigger dispose lock', function ()
+    local clock = ManualClock()
+    local scheduler = Scheduler(clock)
+    local child_notifications = 0
+    local parent_notifications = 0
+    ---@type AnimationController?
+    local active_controller
+    local parent_state
+
+    ---@class AnimatedChildState: State
+    ---@field controller AnimationController
+    ---@field value      number
+    ---@overload fun(): self
+    local AnimatedChildState = std.class.new('AnimatedChildState', State)
+    function AnimatedChildState:init_state()
+        self.value = 0
+        self.controller = self:create_animation_controller({ duration = 1 })
+        active_controller = self.controller
+        self.controller:add_listener(function (controller)
+            child_notifications = child_notifications + 1
+            self:set_state(function ()
+                self.value = controller.value
+            end)
+        end)
+        self.controller:add_listener(function ()
+            parent_notifications = parent_notifications + 1
+            if parent_state and parent_state:is_mounted() then
+                parent_state:set_state()
+            end
+        end)
+    end
+    function AnimatedChildState:build()
+        return OffsetBox({ offset = Offset(self.value, 0), child = nil })
+    end
+
+    ---@class AnimatedChildWidget: StatefulWidget
+    ---@overload fun(): self
+    local AnimatedChildWidget = std.class.new('AnimatedChildWidget', StatefulWidget)
+    function AnimatedChildWidget:create_state()
+        return AnimatedChildState()
+    end
+
+    ---@class AnimatedHostState: State
+    ---@field open boolean
+    ---@overload fun(): self
+    local AnimatedHostState = std.class.new('AnimatedHostState', State)
+    function AnimatedHostState:init_state()
+        self.open = true
+        parent_state = self
+    end
+    function AnimatedHostState:build()
+        if self.open then
+            return AnimatedChildWidget()
+        end
+        return OffsetBox({ offset = Offset.zero(), child = nil })
+    end
+
+    ---@class AnimatedHostWidget: StatefulWidget
+    ---@overload fun(): self
+    local AnimatedHostWidget = std.class.new('AnimatedHostWidget', StatefulWidget)
+    function AnimatedHostWidget:create_state()
+        return AnimatedHostState()
+    end
+
+    local owner = RenderOwner()
+    local binding = WidgetBinding.ensure_initialized():attach(AnimatedHostWidget(), owner, scheduler)
+    owner:set_viewport(Constraints.loose(100, 100))
+    owner:layout()
+    active_controller:repeat_animation({ reverse = true, count = 1 })
+    clock:tick(0)
+    clock:tick(0.25)
+    binding:flush_build()
+    F.ok(active_controller:is_animating(), 'animation is active before close')
+    local before_child = child_notifications
+    local before_parent = parent_notifications
+
+    parent_state:set_state(function ()
+        parent_state.open = false
+    end)
+    binding:flush_build()
+    F.ok(not active_controller:is_animating(), 'active controller stops on unmount')
+    F.eq(active_controller.status, 'stopped', 'active controller records stopped status on dispose')
+    F.eq(child_notifications, before_child, 'dispose does not notify child listener during lock_state')
+    F.eq(parent_notifications, before_parent, 'dispose does not notify external listener during lock_state')
+    binding:dispose()
+end)
+
 F.section('animation: module and widget identity')
 
-F.test('OffsetBox and animation aggregate exports are stable', function()
+F.test('OffsetBox and animation aggregate exports are stable', function ()
     local animation = require 'src.animation'
     F.eq(animation.AnimationController, AnimationController, 'controller aggregate')
     F.eq(animation.Tween, Tween, 'tween aggregate')

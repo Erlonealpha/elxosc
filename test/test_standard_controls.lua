@@ -132,6 +132,71 @@ F.test('tooltip centers on child size, reuses text layout and passes clicks thro
     F.eq(leaves, 1, 'hover resource released once on disposal')
 end)
 
+F.test('tooltip on_hover_leave runs after finalize when unmounted while hovered', function ()
+    text_layout.set_default(ControlTextLayout())
+    local StatefulWidget = require('src.widgets.framework').StatefulWidget
+    local State = require('src.widgets.state').State
+    local leaves = 0
+    ---@type HoverLeaveHostState?
+    local host_state
+
+    ---@class HoverLeaveHostState: State
+    ---@field show_tip    boolean
+    ---@field leave_count integer
+    ---@overload fun(): self
+    local HoverLeaveHostState = std.class.new('HoverLeaveHostState', State)
+    function HoverLeaveHostState:init_state()
+        self.show_tip = true
+        self.leave_count = 0
+        host_state = self
+    end
+    function HoverLeaveHostState:build()
+        if not self.show_tip then
+            return basic.SizedBox({ width = 80, height = 20 })
+        end
+        return Tooltip({
+            text = 'hint',
+            child = basic.SizedBox({ width = 80, height = 20 }),
+            on_hover_leave = function ()
+                leaves = leaves + 1
+                if self:is_mounted() then
+                    self:set_state(function ()
+                        self.leave_count = self.leave_count + 1
+                    end)
+                end
+            end
+        })
+    end
+
+    ---@class HoverLeaveHost: StatefulWidget
+    ---@overload fun(): self
+    local HoverLeaveHost = std.class.new('HoverLeaveHost', StatefulWidget)
+    function HoverLeaveHost:create_state()
+        return HoverLeaveHostState()
+    end
+
+    local owner, tree = mount(HoverLeaveHost(), Constraints.loose(200, 100))
+    owner:dispatch_pointer('move', Offset(20, 10))
+    F.ok(label_draw(owner, 'hint') ~= nil, 'tooltip is hovered before unmount')
+
+    host_state:set_state(function ()
+        host_state.show_tip = false
+    end)
+    tree:flush_build()
+    F.eq(leaves, 1, 'on_hover_leave runs after tooltip unmount finalize')
+    F.eq(host_state.leave_count, 1, 'surviving parent can call set_state inside on_hover_leave')
+
+    host_state:set_state(function ()
+        host_state.show_tip = true
+    end)
+    tree:flush_build()
+    owner:layout()
+    owner:dispatch_pointer('move', Offset(20, 10))
+    tree:set_root_widget(basic.SizedBox({ width = 80, height = 20 }))
+    F.eq(leaves, 2, 'set_root_widget drains deferred on_hover_leave callbacks')
+    tree:dispose()
+end)
+
 F.test('tooltip fits bounded labels, flips below a top edge and preserves disabled feedback', function ()
     text_layout.set_default(ControlTextLayout())
     local owner, tree = mount(Tooltip({

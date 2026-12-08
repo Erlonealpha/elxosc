@@ -336,16 +336,30 @@ function Route:update_page(page)
     self.content_entry:mark_needs_build()
 end
 
----@param value any?
+---@param value       any?
+---@param defer_owner BuildOwner?
 ---@return boolean
-function Route:begin_pop(value)
+function Route:begin_pop(value, defer_owner)
     if self.status ~= 'active' then
         return false
     end
     self.status = 'popping'
     self._pop_value = value
-    if not self.content_entry:is_attached() and not self.content_entry:is_mounted() then
-        self:_finish_pop()
+    local has_live_entry = false
+    for _, entry in ipairs(self:entries()) do
+        if entry:is_attached() or entry:is_mounted() then
+            has_live_entry = true
+            break
+        end
+    end
+    if not has_live_entry then
+        if defer_owner then
+            defer_owner:after_finalize(function ()
+                self:_finish_pop()
+            end)
+        else
+            self:_finish_pop()
+        end
     end
     return true
 end
@@ -674,8 +688,9 @@ function NavigatorState:build()
 end
 
 function NavigatorState:dispose()
+    local owner = self.context and self.context.owner
     for _, route in ipairs(self.routes) do
-        route:begin_pop(nil)
+        route:begin_pop(nil, owner)
     end
     self.routes = {}
     self.pages = {}

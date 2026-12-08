@@ -88,6 +88,7 @@ function WidgetTree:set_root_widget(widget)
         element:mount(nil, self.build_owner)
         element:rebuild()
     end
+    self.build_owner:finalize_tree()
     self:_sync_root()
     if self.on_dirty then
         self.on_dirty()

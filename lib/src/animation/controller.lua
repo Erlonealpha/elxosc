@@ -272,9 +272,14 @@ function AnimationController:dispose()
     if self._disposed then
         return
     end
-    self:stop()
     self._disposed = true
     self._listeners = {}
+    if self._ticker:is_active() then
+        self._ticker:stop()
+        self._repeat = false
+        self._repeat_count = nil
+        self.status = 'stopped'
+    end
 end
 
 M.AnimationController = AnimationController

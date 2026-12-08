@@ -37,13 +37,13 @@ local function mount_demo()
     define:close()
     local root = define:assemble(main_layout.build_app_description())
     local app = App(root, {
-        player_store = require('player.src.context').PlayerStore({ duration = 100, idle_active = false }),
+        player_store = require('player.src.context').PlayerStore({ duration = 100, idle_active = false })
     })
     app:render()
     assert(fake.log['elxosc-demo'] == nil, 'Demo is constructed only after opening')
     fake.log['elxosc-demo-open']()
     app:render()
-    local element = find_element(app.binding.root_element, function(candidate)
+    local element = find_element(app.binding.root_element, function (candidate)
         return candidate.widget.__class == Demo
     end)
     assert(element, 'demo home must be mounted')
@@ -51,7 +51,7 @@ local function mount_demo()
 end
 
 local function interactive_rect(app, key)
-    local element = find_element(app.binding.root_element, function(candidate)
+    local element = find_element(app.binding.root_element, function (candidate)
         return candidate.widget.key == key
     end)
     assert(element, 'missing demo control: ' .. key)
@@ -87,7 +87,7 @@ end
 
 F.section('demo: N3 navigation')
 
-F.test('Define launcher closes, disposes and reopens Demo within one runtime', function()
+F.test('Define launcher closes, disposes and reopens Demo within one runtime', function ()
     local app, home = mount_demo()
     local owner, presenter = app.owner, app.presenter
     fake.log['elxosc-demo']()
@@ -98,12 +98,10 @@ F.test('Define launcher closes, disposes and reopens Demo within one runtime', f
     F.eq(fake.props['user-data/elxosc-demo-open'], 'false', 'close publishes launcher state')
     F.eq(fake.bindings_enabled_sections['elxosc-navigation'], nil, 'closed Demo leaves ESC unclaimed')
     local button = interactive_rect(app, 'demo-launch-button')
-    F.close((button.left + button.right) / 2, 1280 - 127 * 1.5,
-        'launcher is immediately left of the pin button')
-    F.close((button.top + button.bottom) / 2, 720 - 40 * 1.5,
-        'launcher shares the bottom control row')
+    F.close((button.left + button.right) / 2, 1280 - 127 * 1.5, 'launcher is immediately left of the pin button')
+    F.close((button.top + button.bottom) / 2, 720 - 40 * 1.5, 'launcher shares the bottom control row')
     click(app, 'demo-launch-button')
-    local reopened = find_element(app.binding.root_element, function(candidate)
+    local reopened = find_element(app.binding.root_element, function (candidate)
         return candidate.widget.__class == Demo
     end)
     F.ok(reopened ~= nil and reopened.state ~= home, 'reopen constructs a fresh Demo State')
@@ -117,7 +115,7 @@ F.test('Define launcher closes, disposes and reopens Demo within one runtime', f
     F.eq(fake.log['elxosc-demo-open'], nil, 'launcher handler is removed on shutdown')
 end)
 
-F.test('Page button returns a result and preserves the home State and renderer', function()
+F.test('Page button returns a result and preserves the home State and renderer', function ()
     local app, home = mount_demo()
     local owner, presenter, overlay = app.owner, app.presenter, fake.overlay
     local navigator = home.widget.navigator
@@ -144,7 +142,7 @@ F.test('Page button returns a result and preserves the home State and renderer',
     app:shutdown()
 end)
 
-F.test('Popup buttons, card and barrier have distinct outcomes', function()
+F.test('Popup buttons, card and barrier have distinct outcomes', function ()
     local app, home = mount_demo()
     click(app, 'demo-open-popup')
     F.contains(fake.overlay.data, 'PopupRoute', 'popup is rendered')
@@ -165,7 +163,7 @@ F.test('Popup buttons, card and barrier have distinct outcomes', function()
     app:shutdown()
 end)
 
-F.test('ESC and demo commands share the live Navigator and clean up on shutdown', function()
+F.test('ESC and demo commands share the live Navigator and clean up on shutdown', function ()
     local app, home = mount_demo()
     fake.log['elxosc-demo']('page')
     fake.log['elxosc-demo']('page')
@@ -187,4 +185,15 @@ F.test('ESC and demo commands share the live Navigator and clean up on shutdown'
     F.eq(fake.log['elxosc-demo'], nil, 'demo message is unregistered')
     F.eq(home.result_unsubscribe, nil, 'pending result subscription is released')
     F.eq(fake.bindings_enabled_sections['elxosc-navigation'], nil, 'shutdown releases ESC')
+end)
+
+F.test('closing Demo while its motion animation is running does not fail on dispose lock', function ()
+    local app, home = mount_demo()
+    home:_animate('animation')
+    F.ok(home.motion_controller:is_animating(), 'demo motion animation starts running')
+    click(app, 'demo-close')
+    F.ok(not home:is_mounted(), 'demo unmounts cleanly when closed mid-animation')
+    F.ok(not home.motion_controller:is_animating(), 'motion controller is stopped after close')
+    F.eq(home.motion_controller.status, 'stopped', 'motion controller status is stopped after close')
+    app:shutdown()
 end)
