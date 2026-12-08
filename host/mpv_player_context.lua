@@ -484,7 +484,7 @@ function MpPlayerContext:observe_batch(definitions)
             return
         end
         local ok, replace_error = pcall(function ()
-            self.store:replace(self.store:get():copy(fields))
+            self.store:patch(fields)
         end)
         if not ok and self.on_error then
             self.on_error('batch', replace_error)
@@ -567,7 +567,7 @@ function MpPlayerContext:observe_media_lifecycle()
         if not loaded then
             generation = generation + 1
         end
-        self.store:replace(snapshot:copy({ media_generation = generation, media_loaded = loaded }))
+        self.store:patch({ media_generation = generation, media_loaded = loaded })
     end
     self:register_async(function ()
         mp.unregister_event(on_media_event)

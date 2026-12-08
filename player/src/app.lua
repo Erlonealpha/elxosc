@@ -167,9 +167,8 @@ end
 local shell_fields = {
     'fullscreen', 'border', 'title_bar', 'idle_active', 'media_title', 'title', 'filename', 'is_url', 'url', 'path',
     'metadata', 'is_live', 'description', 'media_description', 'file_size', 'duration', 'eof_reached', 'pause',
-    'media_generation', 'media_loaded', 'chapter_list', 'chapter', 'chapter_title', 'buffering', 'seekable_ranges',
-    'cache_state', 'sponsor_segments', 'capabilities', 'track_list', 'volume', 'volume_max', 'mute', 'playlist_count',
-    'playlist_pos', 'loop_file', 'ontop'
+    'media_generation', 'media_loaded', 'chapter_list', 'chapter', 'chapter_title', 'buffering', 'sponsor_segments',
+    'capabilities', 'track_list', 'volume', 'volume_max', 'mute', 'playlist_count', 'playlist_pos', 'loop_file', 'ontop'
 }
 
 ---@param snapshot PlayerSnapshot
@@ -366,30 +365,43 @@ function DefaultAppState:init_state()
         builder = function (context)
             local current_app = self.widget --[[@as DefaultApp]]
             local main = current_app.main or self.default_main
-            local player = PlayerProvider.maybe_of(context)
-            local snapshot = player and player.snapshot or nil
             local theme_scope = Theme.maybe_of(context)
             local theme = theme_scope and theme_scope.data or ThemeData()
             local main_scale = std.isinstance(main, Main) and (main.scale or theme.scale) or 1
-            local top_enabled = current_app.auto_hide_top_hover_enabled
-            if top_enabled == nil then
-                local player_theme_scope = PlayerTheme.maybe_of(context)
-                local player_theme = player_theme_scope and player_theme_scope.data or PlayerThemeData()
-                local mode = std.isinstance(main, Main) and main.window_top_bar or player_theme.window_top_bar
-                mode = mode or 'auto'
-                top_enabled = top_bar_visible(snapshot, mode)
+            local hover_zone = current_app.auto_hide_hover_zone * main_scale
+            local top_hover_zone = current_app.auto_hide_top_hover_zone * main_scale
+            ---@param top_enabled boolean
+            ---@return AutoHide
+            local function build_auto_hide(top_enabled)
+                return AutoHide({
+                    controller = self.main_controller,
+                    timeout = current_app.auto_hide_timeout,
+                    enabled = current_app.auto_hide_enabled,
+                    fade_duration = current_app.auto_hide_fade_duration,
+                    bottom_hover = current_app.auto_hide_bottom_hover,
+                    hover_zone = hover_zone,
+                    top_hover = current_app.auto_hide_top_hover,
+                    top_hover_enabled = top_enabled,
+                    top_hover_zone = top_hover_zone,
+                    child = main
+                })
             end
-            return AutoHide({
-                controller = self.main_controller,
-                timeout = current_app.auto_hide_timeout,
-                enabled = current_app.auto_hide_enabled,
-                fade_duration = current_app.auto_hide_fade_duration,
-                bottom_hover = current_app.auto_hide_bottom_hover,
-                hover_zone = current_app.auto_hide_hover_zone * main_scale,
-                top_hover = current_app.auto_hide_top_hover,
-                top_hover_enabled = top_enabled,
-                top_hover_zone = current_app.auto_hide_top_hover_zone * main_scale,
-                child = main
+            local explicit_top = current_app.auto_hide_top_hover_enabled
+            if explicit_top ~= nil then
+                return build_auto_hide(explicit_top)
+            end
+            local player_theme_scope = PlayerTheme.maybe_of(context)
+            local player_theme = player_theme_scope and player_theme_scope.data or PlayerThemeData()
+            local mode = std.isinstance(main, Main) and main.window_top_bar or player_theme.window_top_bar
+            mode = mode or 'auto'
+            if mode == 'yes' or mode == 'no' then
+                return build_auto_hide(mode == 'yes')
+            end
+            return PlayerSelector({
+                selector = top_hover_enabled,
+                builder = function (visible)
+                    return build_auto_hide(visible ~= false)
+                end
             })
         end
     })

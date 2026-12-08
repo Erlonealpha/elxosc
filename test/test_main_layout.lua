@@ -57,7 +57,7 @@ local Timeline = player_widgets.Timeline
 local FrameClock = frame_clock_mod.FrameClock
 local Scheduler = scheduler_mod.Scheduler
 
----@class FixedLayout : TextLayout
+---@class FixedLayout: TextLayout
 ---@overload fun(): self
 local FixedLayout = std.class.new('FixedLayout', text_layout.TextLayout)
 function FixedLayout:line_width(line, style)
@@ -65,8 +65,8 @@ function FixedLayout:line_width(line, style)
 end
 text_layout.set_default(FixedLayout())
 
----@class ManualClock : FrameClock
----@field time number
+---@class ManualClock: FrameClock
+---@field time    number
 ---@field pending boolean
 ---@overload fun(): self
 local ManualClock = std.class.new('ManualClock', FrameClock)
@@ -153,14 +153,14 @@ end
 
 F.section('main layout: DefaultApp composition')
 
-F.test('the entry point builds one DefaultApp without the old grid contract', function()
+F.test('the entry point builds one DefaultApp without the old grid contract', function ()
     local root = main_layout.build_app()
     F.eq(root.__class, DefaultApp, 'DefaultApp is the content root')
     F.ok(main_layout.SLOT == nil, 'old nine-region SLOT table is removed')
     F.eq(#root:child_widgets(), 3, 'main, extension and window layer are explicit children')
 end)
 
-F.test('composition inputs survive assembly and reach the mounted AutoHide policy', function()
+F.test('composition inputs survive assembly and reach the mounted AutoHide policy', function ()
     local source = main_layout.build_app_description()
     local assembled = CompositionAssembler():assemble(source)
     F.eq(assembled.main.scale, 1.5, 'composition Main scale survives assembly')
@@ -182,13 +182,22 @@ F.test('composition inputs survive assembly and reach the mounted AutoHide polic
     binding:dispose()
 end)
 
-F.test('assembly retains explicit disabled and zero AutoHide options', function()
+F.test('assembly retains explicit disabled and zero AutoHide options', function ()
     local controller = AutoHideController()
-    local source = DefaultApp({ main = Main({ scale = 2.5 }), scale = 0.75, title = 'configured',
-        auto_hide_enabled = false, auto_hide_timeout = 0, auto_hide_fade_duration = 0,
-        auto_hide_bottom_hover = true, auto_hide_hover_zone = 123,
-        auto_hide_top_hover = true, auto_hide_top_hover_enabled = false, auto_hide_top_hover_zone = 17,
-        auto_hide_controller = controller })
+    local source = DefaultApp({
+        main = Main({ scale = 2.5 }),
+        scale = 0.75,
+        title = 'configured',
+        auto_hide_enabled = false,
+        auto_hide_timeout = 0,
+        auto_hide_fade_duration = 0,
+        auto_hide_bottom_hover = true,
+        auto_hide_hover_zone = 123,
+        auto_hide_top_hover = true,
+        auto_hide_top_hover_enabled = false,
+        auto_hide_top_hover_zone = 17,
+        auto_hide_controller = controller
+    })
     local result = CompositionAssembler():assemble(source)
     F.eq(result.title, 'configured', 'title retained')
     F.eq(result.scale, 0.75, 'app scale retained separately from Main')
@@ -202,7 +211,7 @@ F.test('assembly retains explicit disabled and zero AutoHide options', function(
     F.eq(result.auto_hide_controller, controller, 'provided controller retained')
 end)
 
-F.test('the production description exposes one Extension content boundary', function()
+F.test('the production description exposes one Extension content boundary', function ()
     local ids = {}
     collect_slot_ids(main_layout.build_app_description(), ids)
     F.eq(ids['app.extension'], 1, 'one extension slot is declared')
@@ -215,7 +224,7 @@ F.test('the production description exposes one Extension content boundary', func
     end
     F.eq(count, 4, 'no shell or root replacement slots are declared')
 
-    ---@class ExtensionBoundary : StatelessWidget
+    ---@class ExtensionBoundary: StatelessWidget
     ---@overload fun(key: any?): self
     local Extension = std.class.new('ExtensionBoundary', StatelessWidget)
     function Extension:build()
@@ -224,9 +233,15 @@ F.test('the production description exposes one Extension content boundary', func
 
     local registry = ContributionRegistry()
     for _, id in ipairs({
-        'top_left', 'top', 'top_right',
-        'left', 'middle', 'right',
-        'bottom_left', 'bottom', 'bottom_right',
+        'top_left',
+        'top',
+        'top_right',
+        'left',
+        'middle',
+        'right',
+        'bottom_left',
+        'bottom',
+        'bottom_right'
     }) do
         registry:add(id, Text('old-grid'), { op = 'set' }, 'old-grid')
     end
@@ -236,19 +251,18 @@ F.test('the production description exposes one Extension content boundary', func
     local root = assembler:assemble(main_layout.build_app_description())
     F.eq(#assembler.diagnostics, 9, 'all old grid ids are rejected')
     local _, binding = mount(root)
-    F.eq(count_widget_elements(binding.root_element, Extension), 1,
-        'extension content has one mounted owner')
+    F.eq(count_widget_elements(binding.root_element, Extension), 1, 'extension content has one mounted owner')
 end)
 
-F.test('WindowLayer is empty and has no built-in Navigator', function()
+F.test('WindowLayer is empty and has no built-in Navigator', function ()
     local root = main_layout.build_app()
     local _, binding = mount(root)
     local navigator = find_widget_element(binding.root_element, Navigator)
     F.eq(navigator, nil, 'navigation belongs to injected extension content')
 end)
 
-F.test('WidgetsApp exposes stable theme, display, text and action ambients', function()
-    ---@class AmbientReader : StatelessWidget
+F.test('WidgetsApp exposes stable theme, display, text and action ambients', function ()
+    ---@class AmbientReader: StatelessWidget
     ---@overload fun(key: any?): self
     local Reader = std.class.new('AmbientReader', StatelessWidget)
     function Reader:build(context)
@@ -256,22 +270,25 @@ F.test('WidgetsApp exposes stable theme, display, text and action ambients', fun
         local display = ambient_mod.DisplayScope.of(context)
         local style = ambient_mod.DefaultTextStyle.of(context)
         local actions = HostActions.maybe_of(context)
-        return Text(string.format('%g/%g/%g/%s',
-            theme.data.scale, display.snapshot.width, style.style.font_size,
-            actions and 'actions' or 'no-actions'))
+        return Text(
+            string.format(
+                '%g/%g/%g/%s', theme.data.scale, display.snapshot.width, style.style.font_size,
+                actions and 'actions' or 'no-actions'
+            )
+        )
     end
 
     local owner = mount(WidgetsApp({
-        theme = ThemeData({ scale = 1.25 }),
-        display = DisplaySnapshot({ width = 300, height = 180, initialized = true }),
-        actions = HostActions({ play_pause = function() end }),
-        child = Reader(),
-    }))
+            theme = ThemeData({ scale = 1.25 }),
+            display = DisplaySnapshot({ width = 300, height = 180, initialized = true }),
+            actions = HostActions({ play_pause = function () end }),
+            child = Reader()
+        }))
     F.eq(owner.root.paragraph.text, '1.25/300/14/actions', 'ambient values reach descendants')
 end)
 
----@class ProbeState : State
----@field mounts integer
+---@class ProbeState: State
+---@field mounts   integer
 ---@field disposed boolean
 ---@overload fun(): self
 local ProbeState = std.class.new('ProbeState', State)
@@ -286,14 +303,14 @@ function ProbeState:build()
     return Text('extension-state')
 end
 
----@class Probe : StatefulWidget
+---@class Probe: StatefulWidget
 ---@overload fun(key: any?): self
 local Probe = std.class.new('Probe', StatefulWidget)
 function Probe:create_state()
     return ProbeState()
 end
 
-F.test('hiding Main keeps the Extension entry mounted and rendered', function()
+F.test('hiding Main keeps the Extension entry mounted and rendered', function ()
     local registry = ContributionRegistry()
     registry:add('app.extension', Probe(), { op = 'set' }, 'probe')
     local root = CompositionAssembler(registry:seal()):assemble(main_layout.build_app_description())
@@ -317,21 +334,21 @@ F.test('hiding Main keeps the Extension entry mounted and rendered', function()
     F.eq(owner.root ~= nil, true, 'single logical render root remains')
 end)
 
-F.test('Main has a configurable uniform scale and explicit player actions', function()
+F.test('Main has a configurable uniform scale and explicit player actions', function ()
     local called = 0
-    local actions = HostActions({ play_pause = function() called = called + 1 end })
+    local actions = HostActions({ play_pause = function () called = called + 1 end })
     local owner = mount(WidgetsApp({
-        theme = ThemeData({ scale = 1.1 }),
-        actions = actions,
-        child = Main({ title = 'Player' }),
-    }))
+            theme = ThemeData({ scale = 1.1 }),
+            actions = actions,
+            child = Main({ title = 'Player' })
+        }))
     F.ok(owner.root ~= nil, 'Main produces a render tree')
     F.ok(owner.root.size.width == 300 and owner.root.size.height == 180, 'Main fills the viewport')
     actions:play_pause()
     F.eq(called, 1, 'actions are explicit callbacks')
 end)
 
-F.test('production player entry uses the ModernX default 1.5 scale', function()
+F.test('production player entry uses the ModernX default 1.5 scale', function ()
     local root = main_layout.build_app()
     local _, binding = mount(root)
     local main = find_widget_element(binding.root_element, Main)
@@ -341,24 +358,24 @@ F.test('production player entry uses the ModernX default 1.5 scale', function()
     end
 end)
 
-F.test('Main maps PlayerSnapshot time values into an interactive seek bar', function()
+F.test('Main maps PlayerSnapshot time values into an interactive seek bar', function ()
     local sought
     local actions = HostActions({
-        seek_to = function(seconds)
+        seek_to = function (seconds)
             sought = seconds
-        end,
+        end
     })
     local store = PlayerStore({
         media_title = 'Episode 7',
         time_pos = 25,
         duration = 100,
         percent_pos = 25,
-        pause = true,
+        pause = true
     })
     local owner, binding = mount(WidgetsApp({
-        actions = actions,
-        child = PlayerScope({ store = store, child = Main() }),
-    }))
+            actions = actions,
+            child = PlayerScope({ store = store, child = Main() })
+        }))
     local progress = find_widget_element(binding.root_element, Timeline)
     F.ok(progress ~= nil, 'Main mounts the Timeline')
     if progress == nil then
@@ -371,20 +388,31 @@ F.test('Main maps PlayerSnapshot time values into an interactive seek bar', func
     F.ok(owner.root ~= nil, 'player shell keeps one render root')
 end)
 
-F.test('Main updates time and media fields across Store replacement without losing time State', function()
+F.test('Main updates time and media fields across Store replacement without losing time State', function ()
     local app_source = require 'player.src.app'
     local layout_class = require('player.src.layout').PlayerLayout
     local text_display = require('player.src.text_controls').PlayerTimeDisplay
-    local store = PlayerStore({ time_pos = 10, percent_pos = 10, duration = 100, pause = false,
-        media_title = 'Initial', idle_active = false })
+    local store = PlayerStore({
+        time_pos = 10,
+        percent_pos = 10,
+        duration = 100,
+        pause = false,
+        media_title = 'Initial',
+        idle_active = false
+    })
     local calls = {}
-    local actions = HostActions({ seek_to = function(seconds)
-        calls[#calls + 1] = { 'seek', seconds }
-    end, set_pause = function(paused)
-        calls[#calls + 1] = { 'pause', paused }
-    end })
-    local owner, binding = mount(WidgetsApp({ actions = actions,
-        child = PlayerScope({ store = store, child = app_source.DefaultApp({ auto_hide_enabled = false }) }) }))
+    local actions = HostActions({
+        seek_to = function (seconds)
+            calls[#calls + 1] = { 'seek', seconds }
+        end,
+        set_pause = function (paused)
+            calls[#calls + 1] = { 'pause', paused }
+        end
+    })
+    local owner, binding = mount(WidgetsApp({
+            actions = actions,
+            child = PlayerScope({ store = store, child = app_source.DefaultApp({ auto_hide_enabled = false }) })
+        }))
     local timeline = find_widget_element(binding.root_element, Timeline)
     local display = find_widget_element(binding.root_element, text_display)
     local display_state = display.state
@@ -410,26 +438,26 @@ F.test('Main updates time and media fields across Store replacement without losi
     F.eq(#store._subscriptions, 0, 'all local subscriptions detach')
 end)
 
-F.test('seek dragging pauses once, deduplicates motion and restores playback', function()
+F.test('seek dragging pauses once, deduplicates motion and restores playback', function ()
     local calls = {}
     local actions = HostActions({
-        seek_to = function(seconds, mode)
+        seek_to = function (seconds, mode)
             calls[#calls + 1] = { 'seek', seconds, mode }
         end,
-        set_pause = function(paused)
+        set_pause = function (paused)
             calls[#calls + 1] = { 'pause', paused }
-        end,
+        end
     })
     local store = PlayerStore({
         time_pos = 10,
         duration = 100,
         percent_pos = 10,
-        pause = false,
+        pause = false
     })
     local owner, binding = mount(WidgetsApp({
-        actions = actions,
-        child = PlayerScope({ store = store, child = Main() }),
-    }))
+            actions = actions,
+            child = PlayerScope({ store = store, child = Main() })
+        }))
     local progress = find_widget_element(binding.root_element, Timeline)
     F.ok(progress ~= nil, 'seek bar is mounted for the state machine')
     if progress == nil then
@@ -450,17 +478,17 @@ F.test('seek dragging pauses once, deduplicates motion and restores playback', f
     F.eq(calls[5][2], false, 'playback restoration is explicit')
 end)
 
-F.test('soft-repeat fires on frame ticks and stops on release', function()
+F.test('soft-repeat fires on frame ticks and stops on release', function ()
     local clock = ManualClock()
     local scheduler = Scheduler(clock)
     local clicks = 0
     local owner = mount(Button({
-        label = 'Jump',
-        soft_repeat = true,
-        on_click = function()
-            clicks = clicks + 1
-        end,
-    }), scheduler)
+            label = 'Jump',
+            soft_repeat = true,
+            on_click = function ()
+                clicks = clicks + 1
+            end
+        }), scheduler)
     owner:dispatch_pointer('down', geometry.Offset(5, 5), 'left')
     F.eq(clicks, 1, 'soft-repeat action fires on button down')
     for _ = 1, 14 do
@@ -481,28 +509,25 @@ F.test('soft-repeat fires on frame ticks and stops on release', function()
     scheduler:dispose()
 end)
 
-F.test('Main top bar follows window state while bottom controls remain mounted', function()
+F.test('Main top bar follows window state while bottom controls remain mounted', function ()
     local store = PlayerStore({ fullscreen = false, border = true, title_bar = true })
     local top = Text('top-only')
     local bottom = Text('bottom-only')
     local _, binding = mount(WidgetsApp({
-        child = PlayerScope({
-            store = store,
-            child = Main({ title_bar = top, bottom = bottom }),
-        }),
-    }))
-    F.ok(find_widget_instance(binding.root_element, top) == nil,
-        'normal bordered window hides the top bar')
-    F.ok(find_widget_instance(binding.root_element, bottom) ~= nil,
-        'normal bordered window keeps bottom controls')
+            child = PlayerScope({
+                store = store,
+                child = Main({ title_bar = top, bottom = bottom })
+            })
+        }))
+    F.ok(find_widget_instance(binding.root_element, top) == nil, 'normal bordered window hides the top bar')
+    F.ok(find_widget_instance(binding.root_element, bottom) ~= nil, 'normal bordered window keeps bottom controls')
 
     store:replace({ fullscreen = true, border = true, title_bar = true })
     binding:flush_build()
-    F.ok(find_widget_instance(binding.root_element, top) ~= nil,
-        'fullscreen window shows the top bar')
+    F.ok(find_widget_instance(binding.root_element, top) ~= nil, 'fullscreen window shows the top bar')
 end)
 
-F.test('AutoHide uses the frame clock and activity restores Main visibility', function()
+F.test('AutoHide uses the frame clock and activity restores Main visibility', function ()
     local clock = ManualClock()
     local scheduler = Scheduler(clock)
     local controller = AutoHideController()
@@ -516,18 +541,18 @@ F.test('AutoHide uses the frame clock and activity restores Main visibility', fu
     scheduler:dispose()
 end)
 
-F.test('AutoHide fades through opacity while retaining input until completion', function()
+F.test('AutoHide fades through opacity while retaining input until completion', function ()
     local clock = ManualClock()
     local scheduler = Scheduler(clock)
     local controller = AutoHideController()
     local owner, binding = mount(AutoHide({
-        controller = controller,
-        timeout = 0,
-        fade_duration = 0.2,
-        child = GestureDetector(Text('main'), {
-            on_tap = function() end,
-        }),
-    }), scheduler)
+            controller = controller,
+            timeout = 0,
+            fade_duration = 0.2,
+            child = GestureDetector(Text('main'), {
+                on_tap = function () end
+            })
+        }), scheduler)
     local render_opacity = owner.root
     local state = binding.root_element.state
     owner:flush_prepare()
@@ -562,37 +587,40 @@ F.test('AutoHide fades through opacity while retaining input until completion', 
     scheduler:dispose()
 end)
 
-F.test('AutoHide validates the top hover zone', function()
-    F.raises(function()
+F.test('AutoHide validates the top hover zone', function ()
+    F.raises(function ()
         AutoHide({ top_hover_zone = -1 })
     end, 'AutoHide.top_hover_zone', 'negative top hover zone is rejected')
-    F.raises(function()
+    F.raises(function ()
         AutoHide({ top_hover_zone = math.huge })
     end, 'AutoHide.top_hover_zone', 'infinite top hover zone is rejected')
-    F.raises(function()
+    F.raises(function ()
         AutoHide({ fade_duration = -1 })
     end, 'AutoHide.fade_duration', 'negative fade duration is rejected')
-    F.raises(function()
+    F.raises(function ()
         ---@diagnostic disable-next-line: param-type-mismatch
         AutoHide({ top_hover_enabled = 'yes' })
     end, 'AutoHide.top_hover_enabled', 'top hover policy must be boolean')
 end)
 
-F.test('tooltip cleanup starts before the AutoHide fade removes input', function()
+F.test('tooltip cleanup starts before the AutoHide fade removes input', function ()
     local tooltip_mod = require('player.src.tooltip')
     local clock = ManualClock()
     local scheduler = Scheduler(clock)
     local controller = AutoHideController()
     local cleared, requested = 0, 0
     local owner, binding = mount(AutoHide({
-        controller = controller, timeout = 0, fade_duration = 0.2,
-        child = tooltip_mod.PlayerTooltip({
-            child = GestureDetector(Text('seek'), { on_tap = function() end }),
-            follow_pointer = true, text = '00:10',
-            on_hover_point = function() requested = requested + 1 end,
-            on_hover_leave = function() cleared = cleared + 1 end,
-        }),
-    }), scheduler)
+            controller = controller,
+            timeout = 0,
+            fade_duration = 0.2,
+            child = tooltip_mod.PlayerTooltip({
+                child = GestureDetector(Text('seek'), { on_tap = function () end }),
+                follow_pointer = true,
+                text = '00:10',
+                on_hover_point = function () requested = requested + 1 end,
+                on_hover_leave = function () cleared = cleared + 1 end
+            })
+        }), scheduler)
     owner:dispatch_pointer('move', geometry.Offset(10, 5))
     F.eq(requested, 1, 'hover opens the preview')
     controller:hide()
@@ -608,18 +636,20 @@ F.test('tooltip cleanup starts before the AutoHide fade removes input', function
     scheduler:dispose()
 end)
 
-F.test('fixed player tooltip resumes inside its retained hitbox after AutoHide', function()
+F.test('fixed player tooltip resumes inside its retained hitbox after AutoHide', function ()
     local tooltip_mod = require 'player.src.tooltip'
     local clock = ManualClock()
     local scheduler = Scheduler(clock)
     local controller = AutoHideController()
     local owner, binding = mount(AutoHide({
-        controller = controller, timeout = 0.1, fade_duration = 0.2,
-        child = tooltip_mod.PlayerTooltip({
-            child = GestureDetector(Text('button'), { on_tap = function() end }),
-            text = 'hint',
-        }),
-    }), scheduler)
+            controller = controller,
+            timeout = 0.1,
+            fade_duration = 0.2,
+            child = tooltip_mod.PlayerTooltip({
+                child = GestureDetector(Text('button'), { on_tap = function () end }),
+                text = 'hint'
+            })
+        }), scheduler)
     local state = find_widget_element(binding.root_element, tooltip_mod.PlayerTooltip).state
     owner:dispatch_pointer('move', geometry.Offset(10, 5))
     F.ok(state.hovered, 'button tooltip initially hovers')
@@ -651,20 +681,26 @@ F.test('fixed player tooltip resumes inside its retained hitbox after AutoHide',
     scheduler:dispose()
 end)
 
-F.test('retained tooltip follows AutoHide controller replacement and nested hiding', function()
+F.test('retained tooltip follows AutoHide controller replacement and nested hiding', function ()
     local tooltip_mod = require('player.src.tooltip')
     local outer = AutoHideController()
     local inner = AutoHideController()
     local replacement = AutoHideController(false)
     local cleared, requested = 0, 0
     local tooltip = tooltip_mod.PlayerTooltip({
-        child = Text('seek'), text = '00:10', follow_pointer = true,
-        on_hover_point = function() requested = requested + 1 end,
-        on_hover_leave = function() cleared = cleared + 1 end,
+        child = Text('seek'),
+        text = '00:10',
+        follow_pointer = true,
+        on_hover_point = function () requested = requested + 1 end,
+        on_hover_leave = function () cleared = cleared + 1 end
     })
     local function description(controller)
-        return AutoHide({ controller = controller, timeout = 0, fade_duration = 0,
-            child = AutoHide({ controller = inner, timeout = 0, fade_duration = 0, child = tooltip }) })
+        return AutoHide({
+            controller = controller,
+            timeout = 0,
+            fade_duration = 0,
+            child = AutoHide({ controller = inner, timeout = 0, fade_duration = 0, child = tooltip })
+        })
     end
     local owner, binding = mount(description(outer))
     owner:dispatch_pointer('move', geometry.Offset(10, 5))
@@ -689,23 +725,23 @@ F.test('retained tooltip follows AutoHide controller replacement and nested hidi
     F.eq(cleared, 2, 'active preview clears on disposal')
 end)
 
-F.test('AutoHide keeps top hover opt-in', function()
+F.test('AutoHide keeps top hover opt-in', function ()
     local clock = ManualClock()
     local scheduler = Scheduler(clock)
     local controller = AutoHideController()
     mount(AutoHide({
-        controller = controller,
-        bottom_hover = true,
-        top_hover = false,
-        child = Text('main'),
-    }), scheduler)
+            controller = controller,
+            bottom_hover = true,
+            top_hover = false,
+            child = Text('main')
+        }), scheduler)
     controller:hide()
     controller:activity(10, 10, geometry.Rect(0, 0, 1280, 720))
     F.ok(not controller.visible, 'top activity does not reveal when top hover is disabled')
     scheduler:dispose()
 end)
 
----@class ModalProbeState : State
+---@class ModalProbeState: State
 ---@overload fun(): self
 local ModalProbeState = std.class.new('ModalProbeState', State)
 function ModalProbeState:keep_auto_hide_visible()
@@ -715,44 +751,44 @@ function ModalProbeState:build()
     return Text('modal')
 end
 
----@class ModalProbe : StatefulWidget
+---@class ModalProbe: StatefulWidget
 ---@overload fun(key: any?): self
 local ModalProbe = std.class.new('ModalProbe', StatefulWidget)
 function ModalProbe:create_state()
     return ModalProbeState()
 end
 
-F.test('AutoHide keeps a modal child visible past the timeout', function()
+F.test('AutoHide keeps a modal child visible past the timeout', function ()
     local clock = ManualClock()
     local scheduler = Scheduler(clock)
     local controller = AutoHideController()
     local owner = mount(AutoHide({
-        controller = controller,
-        timeout = 0.1,
-        fade_duration = 0,
-        child = ModalProbe(),
-    }), scheduler)
+            controller = controller,
+            timeout = 0.1,
+            fade_duration = 0,
+            child = ModalProbe()
+        }), scheduler)
     clock:tick(0.2)
     F.ok(controller.visible, 'modal child prevents timeout hide')
     F.ok(not owner.root.hidden, 'modal child remains visible')
     scheduler:dispose()
 end)
 
-F.test('AutoHide reads current visibility requests after content replacement', function()
+F.test('AutoHide reads current visibility requests after content replacement', function ()
     local clock = ManualClock()
     local scheduler = Scheduler(clock)
     local controller = AutoHideController()
     local owner, binding = mount(AutoHide({
-        controller = controller,
-        timeout = 0.1,
-        fade_duration = 0,
-        child = ModalProbe(),
-    }), scheduler)
+            controller = controller,
+            timeout = 0.1,
+            fade_duration = 0,
+            child = ModalProbe()
+        }), scheduler)
     local element = find_widget_element(binding.root_element, AutoHide)
     local state = element.state
     F.ok(state:_child_requests_visibility(), 'initial modal requests visibility')
     local modal = find_widget_element(binding.root_element, ModalProbe)
-    modal.state.keep_auto_hide_visible = function()
+    modal.state.keep_auto_hide_visible = function ()
         return false
     end
     F.ok(not state:_child_requests_visibility(), 'live false request is not cached as true')
@@ -762,17 +798,17 @@ F.test('AutoHide reads current visibility requests after content replacement', f
     scheduler:dispose()
 end)
 
-F.test('AutoHide drops non-maintained content only after fade completion', function()
+F.test('AutoHide drops non-maintained content only after fade completion', function ()
     local clock = ManualClock()
     local scheduler = Scheduler(clock)
     local controller = AutoHideController()
     local owner, binding = mount(AutoHide({
-        controller = controller,
-        timeout = 0,
-        fade_duration = 0.2,
-        maintain_state = false,
-        child = Text('main'),
-    }), scheduler)
+            controller = controller,
+            timeout = 0,
+            fade_duration = 0.2,
+            maintain_state = false,
+            child = Text('main')
+        }), scheduler)
     controller:hide()
     clock:tick(0)
     clock:tick(0.2)
@@ -789,26 +825,182 @@ F.test('AutoHide drops non-maintained content only after fade completion', funct
     scheduler:dispose()
 end)
 
-F.test('AutoHide disposes fade listeners and tickers with the State', function()
+F.test('AutoHide disposes fade listeners and tickers with the State', function ()
     local clock = ManualClock()
     local scheduler = Scheduler(clock)
     local controller = AutoHideController()
     local owner, binding = mount(AutoHide({
-        controller = controller,
-        timeout = 0,
-        fade_duration = 0.2,
-        child = Text('main'),
-    }), scheduler)
+            controller = controller,
+            timeout = 0,
+            fade_duration = 0.2,
+            child = Text('main')
+        }), scheduler)
     local state = binding.root_element.state
     controller:hide()
     clock:tick(0)
     local fade_controller = state._fade_controller
-    F.ok(fade_controller ~= nil and fade_controller:is_animating(),
-        'fade controller is active before disposal')
+    F.ok(fade_controller ~= nil and fade_controller:is_animating(), 'fade controller is active before disposal')
     binding:dispose()
     F.ok(fade_controller._disposed, 'fade controller is disposed with the State')
     F.ok(next(scheduler._transient) == nil, 'fade ticker is removed from the Scheduler')
     clock:tick(0.2)
     F.ok(owner.root == nil, 'disposed tree has no render root')
     scheduler:dispose()
+end)
+
+F.test('DefaultApp narrows snapshot dependencies for progress, cache ranges and time labels', function ()
+    local app_source = require('player.src.app')
+    local text_controls = require('player.src.text_controls')
+    local player_theme_mod = require('player.src.theme')
+    local store = PlayerStore({
+        media_title = 'Narrowing Probe',
+        time_pos = 12.1,
+        percent_pos = 12.1,
+        playtime_remaining = 87.9,
+        duration = 100,
+        pause = false,
+        fullscreen = false,
+        border = true,
+        title_bar = true,
+        cache_state = { ['seekable-ranges'] = { { start = 0, ['end'] = 30 } } }
+    })
+    local shell_builds, auto_hide_builds, time_builds = 0, 0, 0
+    local orig_shell = app_source.Main._build_shell
+    local auto_hide_state_cls = AutoHide({ child = Text('x') }):create_state().__class
+    local orig_auto_hide_build = auto_hide_state_cls.build
+    local time_display_state_cls = text_controls.PlayerTimeDisplay({
+        toggle_mode = 'milliseconds',
+        style = require('src.text.text_style').TextStyle({ font_size = 14 }),
+        alignment = geometry.Offset(0, 0.5)
+    }):create_state().__class
+    local orig_time_build = time_display_state_cls.build
+
+    ---@param main_widget elxosc.player.Main
+    ---@param context     elxosc.BuildContext
+    ---@param snapshot    elxosc.player.PlayerSnapshot?
+    app_source.Main._build_shell = function (main_widget, context, snapshot)
+        shell_builds = shell_builds + 1
+        return orig_shell(main_widget, context, snapshot)
+    end
+    auto_hide_state_cls.build = function (self, context)
+        auto_hide_builds = auto_hide_builds + 1
+        return orig_auto_hide_build(self, context)
+    end
+    time_display_state_cls.build = function (self, context)
+        time_builds = time_builds + 1
+        return orig_time_build(self, context)
+    end
+
+    local ok, err = pcall(function ()
+        local owner, binding = mount(WidgetsApp({
+                player_theme = player_theme_mod.PlayerThemeData({
+                    persistent_progress = true,
+                    persistent_buffer = true
+                }),
+                child = PlayerScope({
+                    store = store,
+                    child = app_source.DefaultApp({ auto_hide_enabled = true })
+                })
+            }))
+        local auto_hide_el = find_widget_element(binding.root_element, AutoHide)
+        F.eq(auto_hide_el.widget.top_hover_enabled, false, 'framed window starts with top hover disabled')
+        shell_builds, auto_hide_builds, time_builds = 0, 0, 0
+
+        -- Sub-second progress updates keep shell, AutoHide and integer time labels clean.
+        store:replace(store:get():copy({ time_pos = 12.4, percent_pos = 12.4, playtime_remaining = 87.6 }))
+        binding:flush_build()
+        owner:layout()
+        store:replace(store:get():copy({ time_pos = 12.8, percent_pos = 12.8, playtime_remaining = 87.2 }))
+        binding:flush_build()
+        owner:layout()
+        F.eq(shell_builds, 0, 'progress updates do not rebuild Main shell')
+        F.eq(auto_hide_builds, 0, 'progress updates do not rebuild AutoHide')
+        F.eq(time_builds, 0, 'same-second progress updates skip time label rebuilds')
+
+        -- Cache range updates rebuild only the timeline consumers, never Main shell or AutoHide.
+        store:replace(store:get():copy({
+                buffered_duration = 50,
+                cache_state = { ['seekable-ranges'] = { { start = 0, ['end'] = 60 } } }
+            }))
+        binding:flush_build()
+        owner:layout()
+        F.eq(shell_builds, 0, 'cache_state updates do not rebuild Main shell')
+        F.eq(auto_hide_builds, 0, 'cache_state updates do not rebuild AutoHide')
+        local seekbar = find_widget_element(binding.root_element, Timeline)
+        F.ok(seekbar ~= nil, 'seekbar remains mounted after cache update')
+        if seekbar then
+            F.close(seekbar.widget.ranges[1]['end'], 0.6, 'seekbar receives updated cache range')
+        end
+
+        -- Crossing a second boundary rebuilds only the left time label while total duration stays constant.
+        store:replace(store:get():copy({ time_pos = 13.1, percent_pos = 13.1, playtime_remaining = 86.9 }))
+        binding:flush_build()
+        owner:layout()
+        F.eq(time_builds, 1, 'crossing a second rebuilds only the changed time label')
+        F.eq(shell_builds, 0, 'crossing a second still keeps Main shell clean')
+
+        -- Window fullscreen transition still updates AutoHide top_hover_enabled.
+        store:replace(store:get():copy({ fullscreen = true }))
+        binding:flush_build()
+        owner:layout()
+        auto_hide_el = find_widget_element(binding.root_element, AutoHide)
+        F.eq(auto_hide_builds, 1, 'fullscreen toggle rebuilds AutoHide once')
+        F.eq(auto_hide_el.widget.top_hover_enabled, true, 'fullscreen enables top hover zone')
+
+        binding:dispose()
+        F.eq(#store._subscriptions, 0, 'all subscriptions detach cleanly on dispose')
+    end)
+
+    app_source.Main._build_shell = orig_shell
+    auto_hide_state_cls.build = orig_auto_hide_build
+    time_display_state_cls.build = orig_time_build
+    if not ok then
+        error(err, 0)
+    end
+end)
+
+F.test('DefaultApp top hover policy falls back cleanly with a manual store-free PlayerProvider', function ()
+    local app_source = require('player.src.app')
+    local PlayerProvider = player_context.PlayerProvider
+    local PlayerSnapshot = player_context.PlayerSnapshot
+    local owner, binding = mount(WidgetsApp({
+            child = PlayerProvider({
+                snapshot = PlayerSnapshot({
+                    fullscreen = false,
+                    border = true,
+                    title_bar = true,
+                    duration = 100,
+                    time_pos = 15,
+                    percent_pos = 15,
+                    cache_state = { ['seekable-ranges'] = { { start = 0, ['end'] = 50 } } }
+                }),
+                child = app_source.DefaultApp({ auto_hide_enabled = true })
+            })
+        }))
+    local auto_hide_el = find_widget_element(binding.root_element, AutoHide)
+    F.eq(auto_hide_el.widget.top_hover_enabled, false, 'manual provider computes framed top hover policy')
+    local seekbar = find_widget_element(binding.root_element, Timeline)
+    F.ok(seekbar ~= nil, 'manual provider mounts seekbar')
+    if seekbar then
+        F.close(seekbar.widget.progress, 0.15, 'manual provider supplies progress')
+        F.close(seekbar.widget.ranges[1]['end'], 0.5, 'manual provider supplies cache ranges')
+    end
+    binding:set_root_widget(WidgetsApp({
+            child = PlayerProvider({
+                snapshot = PlayerSnapshot({
+                    fullscreen = true,
+                    border = true,
+                    title_bar = true,
+                    duration = 100,
+                    time_pos = 25,
+                    percent_pos = 25
+                }),
+                child = app_source.DefaultApp({ auto_hide_enabled = true })
+            })
+        }))
+    binding:flush_build()
+    owner:layout()
+    auto_hide_el = find_widget_element(binding.root_element, AutoHide)
+    F.eq(auto_hide_el.widget.top_hover_enabled, true, 'manual provider update toggles top hover policy')
+    binding:dispose()
 end)

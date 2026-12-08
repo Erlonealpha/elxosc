@@ -20,7 +20,7 @@ local text_controls_mod = require 'player.src.text_controls'
 local ticker_mod = require 'src.scheduler.ticker'
 local key_mod = require 'src.foundation.key'
 
-local PlayerSelector = context_mod.PlayerSelector
+local PlayerChannelBuilder = context_mod.PlayerChannelBuilder
 local PlayerProvider = context_mod.PlayerProvider
 local Ticker = ticker_mod.Ticker
 local ValueKey = key_mod.ValueKey
@@ -63,9 +63,7 @@ local current_chapter_title = data_mod.current_chapter_title
 local clamp_fraction = data_mod.clamp_fraction
 local format_time = data_mod.format_time
 local chapter_title_at_fraction = data_mod.chapter_title_at_fraction
-local player_progress = data_mod.player_progress
 local chapter_markers = data_mod.chapter_markers
-local seek_ranges = data_mod.seek_ranges
 local sponsor_ranges = data_mod.sponsor_ranges
 local track_ids = data_mod.track_ids
 local track_tooltip = data_mod.track_tooltip
@@ -79,12 +77,6 @@ local positioned = visuals_mod.positioned
 
 ---@class mod.player.src.controls
 local M = {}
-
----@param snapshot PlayerSnapshot?
----@return number
-local function progress_value(snapshot)
-    return player_progress(snapshot)
-end
 
 ---@param snapshot PlayerSnapshot?
 ---@return number?
@@ -262,13 +254,23 @@ local function default_controller(theme, actions, snapshot, title, layout_geomet
     local is_paused = snapshot and snapshot:get('pause') == true
     local play_icon = is_eof and 'replay' or (is_paused and 'play' or 'pause')
     local markers = theme.show_chapter_markers and chapter_markers(snapshot, duration) or {}
-    local cache_ranges = seek_ranges(snapshot, duration)
-    local ranges = {}
-    for _, range in ipairs(cache_ranges) do
-        ranges[#ranges + 1] = range
-    end
-    for _, range in ipairs(sponsor_ranges(snapshot, duration)) do
-        ranges[#ranges + 1] = range
+    local sponsors = sponsor_ranges(snapshot, duration)
+
+    ---@param cache_ranges     table[]
+    ---@param include_sponsors boolean
+    ---@return table[]
+    local function merge_ranges(cache_ranges, include_sponsors)
+        local combined = cache_ranges
+        if include_sponsors and #sponsors > 0 then
+            combined = {}
+            for _, range in ipairs(cache_ranges) do
+                combined[#combined + 1] = range
+            end
+            for _, range in ipairs(sponsors) do
+                combined[#combined + 1] = range
+            end
+        end
+        return combined
     end
     local thumbfast_enabled = capability_available(snapshot, 'thumbfast') and actions:has('thumbfast_request')
 
@@ -323,9 +325,12 @@ local function default_controller(theme, actions, snapshot, title, layout_geomet
     if layout_geometry.visibility.persistent_progress then
         children[#children + 1] = positioned(
             layout_geometry.persistent_progress,
-            PlayerSelector({
-                selector = progress_value,
-                builder = function (progress)
+            PlayerChannelBuilder({
+                channel = theme.persistent_buffer and 'timeline' or 'progress',
+                builder = function (selected)
+                    local progress = type(selected) == 'table' and selected.progress or 0
+                    local active_ranges = theme.persistent_buffer and type(selected) == 'table' and selected.ranges
+                        or {}
                     return Timeline({
                         progress = progress,
                         buffered = 0,
@@ -335,7 +340,7 @@ local function default_controller(theme, actions, snapshot, title, layout_geomet
                         buffered_color = theme.seekbar_buffer_color,
                         progress_color = theme.seekbar_progress_color,
                         handle_color = theme.seekbar_progress_color,
-                        ranges = theme.persistent_buffer and cache_ranges or {},
+                        ranges = active_ranges,
                         range_expand = 7,
                         enabled = false
                     })
@@ -366,9 +371,11 @@ local function default_controller(theme, actions, snapshot, title, layout_geomet
     end
     local media = media_identity(snapshot)
     local timeline_key = media ~= nil and ValueKey(media) or nil
-    local seekbar = PlayerSelector({
-        selector = progress_value,
-        builder = function (progress)
+    local seekbar = PlayerChannelBuilder({
+        channel = 'timeline',
+        builder = function (selected)
+            local progress = type(selected) == 'table' and selected.progress or 0
+            local active_ranges = type(selected) == 'table' and merge_ranges(selected.ranges, true) or sponsors
             return Timeline({
                 key = timeline_key,
                 progress = progress,
@@ -388,7 +395,7 @@ local function default_controller(theme, actions, snapshot, title, layout_geomet
                 hover_expand = theme.seekbar_hit_expand,
                 seek_mode = theme.seekbar_keyframes and 'keyframe' or 'exact',
                 markers = markers,
-                ranges = ranges,
+                ranges = active_ranges,
                 marker_color = theme.chapter_marker_color,
                 current_marker_color = theme.chapter_marker_current_color,
                 range_color = theme.seek_range_color,
@@ -520,6 +527,7 @@ local function default_controller(theme, actions, snapshot, title, layout_geomet
         layout_geometry.time_left,
         Container({
             child = PlayerTimeDisplay({
+                channel = 'progress',
                 selector = time_value,
                 value = snapshot_number(snapshot, 'time_pos'),
                 duration = duration,
@@ -539,6 +547,7 @@ local function default_controller(theme, actions, snapshot, title, layout_geomet
         layout_geometry.time_right,
         Container({
             child = PlayerTimeDisplay({
+                channel = 'progress',
                 selector = time_value,
                 value = snapshot_number(snapshot, 'time_pos'),
                 duration = duration,

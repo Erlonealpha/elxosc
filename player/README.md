@@ -66,10 +66,15 @@ for `import_as('player')`, including disposable snapshot subscriptions.
 See [player design](../dev/design/PLAYER.md) and [host lifecycle](../dev/design/HOST.md).
 ## Local snapshot consumers
 
-`player.src.context.PlayerSelector` subscribes to selected Store values and owns
-replacement/disposal of its subscription. Without a Store association it reads the
-nearest manual PlayerProvider snapshot. Main holds its default description;
-timeline progress and time labels rebuild through local consumers. Other snapshot
-changes, theme and display dependencies retain normal rebuild behavior.
-PlayerProviderElement separates Store identity from full snapshot notification;
-full lookups upgrade dependencies, and ordinary unmount clears registrations.
+`player.src.context.PlayerSelector` and internal read-only channels
+(`PlayerStore:channel('progress' | 'timeline')`, `PlayerChannelBuilder`) subscribe to
+narrow Store state and own replacement/disposal of their subscriptions. Without a Store
+association they read the nearest manual PlayerProvider snapshot. `DefaultAppState`
+limits its AutoHide top-hover dependency to the derived top-bar visibility boolean, and
+`Main` excludes `cache_state` / `seekable_ranges` from shell rebuilds. Timeline and
+persistent progress consume the shared channels; `PlayerTimeDisplay` skips rebuilds when
+its formatted time label is unchanged while keeping local click toggles.
+`PlayerStore:patch` lets host batch observers commit incremental fields without
+re-copying unchanged nested snapshot tables while keeping public `PlayerSnapshot:copy`
+isolation intact. `PlayerProviderElement` separates Store identity from full snapshot
+notification; full lookups upgrade dependencies, and ordinary unmount clears registrations.

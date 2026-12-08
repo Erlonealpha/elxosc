@@ -15,6 +15,7 @@ local ambient_mod = require 'src.widgets.ambient'
 local text_layout_mod = require 'src.text.text_layout'
 
 local PlayerSelectorState = context_mod.PlayerSelectorState
+local PlayerProvider = context_mod.PlayerProvider
 local HoverText = hover_text_mod.HoverText
 
 local math = math
@@ -93,6 +94,7 @@ end
 
 ---@class player._PlayerTimeDisplayOptions
 ---@field selector            PlayerSelectorFunction?
+---@field channel             string?
 ---@field value               number?
 ---@field duration            number?
 ---@field show_remaining      boolean?
@@ -110,6 +112,7 @@ end
 
 ---@class player.PlayerTimeDisplay: StatefulWidget
 ---@field selector            PlayerSelectorFunction?
+---@field channel             string?
 ---@field equals?             fun(left: any?, right: any?): boolean
 ---@field value               number?
 ---@field duration            number?
@@ -134,6 +137,7 @@ function PlayerTimeDisplay:__init(options)
     self.key = options.key
     self.value = options.value
     self.selector = options.selector
+    self.channel = options.channel
     self.duration = options.duration
     self.show_remaining = options.show_remaining == true
     self.show_milliseconds = options.show_milliseconds == true
@@ -152,9 +156,12 @@ function PlayerTimeDisplay:__init(options)
 end
 
 ---@class player.PlayerTimeDisplayState: PlayerSelectorState
----@field private _time_width PlayerTimeWidth
----@field show_remaining      boolean
----@field show_milliseconds   boolean
+---@field private _time_width     PlayerTimeWidth
+---@field private _channel_name   string?
+---@field private _channel_sub    PlayerChannelSubscription?
+---@field show_remaining          boolean
+---@field show_milliseconds       boolean
+---@field private _rendered_label string?
 ---@overload fun(): self
 local PlayerTimeDisplayState = std.class.new('PlayerTimeDisplayState', PlayerSelectorState)
 
@@ -163,33 +170,18 @@ function PlayerTimeDisplayState:init_state()
     self.show_remaining = widget.show_remaining
     self.show_milliseconds = widget.show_milliseconds
     self._time_width = PlayerTimeWidth()
+    self._channel_name = nil
+    self._channel_sub = nil
+    self._rendered_label = nil
 end
 
----@param old_widget PlayerTimeDisplay
-function PlayerTimeDisplayState:did_update_widget(old_widget)
-    PlayerSelectorState.did_update_widget(self, old_widget)
-    local widget = self.widget --[[@as PlayerTimeDisplay]]
-    if old_widget.show_remaining ~= widget.show_remaining then
-        self.show_remaining = widget.show_remaining
-    end
-    if old_widget.show_milliseconds ~= widget.show_milliseconds then
-        self.show_milliseconds = widget.show_milliseconds
-    end
-end
-
----@param context Element
----@return Widget?
-function PlayerTimeDisplayState:build(context)
-    local widget = self.widget --[[@as PlayerTimeDisplay]]
-    local value = widget.value
-    if widget.selector then
-        self:read_selection(context)
-        value = self.selected
-    end
+---@param widget PlayerTimeDisplay
+---@param value  number?
+---@return string
+function PlayerTimeDisplayState:_format_label(widget, value)
     local prefix = ''
     local label
     if value == nil then
-        value = 0
         label = '--:--'
     elseif widget.toggle_mode == 'remaining' then
         if self.show_remaining then
@@ -199,9 +191,7 @@ function PlayerTimeDisplayState:build(context)
         end
         if value == nil then
             label = '--:--'
-            value = 0
-        end
-        if self.show_remaining and value > 0 then
+        elseif self.show_remaining and value > 0 then
             prefix = widget.unicode_minus and '−' or '-'
         else
             value = math.abs(value)
@@ -210,7 +200,152 @@ function PlayerTimeDisplayState:build(context)
     if label == nil then
         label = prefix .. format_time(value, self.show_milliseconds, widget.fixed)
     end
-    label = label .. widget.suffix
+    return label .. widget.suffix
+end
+
+---@param payload any?
+---@return number?
+local function channel_time_value(payload)
+    if type(payload) == 'table' then
+        return payload.time_pos
+    end
+    return type(payload) == 'number' and payload or nil
+end
+
+---@param store PlayerStore?
+function PlayerTimeDisplayState:_detach_all(store)
+    if self.subscription then
+        self.subscription:dispose()
+        self.subscription = nil
+    end
+    if self._channel_sub then
+        self._channel_sub:dispose()
+        self._channel_sub = nil
+    end
+    self.store = store
+    self._channel_name = nil
+end
+
+---@param store PlayerStore?
+function PlayerTimeDisplayState:_attach(store)
+    self:_detach_all(store)
+    if store then
+        local widget = self.widget --[[@as PlayerTimeDisplay]]
+        local channel_name = widget.channel
+        if channel_name ~= nil then
+            local channel = store:channel(channel_name)
+            self._channel_name = channel_name
+            self.snapshot = store:get()
+            self.selected = channel_time_value(channel:get())
+            self._channel_sub = channel:subscribe(function (payload)
+                if not self:is_mounted() then
+                    return
+                end
+                local current_widget = self.widget --[[@as PlayerTimeDisplay]]
+                local selected = channel_time_value(payload)
+                local next_label = self:_format_label(current_widget, selected)
+                self.selected = selected
+                self.snapshot = store:get()
+                if next_label ~= self._rendered_label then
+                    self:set_state(function ()
+                        self.selected = selected
+                        self.snapshot = store:get()
+                    end)
+                end
+            end)
+            return
+        end
+        local selector = widget.selector
+        if selector == nil then
+            return
+        end
+        self.snapshot = store:get()
+        self.selected = selector(self.snapshot)
+        self.subscription = store:subscribe_selector(selector, function (selected, _, snapshot)
+            if not self:is_mounted() then
+                return
+            end
+            local current_widget = self.widget --[[@as PlayerTimeDisplay]]
+            local next_label = self:_format_label(current_widget, selected)
+            self.selected = selected
+            self.snapshot = snapshot
+            if next_label ~= self._rendered_label then
+                self:set_state(function ()
+                    self.selected = selected
+                    self.snapshot = snapshot
+                end)
+            end
+        end, widget.equals
+        )
+    end
+end
+
+---@param old_widget PlayerTimeDisplay
+function PlayerTimeDisplayState:did_update_widget(old_widget)
+    local widget = self.widget --[[@as PlayerTimeDisplay]]
+    if old_widget.channel ~= widget.channel or old_widget.selector ~= widget.selector
+        or old_widget.equals ~= widget.equals then
+        self:_attach(self.store)
+    end
+    if old_widget.show_remaining ~= widget.show_remaining then
+        self.show_remaining = widget.show_remaining
+    end
+    if old_widget.show_milliseconds ~= widget.show_milliseconds then
+        self.show_milliseconds = widget.show_milliseconds
+    end
+end
+
+---@param context Element
+function PlayerTimeDisplayState:read_time_source(context)
+    local widget = self.widget --[[@as PlayerTimeDisplay]]
+    local channel_name = widget.channel
+    if channel_name == nil then
+        self:read_selection(context)
+        return
+    end
+    local player_element = context:find_inherited_exact(
+        PlayerProvider --[[@as std.class]]
+    ) --[[@as PlayerProviderElement?]]
+    local player = PlayerProvider.maybe_of(context)
+    local store = player and player.store or nil
+    if store and player_element then
+        player_element.dependents[context] = 'store'
+    end
+    if store ~= self.store or channel_name ~= self._channel_name or (store and self._channel_sub == nil) then
+        self:_attach(store)
+    end
+    if store then
+        self.snapshot = store:get()
+        self.selected = channel_time_value(store:channel(channel_name):get())
+    else
+        self.snapshot = player and player.snapshot or nil
+        if self.snapshot and widget.selector then
+            self.selected = widget.selector(self.snapshot)
+        elseif self.snapshot then
+            self.selected = data_mod.snapshot_number(self.snapshot, 'time_pos')
+        else
+            self.selected = nil
+        end
+    end
+end
+
+function PlayerTimeDisplayState:dispose()
+    self:_detach_all(nil)
+    self.snapshot = nil
+    self.selected = nil
+end
+
+---@param context Element
+---@return Widget?
+function PlayerTimeDisplayState:build(context)
+    local widget = self.widget --[[@as PlayerTimeDisplay]]
+    local value = widget.value
+    if widget.channel or widget.selector then
+        self:read_time_source(context)
+        value = self.selected
+    end
+    local label = self:_format_label(widget, value)
+    self._rendered_label = label
     local scope = ambient_mod.TextLayoutScope.maybe_of(context)
     local layout = scope and scope.layout or text_layout_mod.get_default()
     local width = layout and self._time_width:resolve(layout, label, widget.style) or 0

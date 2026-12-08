@@ -56,6 +56,9 @@ mpv property / host API event
 Store 以替换 Snapshot 表达状态变化，保留调用方数据。订阅按注册顺序通知，返回可幂等
 `dispose()` 的句柄。PlayerScope 挂载时订阅 Store，通过 PlayerProvider 向依赖者传播
 替换后的快照，并在 State dispose 时释放订阅。宿主观察器和扩展订阅由各自的所有者清理。
+`PlayerStore:patch(overrides)` 供宿主批次观察器和生命周期事件在 Store 内部快照上提交增量
+字段更新，在校验并深拷贝传入覆盖值的同时复用未变更的私有只读子表；公开 `PlayerSnapshot:copy()`
+仍保持独立拷贝与能力复验语义。
 
 活的只读视图保留 backing snapshot/table。正向缓存弱化 key 和 value，反向映射只弱化 key。
 LuaJIT 的弱 key 表不具备 ephemeron 语义，带强回指的 value 会阻止旧快照回收。丢弃的
@@ -73,12 +76,19 @@ loading/available/error 状态。缺失能力为 `{ status = 'unavailable' }`。
 
 ## 局部选择与重建
 
-Main 的时间/进度消费使用 player.src.context.PlayerSelector 和 PlayerProvider 的 Store 身份依赖，
-与 Main shell 的其他 snapshot 字段依赖分开。DefaultAppState 持有默认 Main 描述，
-时间变化只重建相关 Timeline/时间标签；theme、display、metadata 等仍走原依赖。
-selector 自有订阅在 Store replacement 和 dispose 时释放；手动无 Store 的
-PlayerProvider 保持完整 snapshot 回退，不绕过 Snapshot 的 readonly/复制保护。
+`DefaultAppState` 的 `main_entry` 不再对 `PlayerProvider` 建立整份快照依赖；仅在顶栏唤醒为
+`'auto'` 且未显式覆盖时通过 `PlayerSelector` 订阅由 `fullscreen`、`border`、`title_bar` 派生的
+布尔可见性。`Main` 壳层选择器不再包含 `cache_state` 和 `seekable_ranges`，连续播放进度或缓冲
+区间推进不会重建 `AutoHide` 与 `PlayerLayout`。
 
-PlayerProviderElement 区分完整 snapshot 与 store-only 依赖。store-only 目标只在 Store
-更换时因 Provider 通知重建，selected 值仍由自有 Store 订阅更新；builder 进行完整
-Provider 查询时升级为完整依赖。时间标签将此订阅复用到既有 State，保留本地 toggle。
+高频播放进度和缓冲范围通过 `PlayerStore:channel(name)` 提供的内部只读通道（`progress` 与
+`timeline`）共享单次派生与等价比较，并对齐同一次提交的 `media_generation` 与单调发布序号。
+`Timeline` 与常驻进度条通过 `PlayerChannelBuilder` 订阅通道，左右 `PlayerTimeDisplay` 订阅
+`progress` 通道且仅在格式化后的显示文本变化时触发 `set_state` 重建，保留本地点击 toggle。
+内部通道与 `PlayerSelector` 的订阅均在 Store 替换和组件 dispose 时幂等释放；手动无 Store 的
+`PlayerProvider` 保持完整快照回退，不绕过 `PlayerSnapshot` 的只读与复制保护。
+
+`PlayerProviderElement` 区分完整 snapshot 与 store-only 依赖。store-only 目标只在 Store
+更换时因 Provider 通知重建；builder 进行完整 Provider 查询时升级为完整依赖，卸载时按常规
+InheritedElement 生命周期清理登记。面向扩展的公共通道 API 当前尚未公开，扩展仍通过
+`player.get_snapshot()` 与 `player.on_update()` 读取只读快照。

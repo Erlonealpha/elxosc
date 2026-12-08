@@ -55,9 +55,10 @@ fallback 与复杂 script 边界。Tooltip 和播放器标题/时间/metadata �
 包括完整 ModernX 配置及全局快捷键兼容、字幕 `sub-pos` 避让、更多 shell 页面产品及
 idle 装饰。新产品与第三方 UI 集成应明确 capability、资源所有权和人工审阅范围。
 
-当前数据更新已有 snapshot/Store/Provider/State 链路；统一配置解析、schema 和更多
-运行时设置应复用该链路。配置或 API 数据更新不重新执行扩展源码、不重复注册资源，
-也不是新的 Widget 内容入口。见 [PLAYER.md](PLAYER.md)。
+当前数据更新已有 snapshot/Store/Provider/State 链路与内部高频只读通道（`progress`、`timeline`）；
+是否将命名只读通道公开给 Define 扩展以及统一配置解析、schema 和更多运行时设置仍为后续方向，
+需复用现有状态管线。配置或 API 数据更新不重新执行扩展源码、不重复注册资源，也不是新的
+Widget 内容入口。见 [PLAYER.md](PLAYER.md)。
 
 ## 逻辑页面与 host layers
 
