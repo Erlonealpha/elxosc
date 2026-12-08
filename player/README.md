@@ -33,8 +33,14 @@ the same classes as `player.src.*`; internal State and assembly helpers stay in 
   shrink within that template; replacement environments reset it. Candidates are
   not a universal proportional-font upper bound. Helpers retain at most 32 templates.
 - `src/layout.lua`, `geometry.lua`, `controls.lua`, `visuals.lua`, `data.lua`,
-  `description.lua`, `text_controls.lua`, `theme.lua`: default shell and media policy.
-- `src/extension_controls.lua`: appended bottom button bars and themed buttons.
+  `description.lua`, `text_controls.lua`, `theme.lua`: default shell, media policy
+  and decoupled role lookup (`PlayerTheme.role(context, role)` / `PlayerThemeData:role`
+  for `side`, `middle`, `play`, `window`, returning immutable `PlayerControlRole`).
+- `src/extension_controls.lua`: appended bottom button bars (`PlayerControlBar`,
+  reading `side` role cell size and spacing in lockstep with `geometry.lua`) and
+  `PlayerControlButton` (supporting `tooltip`, `disabled_tooltip`, `role`,
+  `style_override` and right/shift/wheel/repeat forwarding without manual
+  tooltip coordinates).
 
 The default App mounts on startup. At seal it assembles the extension contributions
 into a fresh description and updates the root. [Player Slots](../dev/design/PLAYER.md#播放器-slot) ·

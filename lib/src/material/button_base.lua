@@ -15,6 +15,7 @@ local decorated_mod = require 'src.widgets.decorated_box'
 local widget_mod = require 'src.widgets.framework'
 local state_mod = require 'src.widgets.state'
 local style_mod = require 'src.material.button_style'
+local theme_mod = require 'src.material.theme'
 local transform_widgets = require 'src.widgets.transform_box'
 local transform_box_mod = require 'src.render.transform_box'
 local decorated_box_mod = require 'src.render.decorated_box'
@@ -38,8 +39,12 @@ local Decoration = decorated_mod.Decoration
 local StatefulWidget = widget_mod.StatefulWidget
 local State = state_mod.State
 local ButtonStyle = style_mod.ButtonStyle
+local ButtonStyleOverride = style_mod.ButtonStyleOverride
+local Theme = theme_mod.Theme
 local TransformBox = transform_widgets.TransformBox
 local Size = geometry.Size
+
+local DEFAULT_BUTTON_STYLE = ButtonStyle()
 
 ---@class material._ButtonBaseOptions: material._ButtonStyleOptions
 ---@field key            any?
@@ -53,6 +58,9 @@ local Size = geometry.Size
 ---@field on_repeat      fun()?
 ---@field enabled        boolean?
 ---@field style          ButtonStyle?
+---@field style_override ButtonStyleOverride | _ButtonStyleOverrideOptions?
+---@field default_style  ButtonStyle?
+---@field theme_slot     string?
 ---@field font_size      number?
 ---@field padding        EdgeInsets?
 
@@ -60,6 +68,7 @@ local Size = geometry.Size
 ---@field widget             ButtonBase
 ---@field hovered            boolean
 ---@field pressed            boolean
+---@field _resolved_style    ButtonStyle?
 ---@field _repeat_ticker     Ticker?
 ---@field _repeat_ticks      integer
 ---@field _down_action_fired boolean
@@ -68,6 +77,7 @@ local ButtonState = std.class.new('ButtonState', State)
 function ButtonState:init_state()
     self.hovered = false
     self.pressed = false
+    self._resolved_style = nil
     self._repeat_ticker = nil
     self._repeat_ticks = 0
     self._down_action_fired = false
@@ -119,9 +129,9 @@ function ButtonState:visual_state()
 end
 
 ---@param state "normal" | "hover" | "pressed" | "disabled"
+---@param style ButtonStyle
 ---@return Decoration
-function ButtonState:_decoration(state)
-    local style = self.widget.style
+function ButtonState:_decoration(state, style)
     local shadow_color = style:shadow_for(style.elevation)
     local shadow_offset = style.elevation > 0 and Offset(0, style.elevation) or nil
     local shadow_radius = style.elevation
@@ -136,9 +146,32 @@ function ButtonState:_decoration(state)
     })
 end
 
+---@param context Element?
+---@return ButtonStyle
+function ButtonState:_resolve_style(context)
+    local button = self.widget
+    ---@type ButtonStyle
+    local resolved = button.explicit_style or button.default_style or DEFAULT_BUTTON_STYLE
+    if not button.explicit_style then
+        if context and button.theme_slot then
+            local scope = Theme.maybe_of(context)
+            local theme_override = scope and scope.data and scope.data[button.theme_slot]
+            if theme_override then
+                resolved = resolved:merge(theme_override)
+            end
+        end
+    end
+    if button.style_override then
+        resolved = resolved:merge(button.style_override)
+    end
+    self._resolved_style = resolved
+    return resolved
+end
+
 ---@param gesture RenderGesture
 function ButtonState:_update_visual(gesture)
     local button = self.widget
+    local style = self._resolved_style or button.style
     self.hovered = gesture.hovered
     self.pressed = gesture.pressed
     if not self.pressed then
@@ -150,16 +183,16 @@ function ButtonState:_update_visual(gesture)
     if not std.isinstance(transform, RenderTransformBox) then
         return
     end
-    local factor = state == 'hover' and button.style.hover_scale or 1
+    local factor = state == 'hover' and style.hover_scale or 1
     transform:set_scale(Size(factor, factor))
     local visual_children = transform:children()
     local decorated = visual_children[1]
     if std.isinstance(decorated, RenderDecoratedBox) then
-        decorated:set_decoration(self:_decoration(state))
+        decorated:set_decoration(self:_decoration(state, style))
     end
-    local foreground = button.style:foreground_for(state)
-    local shadow_color = state == 'hover' and button.style.hover_shadow_color or nil
-    local shadow_radius = shadow_color and button.style.hover_shadow_radius or nil
+    local foreground = style:foreground_for(state)
+    local shadow_color = state == 'hover' and style.hover_shadow_color or nil
+    local shadow_radius = shadow_color and style.hover_shadow_radius or nil
     ---@param node RenderObject
     local function update_text(node)
         if std.isinstance(node, RenderText) then
@@ -173,21 +206,22 @@ function ButtonState:_update_visual(gesture)
     update_text(transform)
 end
 
+---@param context Element?
 ---@return Widget
-function ButtonState:build()
+function ButtonState:build(context)
     local button = self.widget
-    local style = button.style
+    local style = self:_resolve_style(context)
     local state = self:visual_state()
     local child = button.child
     if not child then
         child = Text(button.label or '', {
             style = TextStyle({
                 font_size = button.font_size or 16,
-                color = style.foreground_color
+                color = style:foreground_for(state)
             })
         })
     end
-    local decoration = self:_decoration(state)
+    local decoration = self:_decoration(state, style)
     local body = Container({
         child = child,
         padding = style.padding or EdgeInsets.symmetric(12, 6),
@@ -260,6 +294,10 @@ end
 ---@field on_repeat      fun()?
 ---@field enabled        boolean
 ---@field style          ButtonStyle
+---@field explicit_style ButtonStyle?
+---@field style_override ButtonStyleOverride?
+---@field default_style  ButtonStyle
+---@field theme_slot     string?
 ---@field font_size      number?
 ---@overload fun(options: _ButtonBaseOptions?): self
 local ButtonBase = std.class.new('ButtonBase', StatefulWidget)
@@ -276,7 +314,12 @@ function ButtonBase:__init(options)
     self.soft_repeat = options.soft_repeat == true
     self.on_repeat = options.on_repeat
     self.enabled = options.enabled ~= false
-    self.style = options.style or ButtonStyle()
+    self.default_style = options.default_style or DEFAULT_BUTTON_STYLE
+    self.theme_slot = options.theme_slot
+    self.explicit_style = options.style
+    self.style_override = options.style_override ~= nil and ButtonStyle.override(options.style_override) or nil
+    local base_style = self.explicit_style or self.default_style
+    self.style = self.style_override and base_style:merge(self.style_override) or base_style
     self.font_size = options.font_size
 end
 

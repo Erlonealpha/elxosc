@@ -6,6 +6,9 @@ other sources directly; they do not load collectors, Material, player or Define.
 
 - `framework.lua`, `element.lua`, `state.lua` own immutable descriptions,
   reconciliation and lifecycle. Each class has one defining source.
+  `RenderObjectElement` passes itself as `BuildContext` to `create_render_object`
+  and `update_render_object` inside the build phase so `RenderObjectWidget`s can
+  depend on `InheritedWidget`s and update in place when themes change.
 - `binding.lua`, `widgets_binding.lua`, `build_owner.lua`, `build_scope.lua`
   connect the shared Binding composition to independently owned trees.
   BuildOwner invalidates registered traversal caches immediately on mount,
@@ -35,7 +38,11 @@ other sources directly; they do not load collectors, Material, player or Define.
   without changing the displayed paragraph; it must return a finite non-negative value.
   Finite bounds_width minus margins supplies the preparation width, so an explicit
   wrapping/ellipsis style is resolved before paint. Changing these bounds renews
-  the prepared paragraph; default Tooltip styles remain unwrapped.
+  the prepared paragraph; default Tooltip styles remain unwrapped. When
+  `anchor_left`/`anchor_top`/`bounds_width`/`bounds_height` are omitted inside
+  an `Overlay`, Tooltip derives logical anchor coordinates and viewport bounds
+  from `OverlayPortal` (`paint_transform_to` + `overlay.size`) for paint-only
+  edge clamping and top-edge flipping.
 - Text passes TextStyle.max_lines/overflow to layout. Clip/ellipsis crop a naturally
   overflowing constrained box; Text.clip remains the explicit width-only option.
 - Icon owns nominal glyph layout and paint offsets. Its bundled font default is

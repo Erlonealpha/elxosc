@@ -13,6 +13,14 @@ local copy_options = base.copy_options
 local Color = color.Color
 local EdgeInsets = geometry.EdgeInsets
 
+local DEFAULT_STYLE = ButtonStyle({
+    foreground_color = Color.rgba255(235, 235, 235),
+    hover_color = Color.rgba255(55, 55, 55),
+    pressed_color = Color.rgba255(75, 75, 75),
+    radius = 20,
+    padding = EdgeInsets.all(8)
+})
+
 ---@class material._IconButtonOptions: material._ButtonBaseOptions
 ---@field icon   Widget?
 ---@field radius number?
@@ -25,14 +33,12 @@ function IconButton:__init(options)
     options = options or {}
     local config = copy_options(options)
     config.child = config.child or config.icon
-    config.style = config.style
-        or ButtonStyle({
-            foreground_color = Color.rgba255(235, 235, 235),
-            hover_color = Color.rgba255(55, 55, 55),
-            pressed_color = Color.rgba255(75, 75, 75),
-            radius = config.radius or 20,
-            padding = config.padding or EdgeInsets.all(8)
-        })
+    config.default_style = DEFAULT_STYLE
+    config.theme_slot = 'icon_button_theme'
+    if config.radius ~= nil or config.padding ~= nil then
+        local direct = ButtonStyle.override({ radius = config.radius, padding = config.padding })
+        config.style_override = config.style_override and direct:merge(config.style_override) or direct
+    end
     ButtonBase.__init(self, config)
 end
 

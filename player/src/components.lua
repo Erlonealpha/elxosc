@@ -27,6 +27,7 @@ local M = {
     PlayerDescriptionLayer = layout_mod.PlayerDescriptionLayer,
     PlayerTheme = theme_mod.PlayerTheme,
     PlayerThemeData = theme_mod.PlayerThemeData,
+    PlayerControlRole = theme_mod.PlayerControlRole,
     PlayerControlBar = controls_mod.PlayerControlBar,
     PlayerControlButton = controls_mod.PlayerControlButton,
     PlayerTimeDisplay = text_mod.PlayerTimeDisplay,

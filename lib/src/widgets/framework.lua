@@ -129,13 +129,15 @@ end
 ---@overload fun(key: any?): self
 local RenderObjectWidget = std.class.new('RenderObjectWidget', Widget)
 
+---@param context Element?
 ---@return RenderObject
-function RenderObjectWidget:create_render_object()
+function RenderObjectWidget:create_render_object(context)
     raise(std.NotImplementedError(string.format('%s must implement create_render_object', tostring(self))))
 end
 
 ---@param render_object RenderObject
-function RenderObjectWidget:update_render_object(render_object) end
+---@param context       Element?
+function RenderObjectWidget:update_render_object(render_object, context) end
 
 ---@class LeafRenderObjectWidget: RenderObjectWidget
 ---@overload fun(key: any?): self

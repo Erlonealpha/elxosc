@@ -684,7 +684,9 @@ end
 ---@param owner  BuildOwner
 function RenderObjectElement:mount(parent, owner)
     std.super(RenderObjectElement, self, Element).mount(self, parent, owner)
-    self.render_object = self.widget:create_render_object()
+    self.render_object = self:_run_in_phase('build', function ()
+        return self.widget:create_render_object(self)
+    end)
     if owner and owner.render_owner then
         self.render_object:_set_owner(owner.render_owner)
     end
@@ -693,7 +695,9 @@ end
 ---@param new_widget RenderObjectWidget
 function RenderObjectElement:update(new_widget)
     self.widget = new_widget
-    new_widget:update_render_object(self.render_object)
+    self:_run_in_phase('build', function ()
+        new_widget:update_render_object(self.render_object, self)
+    end)
 end
 
 ---@return RenderObject?
@@ -718,6 +722,11 @@ end
 function RenderObjectElement:rebuild()
     self:_assert_can_build()
     self.dirty = false
+    if self.render_object then
+        self:_run_in_phase('build', function ()
+            self.widget:update_render_object(self.render_object, self)
+        end)
+    end
     self:sync_render_children()
 end
 

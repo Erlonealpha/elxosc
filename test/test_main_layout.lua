@@ -1004,3 +1004,95 @@ F.test('DefaultApp top hover policy falls back cleanly with a manual store-free 
     F.eq(auto_hide_el.widget.top_hover_enabled, true, 'manual provider update toggles top hover policy')
     binding:dispose()
 end)
+
+F.test(
+    'PlayerTheme.role, PlayerControlButton and PlayerControlBar share decoupled role styles and cell geometry',
+    function ()
+        local Color = require('src.foundation.color').Color
+        local TextStyle = require('src.text.text_style').TextStyle
+        local player_theme_mod = require 'player.src.theme'
+        local PlayerTheme = player_theme_mod.PlayerTheme
+        local PlayerThemeData = player_theme_mod.PlayerThemeData
+        local ext_controls = require 'player.src.extension_controls'
+        local PlayerControlButton = ext_controls.PlayerControlButton
+        local PlayerControlBar = ext_controls.PlayerControlBar
+        local PlayerTooltip = require('player.src.tooltip').PlayerTooltip
+        local Offset = require('src.foundation.geometry').Offset
+        local geometry_mod = require 'player.src.geometry'
+
+        local custom_side = Color.rgba255(100, 220, 180)
+        local custom_hover = Color.rgba255(255, 180, 60)
+        local custom_tip = TextStyle({ font_size = 16, color = Color.rgba255(240, 240, 180), wrap = false })
+        local theme_data = PlayerThemeData({
+            side_button_color = custom_side,
+            side_button_size = 26,
+            side_button_cell_size = 28,
+            side_button_spacing = 12,
+            hover_color = custom_hover,
+            tooltip_style = custom_tip
+        })
+
+        local side_role = theme_data:role('side')
+        local middle_role = theme_data:role('middle')
+        local play_role = theme_data:role('play')
+        local window_role = theme_data:role('window')
+        F.eq(side_role.icon_color, custom_side, 'side role uses side_button_color')
+        F.eq(side_role.cell_width, 28, 'side role uses side_button_cell_size')
+        F.eq(side_role.spacing, 12, 'side role uses side_button_spacing')
+        F.eq(middle_role.cell_width, 30, 'middle role is independent of side')
+        F.eq(play_role.cell_width, 45, 'play role is independent of side')
+        F.eq(window_role.style.hover_scale, 1, 'window role disables hover_scale')
+        ---@type any
+        local bad_role = 'unknown'
+        F.raises(function () theme_data:role(bad_role) end, 'PlayerTheme.role', 'invalid role rejected')
+
+        -- geometry_for uses matching cell_size and spacing for extension bars
+        local layout_geo = geometry_mod.geometry_for('original', 1280, 720, {
+            side_button_cell_size = 28,
+            side_button_spacing = 12,
+            right_control_count = 2
+        })
+        F.eq(layout_geo.right.right_controls:width(), 28 + 40, 'geometry right bar width matches cell + step')
+        F.eq(layout_geo.right.right_controls:height(), 28, 'geometry right bar height matches cell')
+
+        local right_clicks, wheels = 0, 0
+        local owner, binding = mount(WidgetsApp({
+                child = PlayerTheme({
+                    data = theme_data,
+                    child = PlayerControlBar({
+                        children = {
+                            PlayerControlButton({
+                                icon = 'settings',
+                                tooltip = 'Extension Action',
+                                on_click = function () end,
+                                on_right_click = function () right_clicks = right_clicks + 1 end,
+                                on_wheel = function (delta) wheels = wheels + delta end
+                            }),
+                            PlayerControlButton({
+                                icon = 'info',
+                                enabled = false,
+                                disabled_tooltip = 'Currently Disabled'
+                            })
+                        }
+                    })
+                })
+            }))
+        local tip_el = find_widget_element(binding.root_element, PlayerTooltip)
+        F.ok(tip_el ~= nil, 'PlayerControlButton wraps tooltip automatically without coordinates')
+        F.eq(tip_el.widget.text, 'Extension Action', 'tooltip text forwarded')
+        F.eq(tip_el.widget.style, custom_tip, 'tooltip inherits PlayerThemeData.tooltip_style')
+
+        -- Verify right-click and wheel forwarding on first button
+        local regions = owner:pointer_regions()
+        F.ok(#regions > 0, 'extension button registers pointer region')
+        local hit = regions[1].rect
+        local center = Offset((hit.left + hit.right) / 2, (hit.top + hit.bottom) / 2)
+        owner:dispatch_pointer('down', center, 'right')
+        owner:dispatch_pointer('up', center, 'right')
+        owner:dispatch_pointer('wheel', center, 1)
+        F.eq(right_clicks, 1, 'PlayerControlButton forwards on_right_click')
+        F.eq(wheels, 1, 'PlayerControlButton forwards on_wheel')
+        F.ok(find_widget_element(binding.root_element, PlayerControlButton) ~= nil, 'PlayerControlButton mounted')
+        binding:dispose()
+    end
+)

@@ -125,6 +125,7 @@ export('material.progress_indicator', require 'src.material.progress_indicator')
 export('material.slider', require 'src.material.slider')
 export('material.text_button', require 'src.material.text_button')
 export('material.theme', require 'src.material.theme')
+export('material.tooltip', require 'src.material.tooltip')
 
 ---@return export.Package<export.Exports>[]
 function M.collect()

@@ -7,7 +7,7 @@ local host_define = require 'host.mpv_define'
 
 F.section('modules: library layout and source aliases')
 
-F.test('source path spellings reuse modules and canonical classes', function()
+F.test('source path spellings reuse modules and canonical classes', function ()
     local keys = require 'src.foundation.key'
     -- EmmyLua's file resolver does not run the custom Lua package searcher.
     ---@diagnostic disable-next-line: unresolved-require
@@ -26,37 +26,75 @@ F.test('source path spellings reuse modules and canonical classes', function()
     F.eq(require('src.render'), require('render'), 'render init uses collector')
 end)
 
-F.test('removed module paths have no runtime fallback', function()
-    for _, name in ipairs({ 'widget', 'widget.widgets', 'widget.widgets.slider',
-        'src.widget', 'src.widget.widget', 'src.widget.widgets.text', 'src.widget.ambient',
-        'src.widget.player_context', 'src.widget.actions', 'src.widget.player.timeline',
-        'src.widget.dsl', 'src.widget.bind', 'src.widget.slot', 'src.render.timeline',
-        'extension.define', 'extension.modules', 'extension.sandbox', 'main_layout', 'player_context' }) do
+F.test('removed module paths have no runtime fallback', function ()
+    for _, name in ipairs({
+        'widget',
+        'widget.widgets',
+        'widget.widgets.slider',
+        'src.widget',
+        'src.widget.widget',
+        'src.widget.widgets.text',
+        'src.widget.ambient',
+        'src.widget.player_context',
+        'src.widget.actions',
+        'src.widget.player.timeline',
+        'src.widget.dsl',
+        'src.widget.bind',
+        'src.widget.slot',
+        'src.render.timeline',
+        'extension.define',
+        'extension.modules',
+        'extension.sandbox',
+        'main_layout',
+        'player_context'
+    }) do
         local ok, err = pcall(require, name)
         F.eq(ok, false, 'removed require: ' .. name)
-        F.ok(tostring(err):find("module '" .. name .. "' not found", 1, true) ~= nil,
-            'removed path reports missing module: ' .. name)
+        F.ok(
+            tostring(err):find("module '" .. name .. "' not found", 1, true) ~= nil,
+            'removed path reports missing module: ' .. name
+        )
     end
 end)
 
-F.test('every library layer exposes canonical members without mp', function()
-    for _, name in ipairs({ 'foundation', 'painting', 'text', 'layout', 'render',
-        'animation', 'scheduler', 'widgets', 'backends', 'material', 'player' }) do
+F.test('every library layer exposes canonical members without mp', function ()
+    for _, name in ipairs({
+        'foundation',
+        'painting',
+        'text',
+        'layout',
+        'render',
+        'animation',
+        'scheduler',
+        'widgets',
+        'backends',
+        'material',
+        'player'
+    }) do
         F.eq(type(require(name)), 'table', 'library entry: ' .. name)
     end
-    F.eq(require('render').RenderStack, require('src.render.stack').RenderStack,
-        'render member identity')
-    F.eq(require('widgets').Text, require('src.widgets.text').Text,
-        'widget member identity')
-    F.eq(require('material').Slider, require('src.material.slider').Slider,
-        'material uses canonical control')
+    F.eq(require('render').RenderStack, require('src.render.stack').RenderStack, 'render member identity')
+    F.eq(require('widgets').Text, require('src.widgets.text').Text, 'widget member identity')
+    F.eq(require('material').Slider, require('src.material.slider').Slider, 'material uses canonical control')
     F.eq(rawget(require('material'), 'bind'), nil, 'material excludes registry helper')
 end)
 
-F.test('framework collectors do not attach registered source modules', function()
+F.test('framework collectors do not attach registered source modules', function ()
     local packages = require('host.package_catalog').collect()
-    for _, name in ipairs({ 'foundation', 'painting', 'text', 'layout', 'render',
-        'animation', 'scheduler', 'widgets', 'backends', 'material', 'player', 'define' }) do
+    for _, name in ipairs({
+        'foundation',
+        'painting',
+        'text',
+        'layout',
+        'render',
+        'animation',
+        'scheduler',
+        'widgets',
+        'backends',
+        'material',
+        'player',
+        'define'
+    }) do
         local exports = require(name)
         local attached = {}
         for _, package in ipairs(packages) do
@@ -70,10 +108,8 @@ F.test('framework collectors do not attach registered source modules', function(
         end
         F.eq(#attached, 0, name .. ' attached modules: ' .. table.concat(attached, '; '))
     end
-    F.eq(require('foundation').Anchor, require('src.foundation.anchor').Anchor,
-        'named anchor values remain public')
-    F.eq(require('animation').Curves, require('src.animation.curve').Curves,
-        'named curve values remain public')
+    F.eq(require('foundation').Anchor, require('src.foundation.anchor').Anchor, 'named anchor values remain public')
+    F.eq(require('animation').Curves, require('src.animation.curve').Curves, 'named curve values remain public')
     F.eq(require('player').PlayerIcons, require('player.src.icon_map'), 'named player icon API retained')
     F.eq(rawget(require('define'), 'sandbox'), nil, 'Define does not attach its sandbox source table')
     F.eq(require('define').new_env, require('define.src.sandbox').new_env, 'sandbox members collected')
@@ -82,12 +118,14 @@ F.test('framework collectors do not attach registered source modules', function(
     F.eq(rawget(require('material'), 'normalize'), nil, 'Material selects controls from numeric source modules')
 end)
 
-F.test('multi-level imports preserve protocol names and namespace protection', function()
+F.test('multi-level imports preserve protocol names and namespace protection', function ()
     local registry = modules_mod.ModuleRegistry()
     host_define.install_modules(registry, require('player.src.context').PlayerStore())
     local session = require('define.src.session').DefineSession({ modules = registry })
     session:define_start()
-    session:define('nested', [[
+    session:define(
+        'nested',
+        [[
         stack = import_as('render.stack')
         slider = import_as('material.slider')
         render = import_as('render')
@@ -103,7 +141,8 @@ F.test('multi-level imports preserve protocol names and namespace protection', f
         import('define.bind')
         same_stack = stack.RenderStack == RenderStack
         control = slider.Slider({ value = 0.5 })
-    ]])
+    ]]
+    )
     local env = session:env_for('nested')
     F.ok(env.same_stack, 'flat and local imports share classes')
     F.eq(env.render.RenderStack, env.stack.RenderStack, 'integrated and source import member identity')
@@ -111,22 +150,25 @@ F.test('multi-level imports preserve protocol names and namespace protection', f
     F.eq(env.material.Text, env.widgets.Text, 'material reexports basic widgets')
     F.eq(env.render.stack, nil, 'render import does not attach the stack module')
     F.eq(env.widgets.widgets, nil, 'widget import does not attach the controls module')
-    F.eq(env.control.__class, require('src.material.slider').Slider,
-        'deep package constructs canonical widget')
+    F.eq(env.control.__class, require('src.material.slider').Slider, 'deep package constructs canonical widget')
     F.eq(env.organized_text, require('widgets').Text, 'framework export tool available to extensions')
     F.eq(env.player_context.PlayerStore, require('player.src.context').PlayerStore, 'canonical context package')
     F.eq(env.painting.Canvas, require('src.painting.canvas').Canvas, 'lower-level framework import')
     F.eq(env.Canvas, nil, 'local imports do not inject environment fields')
-    F.raises(function() registry:import_as('player_context', 'nested') end, 'ImportError', 'legacy context name removed')
+    F.raises(
+        function () registry:import_as('player_context', 'nested') end, 'ImportError', 'legacy context name removed'
+    )
     F.eq(env.bind, session.api.bind, 'deep import retains Define bind')
-    F.raises(function() registry:publish('render.stack', {}) end, 'protected', 'registered child')
-    F.raises(function() registry:publish('render.unregistered', {}) end, 'protected', 'protected parent')
-    F.raises(function() registry:import_as('render.missing', 'nested') end, 'ImportError', 'unknown child')
-    F.raises(function() registry:import_as('render.stack.RenderStack', 'nested') end,
-        'ImportError', 'module resolution does not traverse arbitrary export fields')
+    F.raises(function () registry:publish('render.stack', {}) end, 'protected', 'registered child')
+    F.raises(function () registry:publish('render.unregistered', {}) end, 'protected', 'protected parent')
+    F.raises(function () registry:import_as('render.missing', 'nested') end, 'ImportError', 'unknown child')
+    F.raises(
+        function () registry:import_as('render.stack.RenderStack', 'nested') end, 'ImportError',
+        'module resolution does not traverse arbitrary export fields'
+    )
 end)
 
-F.test('flat widget and material collectors preserve owning members and boundaries', function()
+F.test('flat widget and material collectors preserve owning members and boundaries', function ()
     local widgets = require 'widgets'
     local material = require 'material'
     F.eq(require('src.widgets'), widgets, 'widget source alias uses collector')
@@ -134,11 +176,29 @@ F.test('flat widget and material collectors preserve owning members and boundari
     for name, member in pairs(widgets) do
         F.eq(material[name], member, 'material reexport: ' .. name)
     end
-    for _, name in ipairs({ 'Theme', 'ThemeData', 'Button', 'ButtonBase', 'ButtonStyle',
-        'ElevatedButton', 'OutlinedButton', 'TextButton', 'IconButton', 'Slider', 'LinearProgressIndicator' }) do
+    for _, name in ipairs({
+        'Theme',
+        'ThemeData',
+        'Button',
+        'ButtonBase',
+        'ButtonStyle',
+        'ButtonStyleOverride',
+        'SliderThemeData',
+        'ProgressIndicatorThemeData',
+        'TooltipThemeData',
+        'ElevatedButton',
+        'OutlinedButton',
+        'TextButton',
+        'IconButton',
+        'Slider',
+        'LinearProgressIndicator',
+        'MaterialTooltip'
+    }) do
         F.eq(rawget(widgets, name), nil, 'base widgets exclude ' .. name)
         F.ok(rawget(material, name) ~= nil, 'material owns ' .. name)
     end
+    F.eq(material.Tooltip, require('src.widgets.tooltip').Tooltip, 'material preserves basic Tooltip identity')
+    F.eq(material.MaterialTooltip, require('src.material.tooltip').MaterialTooltip, 'MaterialTooltip identity')
     local registry = modules_mod.ModuleRegistry()
     host_define.install_modules(registry, require('player.src.context').PlayerStore())
     ---@type elxosc.mod.src.widgets.framework
@@ -151,26 +211,33 @@ F.test('flat widget and material collectors preserve owning members and boundari
     F.eq(theme.Theme, material.Theme, 'theme subpackage')
     F.eq(icons.MaterialSymbols, material.MaterialSymbols, 'font resource identity')
     for _, name in ipairs({ 'widget', 'widget.widgets', 'widget.widgets.slider' }) do
-        F.raises(function() registry:import_as(name, 'consumer') end, 'ImportError', 'removed package ' .. name)
+        F.raises(function () registry:import_as(name, 'consumer') end, 'ImportError', 'removed package ' .. name)
     end
 end)
 
-F.test('static Define collector imports preserve protocol publication and retry behavior', function()
+F.test('static Define collector imports preserve protocol publication and retry behavior', function ()
     local registry = modules_mod.ModuleRegistry()
     host_define.install_modules(registry, require('player.src.context').PlayerStore())
     local session = require('define.src.session').DefineSession({ modules = registry })
     local protocol = session.api.bind
     session:define_start()
-    F.raises(function() session:define('organized', [[
+    F.raises(function ()
+        session:define(
+            'organized',
+            [[
         import('define')
         local organizer = import_as('export').new()
         organizer.export('organized.controls', { marker = false, Text = import_as('widgets.text').Text })
         local packages = organizer.collect()
         mod(packages[1].name, packages[1].exports)
         mod('render.forbidden', {})
-    ]]) end, 'protected', 'failed organization payload')
+    ]]
+        )
+    end, 'protected', 'failed organization payload')
     F.eq(registry:has('organized.controls'), false, 'failed payload does not publish organized descriptors')
-    session:define('organized', [[
+    session:define(
+        'organized',
+        [[
         import('define')
         local organizer = import_as('export').new()
         organizer.export('organized.controls', { marker = false, Text = import_as('widgets.text').Text })
@@ -178,7 +245,8 @@ F.test('static Define collector imports preserve protocol publication and retry 
         mod(packages[1].name, packages[1].exports)
         local_controls = import_as('organized.controls')
         bind('slot', local_controls.Text('organized'))
-    ]])
+    ]]
+    )
     local env = session:env_for('organized')
     F.eq(env.bind, protocol, 'collector import keeps scope-aware bind')
     F.eq(env.mod, session.api.mod, 'collector import keeps transaction-aware publication')
@@ -188,7 +256,7 @@ F.test('static Define collector imports preserve protocol publication and retry 
     F.ok(registry:has('organized.controls'), 'successful retry publishes through mod')
 end)
 
-F.test('application packages share canonical classes and stay outside framework collectors', function()
+F.test('application packages share canonical classes and stay outside framework collectors', function ()
     local player = require 'player'
     local define = require 'define'
     local widget = require 'widgets'
@@ -200,8 +268,17 @@ F.test('application packages share canonical classes and stay outside framework 
     F.eq(require('player/src/context.lua'), require('player.src.context'), 'player slash alias')
     ---@diagnostic disable-next-line: unresolved-require
     F.eq(require('define/src/slot.lua'), require('define.src.slot'), 'Define slash alias')
-    for _, name in ipairs({ 'PlayerStore', 'HostActions', 'AutoHide', 'Timeline', 'SlotSpec',
-        'SlotWrap', 'new_widget', 'new_state', 'bind' }) do
+    for _, name in ipairs({
+        'PlayerStore',
+        'HostActions',
+        'AutoHide',
+        'Timeline',
+        'SlotSpec',
+        'SlotWrap',
+        'new_widget',
+        'new_state',
+        'bind'
+    }) do
         F.eq(rawget(widget, name), nil, 'framework excludes ' .. name)
         F.eq(rawget(require('material'), name), nil, 'material excludes ' .. name)
     end

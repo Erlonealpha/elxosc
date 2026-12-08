@@ -8,12 +8,30 @@ local dataclass = require 'elxlibs.dataclass'
 local widget_mod = require 'src.widgets.framework'
 local slider_mod = require 'src.render.slider'
 local color_mod = require 'src.foundation.color'
+local theme_mod = require 'src.material.theme'
 
 local Color = color_mod.Color
+local Theme = theme_mod.Theme
 local pairs = pairs
 
 local LeafRenderObjectWidget = widget_mod.LeafRenderObjectWidget
 local RenderSlider = slider_mod.RenderSlider
+
+local VISUAL_KEYS = {
+    active_color = true,
+    inactive_color = true,
+    secondary_active_color = true,
+    thumb_color = true,
+    disabled_active_color = true,
+    disabled_inactive_color = true,
+    disabled_thumb_color = true,
+    overlay_color = true,
+    height = true,
+    track_height = true,
+    track_inset = true,
+    thumb_radius = true,
+    overlay_radius = true
+}
 
 ---@class material._SliderOptions: _SliderInputOptions
 ---@field active_color            Color?
@@ -31,11 +49,19 @@ local RenderSlider = slider_mod.RenderSlider
 ---@field overlay_radius          number? default 20
 
 ---@param options _SliderOptions?
+---@param theme   SliderThemeData?
 ---@return _RenderSliderOptions
-local function normalize(options)
+local function normalize(options, theme)
     local config = {}
     for name, value in pairs(options or {}) do
         config[name] = value
+    end
+    if theme ~= nil then
+        for name in pairs(VISUAL_KEYS) do
+            if config[name] == nil and theme[name] ~= nil then
+                config[name] = theme[name]
+            end
+        end
     end
     local active = config.active_color or Color.rgba255(70, 150, 240)
     local defaults = {
@@ -68,25 +94,44 @@ local function normalize(options)
 end
 
 ---@class material.Slider: LeafRenderObjectWidget, _RenderSliderOptions
+---@field _raw_options _SliderOptions
 ---@overload fun(options?: _SliderOptions): self
 local Slider = std.class.new('Slider', LeafRenderObjectWidget)
 
 ---@param options _SliderOptions?
 function Slider:__init(options)
+    local raw = {}
+    for name, value in pairs(options or {}) do
+        raw[name] = value
+    end
     local config = normalize(options)
     for name, value in pairs(config) do
         self[name] = value
     end
+    self._raw_options = raw
 end
 
+---@param context Element?
+---@return _RenderSliderOptions
+function Slider:_resolve_options(context)
+    local scope = context and Theme.maybe_of(context) or nil
+    local slider_theme = scope and scope.data and scope.data.slider_theme or nil
+    if slider_theme == nil then
+        return self
+    end
+    return normalize(self._raw_options, slider_theme)
+end
+
+---@param context Element?
 ---@return RenderSlider
-function Slider:create_render_object()
-    return RenderSlider(self)
+function Slider:create_render_object(context)
+    return RenderSlider(self:_resolve_options(context))
 end
 
 ---@param render_object RenderSlider
-function Slider:update_render_object(render_object)
-    render_object:configure(self)
+---@param context       Element?
+function Slider:update_render_object(render_object, context)
+    render_object:configure(self:_resolve_options(context))
 end
 
 ---@class mod.src.material.slider

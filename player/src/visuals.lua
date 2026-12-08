@@ -139,22 +139,10 @@ end
 ---@param foreground_color       Color?
 ---@return material.ButtonStyle
 local function control_style(theme, hover_foreground_color, foreground_color)
-    local foreground = foreground_color or theme.side_button_color
-    return ButtonStyle({
-        background_color = ColorTransparent,
-        hover_color = ColorTransparent,
-        pressed_color = ColorTransparent,
-        disabled_color = ColorTransparent,
-        foreground_color = foreground,
-        hover_foreground_color = hover_foreground_color or theme.hover_color,
-        pressed_foreground_color = theme.held_color,
-        disabled_foreground_color = Color(foreground.r, foreground.g, foreground.b, foreground.a * 40 / 255),
-        hover_shadow_color = hover_foreground_color or theme.hover_color,
-        hover_shadow_radius = theme.button_glow_amount,
-        padding = EdgeInsets.zero(),
-        radius = 0,
-        hover_scale = theme.hover_scale
-    })
+    if hover_foreground_color == nil and foreground_color == nil then
+        return theme:role('side').style
+    end
+    return theme:_role_button_style(foreground_color or theme.side_button_color, hover_foreground_color, true)
 end
 
 ---@param theme           PlayerThemeData
@@ -257,20 +245,19 @@ end
 ---@return Widget
 ---@param snapshot PlayerSnapshot?
 local function default_window_controls(theme, actions, snapshot)
+    local window_role = theme:role('window')
     ---@param name        string
     ---@param icon_name   ModernXIconName
     ---@param action_name string
     ---@param hover_color Color?
     ---@return Widget
     local function control(name, icon_name, action_name, hover_color)
-        local item = Rect.from_ltwh(0, 0, theme.window_control_width, theme.window_control_height)
-        local style = control_style(theme, hover_color or theme.window_control_color, theme.window_control_color)
-        style.hover_scale = 1
-        style.hover_shadow_color = nil
-        style.hover_shadow_radius = 0
+        local item = Rect.from_ltwh(0, 0, window_role.cell_width, window_role.cell_height)
+        local style = hover_color and window_role.style:merge({ hover_foreground_color = hover_color })
+            or window_role.style
         return icon_control(
-            theme, actions, name, action_name, icon_name, item, theme.window_control_size, theme.window_control_color,
-            nil, style
+            theme, actions, name, action_name, icon_name, item, window_role.icon_size, window_role.icon_color, nil,
+            style
         )
     end
     return Stack({

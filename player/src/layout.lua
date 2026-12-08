@@ -134,6 +134,8 @@ function PlayerLayout:build(context)
         progress_bar_height = self.theme.progress_bar_height,
         persistent_progress_height = self.theme.persistent_progress_height,
         volume_width = self.theme.volume_width,
+        side_button_cell_size = self.theme.side_button_cell_size,
+        side_button_spacing = self.theme.side_button_spacing,
         left_control_count = self.left_controls and self.left_controls:control_count() or 0,
         right_control_count = self.right_controls and self.right_controls:control_count() or 0,
         jump_buttons = self.theme.jump_buttons and not self.theme.compact_mode,

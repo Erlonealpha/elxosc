@@ -7,6 +7,9 @@
 local std = require 'elxlibs.std'
 local dataclass = require 'elxlibs.dataclass'
 local color_mod = require 'src.foundation.color'
+local geometry_mod = require 'src.foundation.geometry'
+local text_style_mod = require 'src.text.text_style'
+local button_style_mod = require 'src.material.button_style'
 local widget_mod = require 'src.widgets.framework'
 
 local math = math
@@ -14,11 +17,54 @@ local pairs = pairs
 local type = type
 
 local Color = color_mod.Color
+local EdgeInsets = geometry_mod.EdgeInsets
+local TextStyle = text_style_mod.TextStyle
+local ButtonStyle = button_style_mod.ButtonStyle
 local InheritedWidget = widget_mod.InheritedWidget
 local raise = std.raise
 
+local COLOR_TRANSPARENT = Color.rgba255(0, 0, 0, 0)
+local DEFAULT_TOOLTIP_STYLE = TextStyle({
+    font_size = 18,
+    color = Color.rgba255(255, 255, 255),
+    outline_width = 0.5,
+    outline_color = Color.rgba255(0, 0, 0),
+    blur_radius = 1,
+    wrap = false
+})
+
 ---@class mod.player.src.theme
 local M = {}
+
+---@alias player.PlayerControlRoleName
+--- | 'side'
+--- | 'middle'
+--- | 'play'
+--- | 'window'
+
+---@class player.PlayerControlRole: std.object
+---@field name          PlayerControlRoleName
+---@field style         material.ButtonStyle
+---@field icon_size     number
+---@field icon_color    Color
+---@field cell_width    number
+---@field cell_height   number
+---@field spacing       number
+---@field tooltip_style TextStyle
+---@overload fun(options: table): self
+local PlayerControlRole = std.class.new('PlayerControlRole')
+
+---@param options table
+function PlayerControlRole:__init(options)
+    self.name = options.name
+    self.style = options.style
+    self.icon_size = options.icon_size
+    self.icon_color = options.icon_color
+    self.cell_width = options.cell_width
+    self.cell_height = options.cell_height
+    self.spacing = options.spacing
+    self.tooltip_style = options.tooltip_style
+end
 
 ---@alias player.PlayerLayoutOption
 --- | 'original'
@@ -131,7 +177,10 @@ end
 ---@field playpause_size               number?
 ---@field middle_button_size           number?
 ---@field side_button_size             number?
+---@field side_button_cell_size        number?
+---@field side_button_spacing          number?
 ---@field window_control_size          number?
+---@field tooltip_style                TextStyle?
 ---@field seekbar_height               number?
 ---@field progress_bar_height          number?
 ---@field persistent_progress_height   number?
@@ -224,7 +273,10 @@ end
 ---@field playpause_size               number
 ---@field middle_button_size           number
 ---@field side_button_size             number
+---@field side_button_cell_size        number
+---@field side_button_spacing          number
 ---@field window_control_size          number
+---@field tooltip_style                TextStyle
 ---@field seekbar_height               number
 ---@field progress_bar_height          number
 ---@field persistent_progress_height   number
@@ -340,7 +392,13 @@ function PlayerThemeData:__init(options)
     self.playpause_size = positive('playpause_size', pick(options.playpause_size, 30))
     self.middle_button_size = positive('middle_button_size', pick(options.middle_button_size, 24))
     self.side_button_size = positive('side_button_size', pick(options.side_button_size, 24))
+    self.side_button_cell_size = positive('side_button_cell_size', pick(options.side_button_cell_size, 24))
+    self.side_button_spacing = non_negative('side_button_spacing', pick(options.side_button_spacing, 21))
     self.window_control_size = positive('window_control_size', pick(options.window_control_size, 18))
+    self.tooltip_style = pick(options.tooltip_style, DEFAULT_TOOLTIP_STYLE)
+    if not std.isinstance(self.tooltip_style, TextStyle) then
+        raise(std.TypeError('PlayerThemeData.tooltip_style must be a TextStyle'))
+    end
     self.seekbar_height = positive('seekbar_height', pick(options.seekbar_height, 2))
     self.progress_bar_height = positive('progress_bar_height', pick(options.progress_bar_height, 16))
     self.persistent_progress_height = positive(
@@ -464,6 +522,83 @@ function PlayerThemeData:copy_with(options)
     return PlayerThemeData(values)
 end
 
+---@param foreground   Color
+---@param hover_color  Color?
+---@param glow_enabled boolean
+---@return material.ButtonStyle
+function PlayerThemeData:_role_button_style(foreground, hover_color, glow_enabled)
+    local hover = hover_color or self.hover_color
+    return ButtonStyle({
+        background_color = COLOR_TRANSPARENT,
+        hover_color = COLOR_TRANSPARENT,
+        pressed_color = COLOR_TRANSPARENT,
+        disabled_color = COLOR_TRANSPARENT,
+        foreground_color = foreground,
+        hover_foreground_color = hover,
+        pressed_foreground_color = self.held_color,
+        disabled_foreground_color = Color(foreground.r, foreground.g, foreground.b, foreground.a * 40 / 255),
+        hover_shadow_color = glow_enabled and hover or nil,
+        hover_shadow_radius = glow_enabled and self.button_glow_amount or 0,
+        padding = EdgeInsets.zero(),
+        radius = 0,
+        hover_scale = glow_enabled and self.hover_scale or 1
+    })
+end
+
+---@param role_name PlayerControlRoleName
+---@return PlayerControlRole
+function PlayerThemeData:role(role_name)
+    if role_name == 'side' then
+        return PlayerControlRole({
+            name = 'side',
+            style = self:_role_button_style(self.side_button_color, self.hover_color, true),
+            icon_size = self.side_button_size,
+            icon_color = self.side_button_color,
+            cell_width = self.side_button_cell_size,
+            cell_height = self.side_button_cell_size,
+            spacing = self.side_button_spacing,
+            tooltip_style = self.tooltip_style
+        })
+    end
+    if role_name == 'middle' then
+        return PlayerControlRole({
+            name = 'middle',
+            style = self:_role_button_style(self.middle_button_color, self.hover_color, true),
+            icon_size = self.middle_button_size,
+            icon_color = self.middle_button_color,
+            cell_width = 30,
+            cell_height = 24,
+            spacing = 30,
+            tooltip_style = self.tooltip_style
+        })
+    end
+    if role_name == 'play' then
+        return PlayerControlRole({
+            name = 'play',
+            style = self:_role_button_style(self.playpause_color, self.hover_color, true),
+            icon_size = self.playpause_size,
+            icon_color = self.playpause_color,
+            cell_width = 45,
+            cell_height = 45,
+            spacing = 0,
+            tooltip_style = self.tooltip_style
+        })
+    end
+    if role_name == 'window' then
+        return PlayerControlRole({
+            name = 'window',
+            style = self:_role_button_style(self.window_control_color, self.window_control_color, false),
+            icon_size = self.window_control_size,
+            icon_color = self.window_control_color,
+            cell_width = self.window_control_width,
+            cell_height = self.window_control_height,
+            spacing = 4,
+            tooltip_style = self.tooltip_style
+        })
+    end
+    raise(std.ValueError('PlayerTheme.role expects side, middle, play or window'))
+end
+
 ---@class player._PlayerThemeOptions
 ---@field data  PlayerThemeData
 ---@field child Widget?
@@ -511,7 +646,19 @@ function PlayerTheme.maybe_of(context)
     return context:depend_on_inherited_widget_of_exact_type(PlayerThemeClass) --[[@as PlayerTheme?]]
 end
 
+local DEFAULT_THEME_DATA = PlayerThemeData()
+
+---@param context   BuildContext
+---@param role_name PlayerControlRoleName?
+---@return PlayerControlRole
+function PlayerTheme.role(context, role_name)
+    local scope = PlayerTheme.maybe_of(context)
+    local data = scope and scope.data or DEFAULT_THEME_DATA
+    return data:role(role_name or 'side')
+end
+
 M.PlayerThemeData = PlayerThemeData
 M.PlayerTheme = PlayerTheme
+M.PlayerControlRole = PlayerControlRole
 
 return M

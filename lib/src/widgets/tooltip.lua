@@ -148,8 +148,8 @@ function Tooltip:__init(options)
     self.follow_pointer = options.follow_pointer == true
     self.bounds_width = coordinate(options.bounds_width, 'bounds_width', true)
     self.bounds_height = coordinate(options.bounds_height, 'bounds_height', true)
-    self.anchor_left = coordinate(options.anchor_left or 0, 'anchor_left')
-    self.anchor_top = coordinate(options.anchor_top or 0, 'anchor_top')
+    self.anchor_left = coordinate(options.anchor_left, 'anchor_left')
+    self.anchor_top = coordinate(options.anchor_top, 'anchor_top')
     self.anchor_width = coordinate(options.anchor_width, 'anchor_width', true)
     self.anchor_height = coordinate(options.anchor_height, 'anchor_height', true)
     self.margin = coordinate(options.margin == nil and 12 or options.margin, 'margin', true)
@@ -183,6 +183,7 @@ end
 ---@field _prepare_callback fun()
 ---@field _prepare_owner    RenderOwner?
 ---@field _paragraph_width  number?
+---@field _paragraph_bounds number?
 ---@field _overlay          OverlayState?
 ---@field _target           RenderOverlayStack?
 ---@field _portal           OverlayPortal?
@@ -207,6 +208,7 @@ function TooltipState:init_state()
     self._suppressed = false
     self._pointer_inside = false
     self._manual = false
+    self._paragraph_bounds = nil
     self._prepare_callback = function ()
         self:_prepare_text()
     end
@@ -275,6 +277,35 @@ function TooltipState:dispose()
         self._prepare_owner:cancel_prepare(self._prepare_callback)
     end
     self._prepare_owner = nil
+end
+
+---@return number, number, number?, number?
+function TooltipState:_resolve_frame()
+    local widget = self.widget --[[@as Tooltip]]
+    local auto_left, auto_top, auto_width, auto_height
+    local portal = self._portal
+    local overlay = self._target
+    if portal and overlay and portal.anchor then
+        local transform = portal.anchor:paint_transform_to(overlay)
+        if transform and transform.a > 0 and transform.d > 0 then
+            auto_left = transform.tx / transform.a
+            auto_top = transform.ty / transform.d
+            auto_width = overlay.size.width / transform.a
+            auto_height = overlay.size.height / transform.d
+        end
+    end
+    local anchor_left = widget.anchor_left ~= nil and widget.anchor_left or auto_left or 0
+    local anchor_top = widget.anchor_top ~= nil and widget.anchor_top or auto_top or 0
+    local bounds_width = widget.bounds_width ~= nil and widget.bounds_width or auto_width
+    local bounds_height = widget.bounds_height ~= nil and widget.bounds_height or auto_height
+    return anchor_left, anchor_top, bounds_width, bounds_height
+end
+
+---@return number
+function TooltipState:_effective_bounds()
+    local widget = self.widget --[[@as Tooltip]]
+    local _, _, bounds_width = self:_resolve_frame()
+    return bounds_width and max(0, bounds_width - widget.margin * 2) or math.huge
 end
 
 ---@param anchor RenderObject
@@ -448,7 +479,9 @@ function TooltipState:_schedule_text()
         end
         return
     end
-    if self._paragraph and self._paragraph_label == label and self._paragraph_style == widget.style then
+    local bounds = self:_effective_bounds()
+    if self._paragraph and self._paragraph_label == label
+        and self._paragraph_style == widget.style and self._paragraph_bounds == bounds then
         if self._prepare_owner then
             self._prepare_owner:cancel_prepare(self._prepare_callback)
         end
@@ -478,7 +511,7 @@ function TooltipState:_prepare_text()
         self._paragraph = nil
         return
     end
-    local bounds = widget.bounds_width and max(0, widget.bounds_width - widget.margin * 2) or math.huge
+    local bounds = self:_effective_bounds()
     local paragraph = measurer:layout(label, widget.style, bounds)
     local width = paragraph.size.width
     if widget.width_for_text then
@@ -491,6 +524,7 @@ function TooltipState:_prepare_text()
     self._paragraph_label = label
     self._paragraph_style = widget.style
     self._paragraph_width = max(width, paragraph.size.width)
+    self._paragraph_bounds = bounds
     self:_mark_paint()
 end
 
@@ -509,11 +543,10 @@ function TooltipState:_paint_tooltip(canvas, offset, size)
             return
         end
         local visual_width = self._paragraph_width or paragraph.size.width
-        local available_width = widget.bounds_width and max(0, widget.bounds_width - widget.margin * 2) or visual_width
+        local anchor_left, anchor_top, bounds_width, bounds_height = self:_resolve_frame()
+        local available_width = bounds_width and max(0, bounds_width - widget.margin * 2) or visual_width
         local width = math.min(visual_width, available_width)
         local height = paragraph.size.height
-        local anchor_left = widget.anchor_left or 0
-        local anchor_top = widget.anchor_top or 0
         local anchor_width = widget.anchor_width or size.width
         local anchor_height = widget.anchor_height or size.height
         local center_x = anchor_left + anchor_width / 2
@@ -528,20 +561,18 @@ function TooltipState:_paint_tooltip(canvas, offset, size)
             center_x = anchor_left + point_x
         end
         center_x = center_x + widget.offset_x
-        if widget.bounds_width then
-            center_x = max(
-                widget.margin + width / 2, math.min(center_x, widget.bounds_width - widget.margin - width / 2)
-            )
+        if bounds_width then
+            center_x = max(widget.margin + width / 2, math.min(center_x, bounds_width - widget.margin - width / 2))
         end
-        if widget.bounds_height then
+        if bounds_height then
             if y - height < widget.margin then
                 y = anchor_top + anchor_height + widget.gap + widget.offset_y
                 anchor = anchor_mod.Anchor.TOP_CENTER
             end
             if anchor == anchor_mod.Anchor.BOTTOM_CENTER then
-                y = max(widget.margin + height, math.min(y, widget.bounds_height - widget.margin))
+                y = max(widget.margin + height, math.min(y, bounds_height - widget.margin))
             else
-                y = max(widget.margin, math.min(y, widget.bounds_height - widget.margin - height))
+                y = max(widget.margin, math.min(y, bounds_height - widget.margin - height))
             end
         end
         local position = (offset + Offset(center_x - anchor_left, y - anchor_top)) --[[@as Offset]]

@@ -185,6 +185,9 @@ local function geometry_for(layout_option, viewport_width, viewport_height, opti
     end
     local left_count = control_count('left_control_count')
     local right_count = control_count('right_control_count')
+    local side_cell = options.side_button_cell_size or 24
+    local side_spacing = options.side_button_spacing or 21
+    local side_step = side_cell + side_spacing
     local center_left, center_right = viewport_width, 0
     for _, bounds in pairs(result.center) do
         center_left = min(center_left, bounds.left)
@@ -207,11 +210,12 @@ local function geometry_for(layout_option, viewport_width, viewport_height, opti
     right_control('loop', options.loop_button == true, 600)
     right_control('ontop', options.ontop_button ~= false, 700)
     if right_count > 0 then
-        local bounds = rect(right_center - 12 - (right_count - 1) * 45, center_y - 12, 24 + (right_count - 1) * 45, 24)
+        local bar_width = side_cell + (right_count - 1) * side_step
+        local bounds = rect(right_center + side_cell / 2 - bar_width, center_y - side_cell / 2, bar_width, side_cell)
         result.right.right_controls = bounds
-        result.visibility.right_controls = bounds.left >= center_right + 21
+        result.visibility.right_controls = bounds.left >= center_right + side_spacing
         if result.visibility.right_controls then
-            right_center = right_center - right_count * 45
+            right_center = right_center - right_count * side_step
         end
     end
     right_control('info', options.info_button == true, 500)
@@ -236,9 +240,10 @@ local function geometry_for(layout_option, viewport_width, viewport_height, opti
         if result.visibility.volume_control and result.visibility.volume_slider then
             left_center = result.volume.right + 33
         end
-        local bounds = rect(left_center - 12, center_y - 12, 24 + (left_count - 1) * 45, 24)
+        local bar_width = side_cell + (left_count - 1) * side_step
+        local bounds = rect(left_center - side_cell / 2, center_y - side_cell / 2, bar_width, side_cell)
         result.side.left_controls = bounds
-        result.visibility.left_controls = bounds.right <= center_left - 21
+        result.visibility.left_controls = bounds.right <= center_left - side_spacing
     end
     result.visibility.title = options.show_title ~= false
     result.visibility.chapter = options.show_chapter_title ~= false

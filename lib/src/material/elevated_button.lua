@@ -11,6 +11,13 @@ local ButtonStyle = base.ButtonStyle
 local copy_options = base.copy_options
 local Color = color.Color
 
+local DEFAULT_STYLE = ButtonStyle({
+    background_color = Color.rgba255(55, 95, 160),
+    hover_color = Color.rgba255(70, 110, 180),
+    pressed_color = Color.rgba255(40, 75, 130),
+    elevation = 2
+})
+
 ---@class material._ElevatedButtonOptions: material._ButtonBaseOptions
 
 ---@class material.ElevatedButton: material.ButtonBase
@@ -20,13 +27,8 @@ local ElevatedButton = std.class.new('ElevatedButton', ButtonBase)
 function ElevatedButton:__init(options)
     options = options or {}
     local config = copy_options(options)
-    config.style = config.style
-        or ButtonStyle({
-            background_color = Color.rgba255(55, 95, 160),
-            hover_color = Color.rgba255(70, 110, 180),
-            pressed_color = Color.rgba255(40, 75, 130),
-            elevation = 2
-        })
+    config.default_style = DEFAULT_STYLE
+    config.theme_slot = 'elevated_button_theme'
     ButtonBase.__init(self, config)
 end
 

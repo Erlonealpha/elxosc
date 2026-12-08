@@ -28,6 +28,7 @@ export('material', require 'src.material.progress_indicator', true).show('Linear
 export('material', require 'src.material.slider', true).show('Slider')
 export('material', require 'src.material.text_button', true)
 export('material', require 'src.material.theme', true)
+export('material', require 'src.material.tooltip', true)
 
 ---@class material.ValueExports
 local values = {
@@ -56,7 +57,8 @@ export('material', values, true)
 --- mod.src.material.icons,
 --- mod.src.material.outlined_button,
 --- mod.src.material.text_button,
---- mod.src.material.theme
+--- mod.src.material.theme,
+--- mod.src.material.tooltip
 ---@field Slider                  material.Slider
 ---@field LinearProgressIndicator material.LinearProgressIndicator
 local M = exports.get('material')
