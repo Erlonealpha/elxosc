@@ -15,8 +15,10 @@ other sources directly; they do not load collectors, Material, player or Define.
   unmount, active-state or child-order changes. Owners hold cache containers
   weakly; consumers query live State capabilities rather than caching decisions.
 - Layout wrappers, Text, CustomPaint, Icon, GestureDetector, Provider, Visibility,
-  Overlay and Navigator are basic widgets. Display/DefaultTextStyle belong to
-  `ambient.lua`; design Theme belongs to Material.
+  OverflowBar, Overlay and Navigator are basic widgets. Display/DefaultTextStyle
+  belong to `ambient.lua`; design Theme belongs to Material.
+  `OverflowBar` lays children horizontally when they fit within `max_width` and
+  switches to vertical stacking otherwise, keeping all returned sizes finite.
 - `ambient.TextLayoutScope({layout, generation, child})` supplies tree-local text
   measurement. Text prefers its explicit text_layout, then the nearest scope, then
   the offline module default. Replacing layout/generation reuses RenderText and

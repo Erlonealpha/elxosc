@@ -44,9 +44,21 @@ end
 
 ---@param render_object RenderCustomPaint
 function CustomPaint:update_render_object(render_object)
+    local old_size = render_object.preferred_size
+    local new_size = self.preferred_size
+    local size_changed = false
+    if (old_size == nil) ~= (new_size == nil) then
+        size_changed = true
+    elseif old_size ~= nil and new_size ~= nil then
+        size_changed = old_size.width ~= new_size.width or old_size.height ~= new_size.height
+    end
     render_object.draw = self.draw
-    render_object.preferred_size = self.preferred_size
-    render_object:mark_needs_layout()
+    render_object.preferred_size = new_size
+    if size_changed then
+        render_object:mark_needs_layout()
+    else
+        render_object:mark_needs_paint()
+    end
 end
 
 M.CustomPaint = CustomPaint

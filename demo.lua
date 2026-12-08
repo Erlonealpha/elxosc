@@ -48,9 +48,24 @@ local SizedBox = layout_widgets.SizedBox
 local Stack = layout_widgets.Stack
 local Positioned = layout_widgets.Positioned
 local ElevatedButton = basic_widgets.ElevatedButton
+local FilledButton = basic_widgets.FilledButton
 local OutlinedButton = basic_widgets.OutlinedButton
 local TextButton = basic_widgets.TextButton
 local IconButton = basic_widgets.IconButton
+local Theme = basic_widgets.Theme
+local ThemeData = basic_widgets.ThemeData
+local Divider = basic_widgets.Divider
+local VerticalDivider = basic_widgets.VerticalDivider
+local Card = basic_widgets.Card
+local Badge = basic_widgets.Badge
+local Checkbox = basic_widgets.Checkbox
+local Switch = basic_widgets.Switch
+local ListTile = basic_widgets.ListTile
+local CheckboxListTile = basic_widgets.CheckboxListTile
+local SwitchListTile = basic_widgets.SwitchListTile
+local AlertDialog = basic_widgets.AlertDialog
+local show_dialog = basic_widgets.show_dialog
+local OverflowBar = layout_widgets.OverflowBar
 local Icon = icon_mod.Icon
 local Text = basic_widgets.Text
 local GestureDetector = basic_widgets.GestureDetector
@@ -64,25 +79,303 @@ local M = {}
 ---@param children Widget[]
 ---@return Widget
 local function navigation_card(children)
-  -- Only the card consumes interior clicks; the surrounding area belongs to
-  -- PopupRoute's barrier. Passive labels must not dismiss the popup.
-  return GestureDetector(Container({
-    key = 'demo-navigation-card',
-    width = 440,
-    padding = EdgeInsets.all(20),
-    color = Color.rgba(0x182536FF),
-    radius = 8,
-    child = Column({
-      main_axis_size = 'min',
-      spacing = 14,
-      children = children
+    -- Only the card consumes interior clicks; the surrounding area belongs to
+    -- PopupRoute's barrier. Passive labels must not dismiss the popup.
+    return GestureDetector(Container({
+        key = 'demo-navigation-card',
+        width = 440,
+        padding = EdgeInsets.all(20),
+        color = Color.rgba(0x182536FF),
+        radius = 8,
+        child = Column({
+            main_axis_size = 'min',
+            spacing = 14,
+            children = children
+        })
+    }), {
+        on_down = function ()
+        end,
+        on_up = function ()
+        end
     })
-  }), {
-    on_down = function ()
-    end,
-    on_up = function ()
-    end
-  })
+end
+
+---@class StandardControlsShowcase: StatefulWidget
+---@field on_back fun()
+---@overload fun(options: { on_back: fun(), key?: any }): self
+local StandardControlsShowcase = std.class.new('StandardControlsShowcase', StatefulWidget)
+
+---@param options { on_back: fun(), key?: any }
+function StandardControlsShowcase:__init(options)
+    self.key = options.key
+    self.on_back = options.on_back
+end
+
+---@class StandardControlsShowcaseState: State
+---@field widget         StandardControlsShowcase
+---@field warm_theme     boolean
+---@field checked        boolean
+---@field tristate_value boolean?
+---@field switch_on      boolean
+---@field tile_checked   boolean
+---@field tile_switch    boolean
+---@field tile_commits   integer
+---@field badge_count    integer
+---@field narrow_bar     boolean
+---@field dialog_result  string
+---@overload fun(): self
+local StandardControlsShowcaseState = std.class.new('StandardControlsShowcaseState', State)
+
+function StandardControlsShowcaseState:__init()
+    std.super(StandardControlsShowcaseState, self, State).__init(self)
+    self.warm_theme = false
+    self.checked = true
+    self.tristate_value = nil
+    self.switch_on = true
+    self.tile_checked = false
+    self.tile_switch = true
+    self.tile_commits = 0
+    self.badge_count = 3
+    self.narrow_bar = false
+    self.dialog_result = 'none'
+end
+
+---@return StandardControlsShowcaseState
+function StandardControlsShowcase:create_state()
+    return StandardControlsShowcaseState()
+end
+
+---@param context BuildContext
+---@return Widget
+function StandardControlsShowcaseState:build(context)
+    local showcase_theme = self.warm_theme
+        and ThemeData({
+            surface_color = Color.rgba255(44, 34, 28, 242),
+            accent_color = Color.rgba255(245, 168, 72),
+            card_theme = { border_color = Color.rgba255(245, 168, 72, 90), border_radius = 10 },
+            divider_theme = { color = Color.rgba255(245, 168, 72, 70) },
+            dialog_theme = { background_color = Color.rgba255(46, 36, 30, 250), border_radius = 12 }
+        })
+        or ThemeData({
+            surface_color = Color.rgba255(28, 36, 48, 242),
+            accent_color = Color.rgba255(104, 160, 255)
+        })
+    local tristate_label = self.tristate_value == nil and 'mixed' or tostring(self.tristate_value)
+    local bar_width = self.narrow_bar and 180 or 440
+
+    return Theme({
+        data = showcase_theme,
+        child = Container({
+            alignment = Offset(0.5, 0.5),
+            padding = EdgeInsets.all(16),
+            color = Color.rgba(0x0D141EE8),
+            child = SizedBox({
+                width = 520,
+                child = Card({
+                    padding = EdgeInsets.all(16),
+                    child = Column({
+                        main_axis_size = 'min',
+                        cross_alignment = 'stretch',
+                        spacing = 8,
+                        children = {
+                            Row({
+                                main_alignment = 'space_between',
+                                cross_alignment = 'center',
+                                children = {
+                                    Row({
+                                        main_axis_size = 'min',
+                                        spacing = 10,
+                                        cross_alignment = 'center',
+                                        children = {
+                                            Text(
+                                                'Standard Controls',
+                                                { style = TextStyle({ font_size = 20, bold = true }) }
+                                            ),
+                                            Badge({ count = self.badge_count })
+                                        }
+                                    }),
+                                    OutlinedButton({
+                                        key = 'demo-controls-back',
+                                        label = 'Back',
+                                        on_click = function ()
+                                            self.widget.on_back()
+                                        end
+                                    })
+                                }
+                            }),
+                            Divider({ height = 8 }),
+                            Row({
+                                main_axis_size = 'min',
+                                spacing = 10,
+                                cross_alignment = 'center',
+                                children = {
+                                    FilledButton({
+                                        label = 'Badge +1',
+                                        on_click = function ()
+                                            self:set_state(function ()
+                                                self.badge_count = self.badge_count + 1
+                                            end)
+                                        end
+                                    }),
+                                    FilledButton.tonal({
+                                        label = 'Reset Badge',
+                                        on_click = function ()
+                                            self:set_state(function ()
+                                                self.badge_count = 0
+                                            end)
+                                        end
+                                    }),
+                                    SizedBox({
+                                        width = 12,
+                                        height = 24,
+                                        child = VerticalDivider({ width = 12, thickness = 1 })
+                                    }),
+                                    Badge({
+                                        is_label_visible = self.badge_count > 0,
+                                        child = Icon('notifications', { size = 22 })
+                                    }),
+                                    Badge({ count = 120 })
+                                }
+                            }),
+                            Divider({ height = 8 }),
+                            Row({
+                                main_axis_size = 'min',
+                                spacing = 12,
+                                cross_alignment = 'center',
+                                children = {
+                                    Checkbox({
+                                        value = self.checked,
+                                        on_changed = function (value)
+                                            self:set_state(function ()
+                                                self.checked = value == true
+                                            end)
+                                        end
+                                    }),
+                                    Text('Bool', { style = TextStyle({ font_size = 13 }) }),
+                                    Checkbox({
+                                        value = self.tristate_value,
+                                        tristate = true,
+                                        on_changed = function (value)
+                                            self:set_state(function ()
+                                                self.tristate_value = value
+                                            end)
+                                        end
+                                    }),
+                                    Text('Tri: ' .. tristate_label, { style = TextStyle({ font_size = 13 }) }),
+                                    Checkbox({ value = true, on_changed = nil }),
+                                    SizedBox({
+                                        width = 10,
+                                        height = 22,
+                                        child = VerticalDivider({ width = 10, thickness = 1 })
+                                    }),
+                                    Switch({
+                                        value = self.switch_on,
+                                        on_changed = function (value)
+                                            self:set_state(function ()
+                                                self.switch_on = value
+                                            end)
+                                        end
+                                    }),
+                                    Switch({ value = false, on_changed = nil })
+                                }
+                            }),
+                            Divider({ height = 8 }),
+                            ListTile({
+                                dense = true,
+                                leading = Icon('tune', { size = 18 }),
+                                title = 'ListTile with long title that clips cleanly with ellipsis in narrow space',
+                                subtitle = string.format(
+                                    'Tile commits: %d | Dialog: %s', self.tile_commits, self.dialog_result
+                                ),
+                                trailing = Badge({ label = self.warm_theme and 'WARM' or 'COOL' })
+                            }),
+                            SwitchListTile({
+                                dense = true,
+                                title = 'Warm Amber Theme (live ThemeData swap)',
+                                value = self.warm_theme,
+                                on_changed = function (value)
+                                    self:set_state(function ()
+                                        self.warm_theme = value
+                                        self.tile_commits = self.tile_commits + 1
+                                    end)
+                                end
+                            }),
+                            CheckboxListTile({
+                                dense = true,
+                                title = 'CheckboxListTile (single commit on row or box)',
+                                value = self.tile_checked,
+                                on_changed = function (value)
+                                    self:set_state(function ()
+                                        self.tile_checked = value == true
+                                        self.tile_commits = self.tile_commits + 1
+                                    end)
+                                end
+                            }),
+                            Divider({ height = 8 }),
+                            SizedBox({
+                                width = bar_width,
+                                child = OverflowBar({
+                                    spacing = 8,
+                                    overflow_spacing = 6,
+                                    alignment = 'end',
+                                    overflow_alignment = 'end',
+                                    children = {
+                                        OutlinedButton({
+                                            label = self.narrow_bar and 'Bar: Narrow (Vertical)'
+                                                or 'Bar: Wide (Horizontal)',
+                                            on_click = function ()
+                                                self:set_state(function ()
+                                                    self.narrow_bar = not self.narrow_bar
+                                                end)
+                                            end
+                                        }),
+                                        FilledButton({
+                                            label = 'Open AlertDialog',
+                                            on_click = function ()
+                                                show_dialog(context, {
+                                                    key = 'demo-standard-dialog',
+                                                    name = 'standard-dialog',
+                                                    on_result = function (result)
+                                                        if self:is_mounted() then
+                                                            self:set_state(function ()
+                                                                self.dialog_result = result == nil and 'dismissed'
+                                                                    or tostring(result)
+                                                            end)
+                                                        end
+                                                    end,
+                                                    builder = function (dialog_context)
+                                                        local nav = Navigator.of(dialog_context)
+                                                        return AlertDialog({
+                                                            title = 'Standard AlertDialog',
+                                                            content = 'Uses Dialog + OverflowBar + PopupPage. Press ESC, click barrier, or pick an action.',
+                                                            actions = {
+                                                                TextButton({
+                                                                    label = 'Cancel',
+                                                                    on_click = function ()
+                                                                        nav:pop('cancelled')
+                                                                    end
+                                                                }),
+                                                                FilledButton({
+                                                                    label = 'Confirm',
+                                                                    on_click = function ()
+                                                                        nav:pop('confirmed')
+                                                                    end
+                                                                })
+                                                            }
+                                                        })
+                                                    end
+                                                })
+                                            end
+                                        })
+                                    }
+                                })
+                            })
+                        }
+                    })
+                })
+            })
+        })
+    })
 end
 
 -- Replaces the old hand-built RenderObject smoke tree: a stateful widget that
@@ -104,478 +397,510 @@ end
 local DemoState = std.class.new('DemoState', State)
 
 function DemoState:__init()
-  std.super(DemoState, self, State).__init(self)
-  self.count = 0
-  self.selected = 'ready'
-  self.motion = 0
-  self.button_scale_controller = nil
-  self.button_scale_tween = nil
-  self.navigation_result = 'No route closed yet'
-  self.navigation_returns = 0
-  self.result_unsubscribe = nil
+    std.super(DemoState, self, State).__init(self)
+    self.count = 0
+    self.selected = 'ready'
+    self.motion = 0
+    self.button_scale_controller = nil
+    self.button_scale_tween = nil
+    self.navigation_result = 'No route closed yet'
+    self.navigation_returns = 0
+    self.result_unsubscribe = nil
 end
 
 function DemoState:init_state()
-  self.motion_controller = self:create_animation_controller({ duration = 1.2 })
-  self.button_scale_controller = self:create_animation_controller({ duration = 0.24 })
-  self.button_scale_tween = Tween(Size(1, 1), Size(1.12, 1.12))
-  self.motion_controller:add_listener(function (controller)
-    self:set_state(function ()
-      self.motion = controller.value
+    self.motion_controller = self:create_animation_controller({ duration = 1.2 })
+    self.button_scale_controller = self:create_animation_controller({ duration = 0.24 })
+    self.button_scale_tween = Tween(Size(1, 1), Size(1.12, 1.12))
+    self.motion_controller:add_listener(function (controller)
+        self:set_state(function ()
+            self.motion = controller.value
+        end)
     end)
-  end)
 
-  -- `set_root_widget` may mount a fresh element (rather than reusing this
-  -- one), so registering is made idempotent instead of assuming it runs once.
-  mp.unregister_script_message('elxosc-demo')
-  mp.register_script_message('elxosc-demo', function (action)
-    if action == 'page' then
-      self:_open_page()
-      return
-    elseif action == 'popup' then
-      self:_open_popup()
-      return
-    elseif action ~= nil and action ~= '' then
-      return
-    end
-    self:set_state(function ()
-      self.count = self.count + 1
-      self.selected = 'message'
-      mp.set_property('user-data/elxosc-demo-count', tostring(self.count))
-      mp.set_property('user-data/elxosc-demo-event', self.selected)
+    -- `set_root_widget` may mount a fresh element (rather than reusing this
+    -- one), so registering is made idempotent instead of assuming it runs once.
+    mp.unregister_script_message('elxosc-demo')
+    mp.register_script_message('elxosc-demo', function (action)
+        if action == 'page' then
+            self:_open_page()
+            return
+        elseif action == 'popup' then
+            self:_open_popup()
+            return
+        elseif action == 'controls' then
+            self:_open_standard_controls()
+            return
+        elseif action ~= nil and action ~= '' then
+            return
+        end
+        self:set_state(function ()
+            self.count = self.count + 1
+            self.selected = 'message'
+            mp.set_property('user-data/elxosc-demo-count', tostring(self.count))
+            mp.set_property('user-data/elxosc-demo-event', self.selected)
+        end)
     end)
-  end)
-  mp.set_property('user-data/elxosc-demo-count', tostring(self.count))
-  mp.set_property('user-data/elxosc-demo-event', self.selected)
-  mp.set_property('user-data/elxosc-demo-route', 'home')
-  mp.set_property('user-data/elxosc-demo-result', self.navigation_result)
-  mp.set_property('user-data/elxosc-demo-returns', '0')
+    mp.set_property('user-data/elxosc-demo-count', tostring(self.count))
+    mp.set_property('user-data/elxosc-demo-event', self.selected)
+    mp.set_property('user-data/elxosc-demo-route', 'home')
+    mp.set_property('user-data/elxosc-demo-result', self.navigation_result)
+    mp.set_property('user-data/elxosc-demo-returns', '0')
 end
 
 function DemoState:dispose()
-  mp.unregister_script_message('elxosc-demo')
-  if self.result_unsubscribe then
-    self.result_unsubscribe()
-    self.result_unsubscribe = nil
-  end
+    mp.unregister_script_message('elxosc-demo')
+    if self.result_unsubscribe then
+        self.result_unsubscribe()
+        self.result_unsubscribe = nil
+    end
 end
 
 ---@param name string
 function DemoState:_set_event(name)
-  self:set_state(function ()
-    self.selected = name
-    mp.set_property('user-data/elxosc-demo-event', name)
-  end)
+    self:set_state(function ()
+        self.selected = name
+        mp.set_property('user-data/elxosc-demo-event', name)
+    end)
 end
 
 ---@param name string
 function DemoState:_animate(name)
-  self:set_state(function ()
-    self.selected = name
-  end)
-  self.motion_controller:repeat_animation({ reverse = true, count = 1 })
-  mp.set_property('user-data/elxosc-demo-event', name)
+    self:set_state(function ()
+        self.selected = name
+    end)
+    self.motion_controller:repeat_animation({ reverse = true, count = 1 })
+    mp.set_property('user-data/elxosc-demo-event', name)
 end
 
 ---@return NavigatorState?
 function DemoState:_ready_navigator()
-  local navigator = self.widget.navigator
-  if not navigator or not self:is_mounted() or self.result_unsubscribe then
+    local navigator = self.widget.navigator
+    if not navigator or not self:is_mounted() or self.result_unsubscribe then
+        return nil
+    end
+    local route = navigator:current_route()
+    if route and route.page.key == 'demo-home' then
+        return navigator
+    end
     return nil
-  end
-  local route = navigator:current_route()
-  if route and route.page.key == 'demo-home' then
-    return navigator
-  end
-  return nil
 end
 
 ---@param route Route
 ---@param label string
 function DemoState:_watch_result(route, label)
-  mp.set_property('user-data/elxosc-demo-route', route.page.name)
-  self.result_unsubscribe = route.result:add_listener(function (value)
-    self.result_unsubscribe = nil
-    self:set_state(function ()
-      self.navigation_result = label .. ': ' .. (value == nil and 'dismissed' or tostring(value))
-      self.navigation_returns = self.navigation_returns + 1
-      mp.set_property('user-data/elxosc-demo-route', 'home')
-      mp.set_property('user-data/elxosc-demo-result', self.navigation_result)
-      mp.set_property('user-data/elxosc-demo-returns', tostring(self.navigation_returns))
+    mp.set_property('user-data/elxosc-demo-route', route.page.name)
+    self.result_unsubscribe = route.result:add_listener(function (value)
+        self.result_unsubscribe = nil
+        self:set_state(function ()
+            self.navigation_result = label .. ': ' .. (value == nil and 'dismissed' or tostring(value))
+            self.navigation_returns = self.navigation_returns + 1
+            mp.set_property('user-data/elxosc-demo-route', 'home')
+            mp.set_property('user-data/elxosc-demo-result', self.navigation_result)
+            mp.set_property('user-data/elxosc-demo-returns', tostring(self.navigation_returns))
+        end)
     end)
-  end)
 end
 
 function DemoState:_open_page()
-  local navigator = self:_ready_navigator()
-  if not navigator then
-    return
-  end
-  local route = navigator:push(Page({
-      key = 'demo-details',
-      name = 'details',
-      builder = function (context)
-        local current = Navigator.of(context)
-        return Container({
-          alignment = Offset(0.5, 0.5),
-          padding = EdgeInsets.all(16),
-          color = Color.rgba(0x101824FF),
-          child = navigation_card({
-            Text('Page + Route', { style = TextStyle({ font_size = 22, bold = true }) }),
-            Text('The home Page stays mounted while this opaque Page is visible.', {
-              style = TextStyle({ font_size = 15 })
-            }),
-            Text('Back returns "done". ESC returns no value.', {
-              style = TextStyle({ font_size = 15 })
-            }),
-            ElevatedButton({
-              key = 'demo-page-back',
-              label = 'Back with result',
-              on_click = function ()
-                current:pop('done')
-              end
-            })
-          })
-        })
-      end
-    }))
-  self:_watch_result(route, 'Page')
+    local navigator = self:_ready_navigator()
+    if not navigator then
+        return
+    end
+    local route = navigator:push(Page({
+            key = 'demo-details',
+            name = 'details',
+            builder = function (context)
+                local current = Navigator.of(context)
+                return Container({
+                    alignment = Offset(0.5, 0.5),
+                    padding = EdgeInsets.all(16),
+                    color = Color.rgba(0x101824FF),
+                    child = navigation_card({
+                        Text('Page + Route', { style = TextStyle({ font_size = 22, bold = true }) }),
+                        Text('The home Page stays mounted while this opaque Page is visible.', {
+                            style = TextStyle({ font_size = 15 })
+                        }),
+                        Text('Back returns "done". ESC returns no value.', {
+                            style = TextStyle({ font_size = 15 })
+                        }),
+                        ElevatedButton({
+                            key = 'demo-page-back',
+                            label = 'Back with result',
+                            on_click = function ()
+                                current:pop('done')
+                            end
+                        })
+                    })
+                })
+            end
+        }))
+    self:_watch_result(route, 'Page')
 end
 
 function DemoState:_open_popup()
-  local navigator = self:_ready_navigator()
-  if not navigator then
-    return
-  end
-  local route = navigator:push_popup(PopupPage({
-      key = 'demo-popup',
-      name = 'popup',
-      barrier_color = Color.rgba(0x000000A0),
-      barrier_dismissible = true,
-      builder = function (context)
-        local current = Navigator.of(context)
-        return Container({
-          alignment = Offset(0.5, 0.5),
-          padding = EdgeInsets.all(16),
-          child = navigation_card({
-            Text('PopupRoute', { style = TextStyle({ font_size = 22, bold = true }) }),
-            Text('The home Page remains visible beneath the modal barrier.', {
-              style = TextStyle({ font_size = 15 })
-            }),
-            Text('Click outside or press ESC to dismiss without a result.', {
-              style = TextStyle({ font_size = 15 })
-            }),
-            Row({
-              main_axis_size = 'min',
-              spacing = 12,
-              children = {
-                OutlinedButton({
-                  key = 'demo-popup-cancel',
-                  label = 'Cancel',
-                  on_click = function ()
-                    current:pop('cancelled')
-                  end
-                }),
-                ElevatedButton({
-                  key = 'demo-popup-confirm',
-                  label = 'Confirm',
-                  on_click = function ()
-                    current:pop('confirmed')
-                  end
+    local navigator = self:_ready_navigator()
+    if not navigator then
+        return
+    end
+    local route = navigator:push_popup(PopupPage({
+            key = 'demo-popup',
+            name = 'popup',
+            barrier_color = Color.rgba(0x000000A0),
+            barrier_dismissible = true,
+            builder = function (context)
+                local current = Navigator.of(context)
+                return Container({
+                    alignment = Offset(0.5, 0.5),
+                    padding = EdgeInsets.all(16),
+                    child = navigation_card({
+                        Text('PopupRoute', { style = TextStyle({ font_size = 22, bold = true }) }),
+                        Text('The home Page remains visible beneath the modal barrier.', {
+                            style = TextStyle({ font_size = 15 })
+                        }),
+                        Text('Click outside or press ESC to dismiss without a result.', {
+                            style = TextStyle({ font_size = 15 })
+                        }),
+                        Row({
+                            main_axis_size = 'min',
+                            spacing = 12,
+                            children = {
+                                OutlinedButton({
+                                    key = 'demo-popup-cancel',
+                                    label = 'Cancel',
+                                    on_click = function ()
+                                        current:pop('cancelled')
+                                    end
+                                }),
+                                ElevatedButton({
+                                    key = 'demo-popup-confirm',
+                                    label = 'Confirm',
+                                    on_click = function ()
+                                        current:pop('confirmed')
+                                    end
+                                })
+                            }
+                        })
+                    })
                 })
-              }
-            })
-          })
-        })
-      end
-    }))
-  self:_watch_result(route, 'Popup')
+            end
+        }))
+    self:_watch_result(route, 'Popup')
+end
+
+function DemoState:_open_standard_controls()
+    local navigator = self:_ready_navigator()
+    if not navigator then
+        return
+    end
+    local route = navigator:push(Page({
+            key = 'demo-standard-controls',
+            name = 'standard-controls',
+            builder = function (context)
+                local current = Navigator.of(context)
+                return StandardControlsShowcase({
+                    on_back = function ()
+                        current:pop('controls-done')
+                    end
+                })
+            end
+        }))
+    self:_watch_result(route, 'Controls')
 end
 
 ---@return Widget
 function DemoState:_navigation_panel()
-  if not self.widget.navigator then
-    return SizedBox.shrink()
-  end
-  return Container({
-    padding = EdgeInsets.all(10),
-    color = Color.rgba(0x183048E8),
-    radius = 6,
-    child = Column({
-      main_axis_size = 'min',
-      spacing = 6,
-      children = {
-        Text('Navigation', { style = TextStyle({ font_size = 18, bold = true }) }),
-        Text('Change the counter above, open a route, then return: State is retained.', {
-          style = TextStyle({ font_size = 13 })
-        }),
-        Row({
-          main_axis_size = 'min',
-          spacing = 10,
-          children = {
-            ElevatedButton({
-              key = 'demo-open-page',
-              label = 'Open Page',
-              on_click = function ()
-                self:_open_page()
-              end
-            }),
-            OutlinedButton({
-              key = 'demo-open-popup',
-              label = 'Open Popup',
-              on_click = function ()
-                self:_open_popup()
-              end
-            })
-          }
-        }),
-        Text(string.format('Result: %s | Returns: %d', self.navigation_result, self.navigation_returns), {
-          style = TextStyle({ font_size = 14, color = Color.rgba(0xA7E5C4FF) })
+    if not self.widget.navigator then
+        return SizedBox.shrink()
+    end
+    return Container({
+        padding = EdgeInsets.all(10),
+        color = Color.rgba(0x183048E8),
+        radius = 6,
+        child = Column({
+            main_axis_size = 'min',
+            spacing = 6,
+            children = {
+                Text('Navigation', { style = TextStyle({ font_size = 18, bold = true }) }),
+                Text('Change the counter above, open a route, then return: State is retained.', {
+                    style = TextStyle({ font_size = 13 })
+                }),
+                Row({
+                    main_axis_size = 'min',
+                    spacing = 10,
+                    children = {
+                        ElevatedButton({
+                            key = 'demo-open-page',
+                            label = 'Open Page',
+                            on_click = function ()
+                                self:_open_page()
+                            end
+                        }),
+                        OutlinedButton({
+                            key = 'demo-open-popup',
+                            label = 'Open Popup',
+                            on_click = function ()
+                                self:_open_popup()
+                            end
+                        }),
+                        FilledButton({
+                            key = 'demo-open-controls',
+                            label = 'Standard Controls',
+                            on_click = function ()
+                                self:_open_standard_controls()
+                            end
+                        })
+                    }
+                }),
+                Text(string.format('Result: %s | Returns: %d', self.navigation_result, self.navigation_returns), {
+                    style = TextStyle({ font_size = 14, color = Color.rgba(0xA7E5C4FF) })
+                })
+            }
         })
-      }
     })
-  })
 end
 
 ---@param context BuildContext
 function DemoState:build(context)
-  local player = PlayerProvider.maybe_of(context)
-  local snapshot = player and player.snapshot
-  local display_count = snapshot and snapshot:get('demo_count') or self.count
-  local display_event = snapshot and snapshot:get('demo_event') or self.selected
+    local player = PlayerProvider.maybe_of(context)
+    local snapshot = player and player.snapshot
+    local display_count = snapshot and snapshot:get('demo_count') or self.count
+    local display_event = snapshot and snapshot:get('demo_event') or self.selected
 
-  ---@param label string
-  ---@param anchor AnchorName
-  ---@param background Color
-  local function anchor_cell(label, anchor, background)
-    return Container({
-      width = 64,
-      height = 28,
-      color = background,
-      child = Text(label, {
-        style = TextStyle({ font_size = 12, bold = true }),
-        text_paint = TextPaint({ anchor = anchor })
-      })
-    })
-  end
+    ---@param label      string
+    ---@param anchor     AnchorName
+    ---@param background Color
+    local function anchor_cell(label, anchor, background)
+        return Container({
+            width = 64,
+            height = 28,
+            color = background,
+            child = Text(label, {
+                style = TextStyle({ font_size = 12, bold = true }),
+                text_paint = TextPaint({ anchor = anchor })
+            })
+        })
+    end
 
-  local content = Container {
-    padding = EdgeInsets.all(20),
-    color = Color.rgba(0x202020C0),
-    radius = 6,
-    child = Container {
-      padding = EdgeInsets.all(5),
-      child = Text(string.format('elxosc  %d', display_count), {
-        style = TextStyle({ font_size = 20, color = Color.rgba255(0xF0, 0xF0, 0xF0) })
-      })
+    local content = Container {
+        padding = EdgeInsets.all(20),
+        color = Color.rgba(0x202020C0),
+        radius = 6,
+        child = Container {
+            padding = EdgeInsets.all(5),
+            child = Text(string.format('elxosc  %d', display_count), {
+                style = TextStyle({ font_size = 20, color = Color.rgba255(0xF0, 0xF0, 0xF0) })
+            })
+        }
     }
-  }
-  local anchor_demo = Container({
-    padding = EdgeInsets.all(8),
-    color = Color.rgba(0x18202AC0),
-    child = Row({
-      spacing = 4,
-      cross_alignment = 'start',
-      children = {
-        Text('Anchor', {
-          style = TextStyle({ font_size = 12, color = Color.rgba255(180, 190, 205) })
-        }),
-        anchor_cell('TL', Anchor.TOP_LEFT, Color.rgba(0x3C5068C0)),
-        anchor_cell('C', Anchor.CENTER, Color.rgba(0x50683CC0)),
-        anchor_cell('BR', Anchor.BOTTOM_RIGHT, Color.rgba(0x683C50C0))
-      }
-    })
-  })
-  local icon_demo = Container({
-    padding = EdgeInsets.all(8),
-    color = Color.rgba(0x202020C0),
-    child = Row({
-      spacing = 10,
-      cross_alignment = 'center',
-      children = {
-        Text('Icon box', {
-          style = TextStyle({ font_size = 12, color = Color.rgba255(180, 190, 205) })
-        }),
-        Icon('play_arrow', { size = 24 }),
-        Icon('search', { size = 24, optical_offset = Offset(1, -1) }),
-        Icon('favorite', { size = 24 })
-      }
-    })
-  })
-  local motion_demo = Container({
-    padding = EdgeInsets.all(8),
-    color = Color.rgba(0x18202AC0),
-    child = Row({
-      spacing = 4,
-      cross_alignment = 'center',
-      children = {
-        Text('Frame-clock OffsetBox', {
-          style = TextStyle({ font_size = 12, color = Color.rgba255(180, 190, 205) })
-        }),
-        Container {
-          width = 64,
-          alignment = Offset(0, 0.5),
-          child = OffsetBox {
-            offset = Offset(self.motion * 32, 0),
-            child = Icon('arrow_forward', { size = 22 })
-          }
-        },
-        Text(string.format('%d%%', math.floor(self.motion * 100 + 0.5)), {
-          style = TextStyle({ font_size = 12, bold = true })
-        })
-      }
-    })
-  })
-  local scale_demo = Container({
-    padding = EdgeInsets.all(8),
-    color = Color.rgba(0x202020C0),
-    child = Row({
-      spacing = 6,
-      cross_alignment = 'center',
-      children = {
-        Text('Scale boxes', {
-          style = TextStyle({ font_size = 12, color = Color.rgba255(180, 190, 205) })
-        }),
-        TransformBox(Text('TransformBox', {
-          style = TextStyle({
-            font_size = 12,
-            wrap = false,
-            bold = true,
-            align = Align.CENTER
-          })
-        }), {
-          scale = Size(1 + self.motion * 0.25, 1 + self.motion * 0.25),
-          clip = true
-        }),
-        LayoutScaleBox(Text('LayoutScaleBox', {
-          style = TextStyle({ font_size = 11, wrap = false, align = Align.CENTER })
-        }), {
-          scale = Size(0.85, 1.15),
-          clip = true
-        }),
-        SizedBox({
-          width = 86,
-          height = 32,
-          child = FittedBox(Text('scale', {
-              style = TextStyle({ font_size = 28, wrap = false, bold = true })
-            }), { fit = 'contain', clip = true })
-        }),
-        SizedBox({
-          width = 86,
-          height = 32,
-          child = FittedBox(Text('cover crop', {
-              style = TextStyle({ font_size = 20, wrap = false })
-            }), { fit = 'cover', clip = true })
-        }),
-        SizedBox({
-          width = 108,
-          height = 34,
-          child = FittedBox(TransformBox(OutlinedButton {
-              label = 'Scale tap',
-              on_click = function ()
-                self:_set_event('scaled tap')
-                self.button_scale_controller:repeat_animation({ reverse = true, count = 1 })
-              end
-            }, {
-              scale = Size(1, 1),
-              alignment = Offset(0.5, 0.5),
-              scale_controller = self.button_scale_controller,
-              scale_tween = self.button_scale_tween
-            }), { fit = 'fill', clip = false })
-        })
-      }
-    })
-  })
-  local body = Container {
-    alignment = Offset(0.5, 0.5),
-    color = Color.rgba(0x63636372),
-    child = Column({
-      main_alignment = 'center',
-      spacing = 6,
-      children = {
-        content,
-        anchor_demo,
-        icon_demo,
-        motion_demo,
-        scale_demo,
-        Container {
-          padding = EdgeInsets.all(5),
-          color = Color.rgba(0x2020206C),
-          child = Text('event: ' .. tostring(display_event), {
-            style = TextStyle({ font_size = 14, color = Color.rgba255(180, 190, 205) })
-          })
-        },
-        Container {
-          padding = EdgeInsets.all(5),
-          color = Color.rgba(0x183A2AC0),
-          child = Text(
-            string.format('PlayerContext  count=%s  event=%s', tostring(display_count), tostring(display_event)),
-            {
-              style = TextStyle({ font_size = 13, color = Color.rgba255(190, 220, 200) })
+    local anchor_demo = Container({
+        padding = EdgeInsets.all(8),
+        color = Color.rgba(0x18202AC0),
+        child = Row({
+            spacing = 4,
+            cross_alignment = 'start',
+            children = {
+                Text('Anchor', {
+                    style = TextStyle({ font_size = 12, color = Color.rgba255(180, 190, 205) })
+                }),
+                anchor_cell('TL', Anchor.TOP_LEFT, Color.rgba(0x3C5068C0)),
+                anchor_cell('C', Anchor.CENTER, Color.rgba(0x50683CC0)),
+                anchor_cell('BR', Anchor.BOTTOM_RIGHT, Color.rgba(0x683C50C0))
             }
-          )
-        },
-        Row({
-          spacing = 6,
-          main_alignment = 'center',
-          children = {
-            IconButton {
-              icon = Icon('add', {
-                size = 24
-              }),
-              on_click = function ()
-                self:set_state(function ()
-                  self.count = self.count + 1
-                  self.selected = 'increment'
-                  mp.set_property('user-data/elxosc-demo-count', tostring(self.count))
-                  mp.set_property('user-data/elxosc-demo-event', self.selected)
-                end)
-              end
-            },
-            OutlinedButton {
-              label = 'Reset',
-              on_click = function ()
-                self:set_state(function ()
-                  self.count = 0
-                  self.selected = 'reset'
-                  mp.set_property('user-data/elxosc-demo-count', '0')
-                  mp.set_property('user-data/elxosc-demo-event', self.selected)
-                end)
-              end
-            },
-            TextButton { label = 'Ping', on_click = function () self:_set_event('ping') end },
-            TextButton {
-              label = 'Animate',
-              on_click = function ()
-                self:_animate('animation')
-              end
-            },
-            IconButton { icon = Text('!'), on_click = function () self:_set_event('icon') end }
-          }
-        }),
-        self:_navigation_panel()
-      }
-    })
-  }
-  if not self.widget.on_close then
-    return body
-  end
-  return Stack({
-    children = {
-      body,
-      Positioned({
-        right = 16,
-        top = 64,
-        width = 112,
-        height = 32,
-        child = OutlinedButton({
-          key = 'demo-close',
-          label = 'Close Demo',
-          on_click = self.widget.on_close
         })
-      })
+    })
+    local icon_demo = Container({
+        padding = EdgeInsets.all(8),
+        color = Color.rgba(0x202020C0),
+        child = Row({
+            spacing = 10,
+            cross_alignment = 'center',
+            children = {
+                Text('Icon box', {
+                    style = TextStyle({ font_size = 12, color = Color.rgba255(180, 190, 205) })
+                }),
+                Icon('play_arrow', { size = 24 }),
+                Icon('search', { size = 24, optical_offset = Offset(1, -1) }),
+                Icon('favorite', { size = 24 })
+            }
+        })
+    })
+    local motion_demo = Container({
+        padding = EdgeInsets.all(8),
+        color = Color.rgba(0x18202AC0),
+        child = Row({
+            spacing = 4,
+            cross_alignment = 'center',
+            children = {
+                Text('Frame-clock OffsetBox', {
+                    style = TextStyle({ font_size = 12, color = Color.rgba255(180, 190, 205) })
+                }),
+                Container {
+                    width = 64,
+                    alignment = Offset(0, 0.5),
+                    child = OffsetBox {
+                        offset = Offset(self.motion * 32, 0),
+                        child = Icon('arrow_forward', { size = 22 })
+                    }
+                },
+                Text(string.format('%d%%', math.floor(self.motion * 100 + 0.5)), {
+                    style = TextStyle({ font_size = 12, bold = true })
+                })
+            }
+        })
+    })
+    local scale_demo = Container({
+        padding = EdgeInsets.all(8),
+        color = Color.rgba(0x202020C0),
+        child = Row({
+            spacing = 6,
+            cross_alignment = 'center',
+            children = {
+                Text('Scale boxes', {
+                    style = TextStyle({ font_size = 12, color = Color.rgba255(180, 190, 205) })
+                }),
+                TransformBox(Text('TransformBox', {
+                    style = TextStyle({
+                        font_size = 12,
+                        wrap = false,
+                        bold = true,
+                        align = Align.CENTER
+                    })
+                }), {
+                    scale = Size(1 + self.motion * 0.25, 1 + self.motion * 0.25),
+                    clip = true
+                }),
+                LayoutScaleBox(Text('LayoutScaleBox', {
+                    style = TextStyle({ font_size = 11, wrap = false, align = Align.CENTER })
+                }), {
+                    scale = Size(0.85, 1.15),
+                    clip = true
+                }),
+                SizedBox({
+                    width = 86,
+                    height = 32,
+                    child = FittedBox(Text('scale', {
+                            style = TextStyle({ font_size = 28, wrap = false, bold = true })
+                        }), { fit = 'contain', clip = true })
+                }),
+                SizedBox({
+                    width = 86,
+                    height = 32,
+                    child = FittedBox(Text('cover crop', {
+                            style = TextStyle({ font_size = 20, wrap = false })
+                        }), { fit = 'cover', clip = true })
+                }),
+                SizedBox({
+                    width = 108,
+                    height = 34,
+                    child = FittedBox(TransformBox(OutlinedButton {
+                            label = 'Scale tap',
+                            on_click = function ()
+                                self:_set_event('scaled tap')
+                                self.button_scale_controller:repeat_animation({ reverse = true, count = 1 })
+                            end
+                        }, {
+                            scale = Size(1, 1),
+                            alignment = Offset(0.5, 0.5),
+                            scale_controller = self.button_scale_controller,
+                            scale_tween = self.button_scale_tween
+                        }), { fit = 'fill', clip = false })
+                })
+            }
+        })
+    })
+    local body = Container {
+        alignment = Offset(0.5, 0.5),
+        color = Color.rgba(0x63636372),
+        child = Column({
+            main_alignment = 'center',
+            spacing = 6,
+            children = {
+                content,
+                anchor_demo,
+                icon_demo,
+                motion_demo,
+                scale_demo,
+                Container {
+                    padding = EdgeInsets.all(5),
+                    color = Color.rgba(0x2020206C),
+                    child = Text('event: ' .. tostring(display_event), {
+                        style = TextStyle({ font_size = 14, color = Color.rgba255(180, 190, 205) })
+                    })
+                },
+                Container {
+                    padding = EdgeInsets.all(5),
+                    color = Color.rgba(0x183A2AC0),
+                    child = Text(
+                        string.format(
+                            'PlayerContext  count=%s  event=%s', tostring(display_count), tostring(display_event)
+                        ),
+                        {
+                            style = TextStyle({ font_size = 13, color = Color.rgba255(190, 220, 200) })
+                        }
+                    )
+                },
+                Row({
+                    spacing = 6,
+                    main_alignment = 'center',
+                    children = {
+                        IconButton {
+                            icon = Icon('add', {
+                                size = 24
+                            }),
+                            on_click = function ()
+                                self:set_state(function ()
+                                    self.count = self.count + 1
+                                    self.selected = 'increment'
+                                    mp.set_property('user-data/elxosc-demo-count', tostring(self.count))
+                                    mp.set_property('user-data/elxosc-demo-event', self.selected)
+                                end)
+                            end
+                        },
+                        OutlinedButton {
+                            label = 'Reset',
+                            on_click = function ()
+                                self:set_state(function ()
+                                    self.count = 0
+                                    self.selected = 'reset'
+                                    mp.set_property('user-data/elxosc-demo-count', '0')
+                                    mp.set_property('user-data/elxosc-demo-event', self.selected)
+                                end)
+                            end
+                        },
+                        TextButton { label = 'Ping', on_click = function () self:_set_event('ping') end },
+                        TextButton {
+                            label = 'Animate',
+                            on_click = function ()
+                                self:_animate('animation')
+                            end
+                        },
+                        IconButton { icon = Text('!'), on_click = function () self:_set_event('icon') end }
+                    }
+                }),
+                self:_navigation_panel()
+            }
+        })
     }
-  })
+    if not self.widget.on_close then
+        return body
+    end
+    return Stack({
+        children = {
+            body,
+            Positioned({
+                right = 16,
+                top = 50,
+                width = 112,
+                height = 32,
+                child = OutlinedButton({
+                    key = 'demo-close',
+                    label = 'Close Demo',
+                    on_click = self.widget.on_close
+                })
+            })
+        }
+    })
 end
 
 ---@class _DemoOptions
@@ -591,14 +916,14 @@ local Demo = std.class.new('Demo', StatefulWidget)
 
 ---@param options _DemoOptions
 function Demo:__init(options)
-  options = options or {}
-  self.key = options.key
-  self.navigator = options.navigator
-  self.on_close = options.on_close
+    options = options or {}
+    self.key = options.key
+    self.navigator = options.navigator
+    self.on_close = options.on_close
 end
 
 function Demo:create_state()
-  return DemoState()
+    return DemoState()
 end
 
 --- Use the extension's Navigator, so ESC targets this stack.
@@ -606,15 +931,15 @@ end
 ---@param on_close fun()?
 ---@return Page[]
 function M.initial_pages(on_close)
-  return {
-    Page({
-      key = 'demo-home',
-      name = 'home',
-      builder = function (context)
-        return Demo({ navigator = Navigator.of(context), on_close = on_close })
-      end
-    })
-  }
+    return {
+        Page({
+            key = 'demo-home',
+            name = 'home',
+            builder = function (context)
+                return Demo({ navigator = Navigator.of(context), on_close = on_close })
+            end
+        })
+    }
 end
 
 ---@class _DemoLauncherOptions
@@ -627,7 +952,7 @@ end
 local DemoControlLink = std.class.new('_DemoControlLink')
 
 function DemoControlLink:__init()
-  self.open = nil
+    self.open = nil
 end
 
 ---@class DemoLauncher: StatefulWidget
@@ -637,8 +962,8 @@ local DemoLauncher = std.class.new('DemoLauncher', StatefulWidget)
 
 ---@param options _DemoLauncherOptions?
 function DemoLauncher:__init(options)
-  self.key = options and options.key or 'demo-launcher'
-  self.controller = options and options.controller or DemoControlLink()
+    self.key = options and options.key or 'demo-launcher'
+    self.controller = options and options.controller or DemoControlLink()
 end
 
 ---@class DemoLauncherState: State
@@ -648,54 +973,54 @@ end
 local DemoLauncherState = std.class.new('DemoLauncherState', State)
 
 function DemoLauncherState:init_state()
-  self.opened = false
-  local widget = self.widget --[[@as DemoLauncher]]
-  widget.controller.open = function ()
-    self:open()
-  end
-  self.pages = M.initial_pages(function ()
-    self:set_state(function ()
-      self.opened = false
+    self.opened = false
+    local widget = self.widget --[[@as DemoLauncher]]
+    widget.controller.open = function ()
+        self:open()
+    end
+    self.pages = M.initial_pages(function ()
+        self:set_state(function ()
+            self.opened = false
+        end)
+        mp.set_property('user-data/elxosc-demo-open', 'false')
+    end)
+    mp.register_script_message('elxosc-demo-open', function ()
+        self:open()
     end)
     mp.set_property('user-data/elxosc-demo-open', 'false')
-  end)
-  mp.register_script_message('elxosc-demo-open', function ()
-    self:open()
-  end)
-  mp.set_property('user-data/elxosc-demo-open', 'false')
 end
 
 function DemoLauncherState:open()
-  if self.opened then
-    return
-  end
-  self:set_state(function ()
-    self.opened = true
-  end)
-  mp.set_property('user-data/elxosc-demo-open', 'true')
+    if self.opened then
+        return
+    end
+    self:set_state(function ()
+        self.opened = true
+    end)
+    mp.set_property('user-data/elxosc-demo-open', 'true')
 end
 
 function DemoLauncherState:dispose()
-  mp.unregister_script_message('elxosc-demo-open')
-  local widget = self.widget --[[@as DemoLauncher]]
-  widget.controller.open = nil
+    mp.unregister_script_message('elxosc-demo-open')
+    local widget = self.widget --[[@as DemoLauncher]]
+    widget.controller.open = nil
 end
 
 function DemoLauncherState:build()
-  local navigator = Navigator({ key = 'demo-navigator', pages = self.opened and self.pages or {} })
-  if not self.opened then
-    return navigator
-  end
-  return GestureDetector(navigator, {
-    on_down = function ()
-    end,
-    on_up = function ()
+    local navigator = Navigator({ key = 'demo-navigator', pages = self.opened and self.pages or {} })
+    if not self.opened then
+        return navigator
     end
-  })
+    return GestureDetector(LayoutScaleBox(navigator, { scale = Size(1.35, 1.35) }), {
+        on_down = function ()
+        end,
+        on_up = function ()
+        end
+    })
 end
 
 function DemoLauncher:create_state()
-  return DemoLauncherState()
+    return DemoLauncherState()
 end
 
 ---@class _DemoButtonOptions
@@ -708,26 +1033,26 @@ local DemoButton = std.class.new('DemoButton', widget_mod.StatelessWidget)
 
 ---@param options _DemoButtonOptions
 function DemoButton:__init(options)
-  self.controller = options and options.controller or DemoControlLink()
+    self.controller = options and options.controller or DemoControlLink()
 end
 
 function DemoButton:build(context)
-  return extension_controls_mod.PlayerControlButton({
-    key = 'demo-launch-button',
-    icon = 'science',
-    on_click = function ()
-      if self.controller.open then
-        self.controller.open()
-      end
-    end
-  })
+    return extension_controls_mod.PlayerControlButton({
+        key = 'demo-launch-button',
+        icon = 'science',
+        on_click = function ()
+            if self.controller.open then
+                self.controller.open()
+            end
+        end
+    })
 end
 
 ---@return DemoLauncher
 ---@return DemoButton
 function M.create_content()
-  local controller = DemoControlLink()
-  return DemoLauncher({ controller = controller }), DemoButton({ controller = controller })
+    local controller = DemoControlLink()
+    return DemoLauncher({ controller = controller }), DemoButton({ controller = controller })
 end
 
 -- Construction goes through the normal initialization-only Define payload.

@@ -17,15 +17,25 @@ local text_paint = require 'src.painting.text_paint'
 local export = exports.export
 
 export('material', require 'widgets')
+export('material', require 'src.material.badge', true)
 export('material', require 'src.material.button', true)
 export('material', require 'src.material.button_base', true)
 export('material', require 'src.material.button_style', true)
+export('material', require 'src.material.card', true)
+export('material', require 'src.material.checkbox', true)
+export('material', require 'src.material.checkbox_list_tile', true)
+export('material', require 'src.material.dialog', true)
+export('material', require 'src.material.divider', true)
 export('material', require 'src.material.elevated_button', true)
+export('material', require 'src.material.filled_button', true)
 export('material', require 'src.material.icon_button', true)
 export('material', require 'src.material.icons', true)
+export('material', require 'src.material.list_tile', true)
 export('material', require 'src.material.outlined_button', true)
 export('material', require 'src.material.progress_indicator', true).show('LinearProgressIndicator')
 export('material', require 'src.material.slider', true).show('Slider')
+export('material', require 'src.material.switch', true)
+export('material', require 'src.material.switch_list_tile', true)
 export('material', require 'src.material.text_button', true)
 export('material', require 'src.material.theme', true)
 export('material', require 'src.material.tooltip', true)
@@ -49,13 +59,23 @@ export('material', values, true)
 ---@class mod.material:
 --- mod.widgets,
 --- material.ValueExports,
+--- mod.src.material.badge,
 --- mod.src.material.button,
 --- mod.src.material.button_base,
 --- mod.src.material.button_style,
+--- mod.src.material.card,
+--- mod.src.material.checkbox,
+--- mod.src.material.checkbox_list_tile,
+--- mod.src.material.dialog,
+--- mod.src.material.divider,
 --- mod.src.material.elevated_button,
+--- mod.src.material.filled_button,
 --- mod.src.material.icon_button,
 --- mod.src.material.icons,
+--- mod.src.material.list_tile,
 --- mod.src.material.outlined_button,
+--- mod.src.material.switch,
+--- mod.src.material.switch_list_tile,
 --- mod.src.material.text_button,
 --- mod.src.material.theme,
 --- mod.src.material.tooltip

@@ -27,6 +27,7 @@ export('widgets', require 'src.widgets.key', true)
 export('widgets', require 'src.widgets.navigation', true)
 export('widgets', require 'src.widgets.offset_box', true)
 export('widgets', require 'src.widgets.overflow', true)
+export('widgets', require 'src.widgets.overflow_bar', true)
 export('widgets', require 'src.widgets.overlay', true)
 export('widgets', require 'src.widgets.padding', true)
 export('widgets', require 'src.widgets.positioned', true)
@@ -64,6 +65,7 @@ export('widgets', require 'src.widgets.widgets_binding', true)
 --- mod.src.widgets.navigation,
 --- mod.src.widgets.offset_box,
 --- mod.src.widgets.overflow,
+--- mod.src.widgets.overflow_bar,
 --- mod.src.widgets.overlay,
 --- mod.src.widgets.padding,
 --- mod.src.widgets.positioned,

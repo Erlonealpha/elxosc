@@ -21,6 +21,7 @@ export('render', require 'src.render.layout_scale_box', true)
 export('render', require 'src.render.offset_box', true)
 export('render', require 'src.render.offstage', true)
 export('render', require 'src.render.opacity', true)
+export('render', require 'src.render.overflow_bar', true)
 export('render', require 'src.render.overflow_box', true)
 export('render', require 'src.render.padding', true)
 export('render', require 'src.render.painting_context', true)
@@ -56,6 +57,7 @@ export('render', {
 --- mod.src.render.offset_box,
 --- mod.src.render.offstage,
 --- mod.src.render.opacity,
+--- mod.src.render.overflow_bar,
 --- mod.src.render.overflow_box,
 --- mod.src.render.padding,
 --- mod.src.render.painting_context,
