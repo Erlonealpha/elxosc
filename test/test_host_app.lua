@@ -65,7 +65,7 @@ local PlayerDescriptionLayer = player_layout_mod.PlayerDescriptionLayer
 
 -- Test composition still uses the production Define content slot.
 ---@param extension Widget?
----@param pages Page[]?
+---@param pages     Page[]?
 ---@return Widget
 local function build_test_app(extension, pages)
     local content = extension or layout_widgets.SizedBox.shrink()
@@ -96,12 +96,14 @@ end
 
 ---@return Widget
 local function scaffold_description()
-    return Column({ children = {
-        SlotWrap(SlotSpec({ id = 'slot', allow = { 'set' }, default_op = 'set' })),
-        Text('body', {
-        style = TextStyle({ font_size = 16, color = Color.rgba255(0xFF, 0xFF, 0xFF) }),
-        }),
-    } })
+    return Column({
+        children = {
+            SlotWrap(SlotSpec({ id = 'slot', allow = { 'set' }, default_op = 'set' })),
+            Text('body', {
+                style = TextStyle({ font_size = 16, color = Color.rgba255(0xFF, 0xFF, 0xFF) })
+            })
+        }
+    })
 end
 
 local function scaffold()
@@ -109,11 +111,11 @@ local function scaffold()
     return result
 end
 
---== frame clock ===========================================================
+-- == frame clock ===========================================================
 
 F.section('host app: frame clock')
 
-F.test('frames are rate limited and coalesced', function()
+F.test('frames are rate limited and coalesced', function ()
     mp_stub.reset()
     local clock = mpv_app.MpFrameClock(1 / 60)
     clock:request_frame()
@@ -121,7 +123,7 @@ F.test('frames are rate limited and coalesced', function()
     F.eq(#fake.timeouts, 1, 'one timer for two requests')
 end)
 
-F.test('the display fps sets the delay', function()
+F.test('the display fps sets the delay', function ()
     mp_stub.reset()
     fake.fps = 30
     local app = mpv_app.App(scaffold())
@@ -130,11 +132,11 @@ F.test('the display fps sets the delay', function()
     F.eq(app.binding.binding, app.widgets_binding, 'tree attaches to shared binding')
 end)
 
---== presenter =============================================================
+-- == presenter =============================================================
 
 F.section('host app: presenter')
 
-F.test('an identical frame is not pushed twice', function()
+F.test('an identical frame is not pushed twice', function ()
     mp_stub.reset()
     local app = mpv_app.App(scaffold())
     fake.timeouts = {}
@@ -144,7 +146,7 @@ F.test('an identical frame is not pushed twice', function()
     F.eq(fake.overlay.updates, updates, 'second identical frame skipped')
 end)
 
-F.test('the overlay carries the ASS text and the resolution', function()
+F.test('the overlay carries the ASS text and the resolution', function ()
     mp_stub.reset()
     local app = mpv_app.App(scaffold())
     app:render()
@@ -154,13 +156,13 @@ F.test('the overlay carries the ASS text and the resolution', function()
     F.ok(fake.overlay.data ~= nil and #fake.overlay.data > 0, 'ASS payload emitted')
 end)
 
-F.test('interactive input installs a precise area and consumes double-click', function()
+F.test('interactive input installs a precise area and consumes double-click', function ()
     mp_stub.reset()
     local clicks = 0
     local app = mpv_app.App(Button({
-        label = 'OK',
-        on_click = function() clicks = clicks + 1 end,
-    }))
+            label = 'OK',
+            on_click = function () clicks = clicks + 1 end
+        }))
     app:render()
 
     local binding = fake.binding_sections['elxosc-input']
@@ -182,24 +184,22 @@ F.test('interactive input installs a precise area and consumes double-click', fu
     local areas = fake.mouse_areas['elxosc-input']
     F.ok(areas ~= nil and #areas >= 2, 'input area is cleared and then installed')
     local installed = areas[#areas]
-    F.ok(installed.x1 > installed.x0 and installed.y1 > installed.y0,
-        'interactive area has positive bounds')
+    F.ok(installed.x1 > installed.x0 and installed.y1 > installed.y0, 'interactive area has positive bounds')
 end)
 
-F.test('separate interactive regions use separate mpv sections', function()
+F.test('separate interactive regions use separate mpv sections', function ()
     mp_stub.reset()
     local app = mpv_app.App(Column({
-        children = {
-            Button({ label = 'one', on_click = function() end }),
-            Button({ label = 'two', on_click = function() end }),
-        },
-    }))
+            children = {
+                Button({ label = 'one', on_click = function () end }),
+                Button({ label = 'two', on_click = function () end })
+            }
+        }))
     app:render()
 
     local first_history = fake.mouse_areas['elxosc-input']
     local second_history = fake.mouse_areas['elxosc-input-2']
-    F.ok(first_history ~= nil and second_history ~= nil,
-        'each interactive region has its own section')
+    F.ok(first_history ~= nil and second_history ~= nil, 'each interactive region has its own section')
     if first_history == nil or second_history == nil then
         return
     end
@@ -207,30 +207,28 @@ F.test('separate interactive regions use separate mpv sections', function()
     local second = second_history[#second_history]
     F.ok(first.x1 > first.x0 and first.y1 > first.y0, 'first area has positive bounds')
     F.ok(second.x1 > second.x0 and second.y1 > second.y0, 'second area has positive bounds')
-    F.ok(first.y0 < second.y0,
-        'separate areas preserve the controls\' relative positions')
-    F.ok(fake.bindings_enabled_sections['elxosc-input'] ~= nil,
-        'first input section is enabled')
-    F.ok(fake.bindings_enabled_sections['elxosc-input-2'] ~= nil,
-        'second input section is enabled')
+    F.ok(first.y0 < second.y0, 'separate areas preserve the controls\' relative positions')
+    F.ok(fake.bindings_enabled_sections['elxosc-input'] ~= nil, 'first input section is enabled')
+    F.ok(fake.bindings_enabled_sections['elxosc-input-2'] ~= nil, 'second input section is enabled')
 end)
 
-F.test('a passive root leaves default mpv input available', function()
+F.test('a passive root leaves default mpv input available', function ()
     mp_stub.reset()
     local app = mpv_app.App(scaffold())
     app:render()
     F.ok(fake.binding_sections['elxosc-input'] ~= nil, 'input section is defined once')
-    F.ok(fake.bindings_enabled_sections['elxosc-input'] == nil,
-        'passive scaffold does not enable input section')
+    F.ok(fake.bindings_enabled_sections['elxosc-input'] == nil, 'passive scaffold does not enable input section')
     local areas = fake.mouse_areas['elxosc-input']
     local cleared = areas and areas[#areas]
-    F.ok(cleared ~= nil and cleared.x0 == cleared.x1 and cleared.y0 == cleared.y1,
-        'passive scaffold clears its input area')
+    F.ok(
+        cleared ~= nil and cleared.x0 == cleared.x1 and cleared.y0 == cleared.y1,
+        'passive scaffold clears its input area'
+    )
 end)
 
-F.test('display resize schedules a fresh layout and input-area update', function()
+F.test('display resize schedules a fresh layout and input-area update', function ()
     mp_stub.reset()
-    local app = mpv_app.App(Button({ label = 'OK', on_click = function() end }))
+    local app = mpv_app.App(Button({ label = 'OK', on_click = function () end }))
     app:render()
     mp_stub.pump()
     fake.timeouts = {}
@@ -246,13 +244,12 @@ F.test('display resize schedules a fresh layout and input-area update', function
     mp_stub.pump()
     local areas = fake.mouse_areas['elxosc-input']
     local installed = areas[#areas]
-    F.ok(installed.x1 > installed.x0 and installed.y1 > installed.y0,
-        'input area remains installed after resize')
+    F.ok(installed.x1 > installed.x0 and installed.y1 > installed.y0, 'input area remains installed after resize')
 end)
 
-F.test('root replacement cancels capture and clears old areas', function()
+F.test('root replacement cancels capture and clears old areas', function ()
     mp_stub.reset()
-    local app = mpv_app.App(Button({ label = 'OK', on_click = function() end }))
+    local app = mpv_app.App(Button({ label = 'OK', on_click = function () end }))
     app:render()
     fake.mouse = { x = 5, y = 5, hover = true }
     for _, event in ipairs(fake.events) do
@@ -265,28 +262,24 @@ F.test('root replacement cancels capture and clears old areas', function()
     app:render()
     local areas = fake.mouse_areas['elxosc-input']
     local cleared = areas[#areas]
-    F.ok(fake.bindings_enabled_sections['elxosc-input'] == nil,
-        'old input section is disabled')
-    F.ok(cleared.x0 == cleared.x1 and cleared.y0 == cleared.y1,
-        'old area is cleared')
+    F.ok(fake.bindings_enabled_sections['elxosc-input'] == nil, 'old input section is disabled')
+    F.ok(cleared.x0 == cleared.x1 and cleared.y0 == cleared.y1, 'old area is cleared')
 end)
 
-F.test('shutdown clears input sections and areas', function()
+F.test('shutdown clears input sections and areas', function ()
     mp_stub.reset()
-    local app = mpv_app.App(Button({ label = 'OK', on_click = function() end }))
+    local app = mpv_app.App(Button({ label = 'OK', on_click = function () end }))
     app:render()
     fake.log['event:shutdown']()
     local areas = fake.mouse_areas['elxosc-input']
     local cleared = areas[#areas]
-    F.ok(fake.bindings_enabled_sections['elxosc-input'] == nil,
-        'input section disabled on shutdown')
-    F.ok(cleared.x0 == cleared.x1 and cleared.y0 == cleared.y1,
-        'input area cleared on shutdown')
+    F.ok(fake.bindings_enabled_sections['elxosc-input'] == nil, 'input section disabled on shutdown')
+    F.ok(cleared.x0 == cleared.x1 and cleared.y0 == cleared.y1, 'input area cleared on shutdown')
 end)
 
-F.test('shutdown removes App and mouse property observers', function()
+F.test('shutdown removes App and mouse property observers', function ()
     mp_stub.reset()
-    local app = mpv_app.App(Button({ label = 'OK', on_click = function() end }))
+    local app = mpv_app.App(Button({ label = 'OK', on_click = function () end }))
     app:render()
     local callbacks = {}
     for _, event in ipairs(fake.events) do
@@ -302,30 +295,28 @@ F.test('shutdown removes App and mouse property observers', function()
     F.ok(not app.scheduler:is_frame_scheduled(), 'stale callbacks do not schedule frames')
 end)
 
-F.test('a new input instance clears old numbered sections', function()
+F.test('a new input instance clears old numbered sections', function ()
     mp_stub.reset()
     local first = mpv_app.App(Column({
-        children = {
-            Button({ label = 'one', on_click = function() end }),
-            Button({ label = 'two', on_click = function() end }),
-        },
-    }))
+            children = {
+                Button({ label = 'one', on_click = function () end }),
+                Button({ label = 'two', on_click = function () end })
+            }
+        }))
     first:render()
     mp_stub.reset()
     local second = mpv_app.App(scaffold())
     second:render()
-    F.ok(fake.bindings_enabled_sections['elxosc-input-2'] == nil,
-        'old numbered input section is disabled')
+    F.ok(fake.bindings_enabled_sections['elxosc-input-2'] == nil, 'old numbered input section is disabled')
     local areas = fake.mouse_areas['elxosc-input-2']
     local cleared = areas and areas[#areas]
-    F.ok(cleared ~= nil and cleared.x0 == cleared.x1 and cleared.y0 == cleared.y1,
-        'old numbered input area is cleared')
+    F.ok(cleared ~= nil and cleared.x0 == cleared.x1 and cleared.y0 == cleared.y1, 'old numbered input area is cleared')
 end)
 
-F.test('the demo exposes anchors, nominal icons and static animation output', function()
+F.test('the demo exposes anchors, nominal icons and static animation output', function ()
     mp_stub.reset()
     local app = player_app.PlayerHostApp(Demo(), {
-        player_store = PlayerStore({ demo_count = 7, demo_event = 'context' }),
+        player_store = PlayerStore({ demo_count = 7, demo_event = 'context' })
     })
     app:render()
     F.contains(fake.overlay.data, '\\an5', 'center text anchor')
@@ -337,7 +328,7 @@ F.test('the demo exposes anchors, nominal icons and static animation output', fu
     F.contains(fake.overlay.data, 'event=context', 'PlayerContext snapshot event')
 end)
 
-F.test('the demo updates its PlayerContext panel on the next frame', function()
+F.test('the demo updates its PlayerContext panel on the next frame', function ()
     mp_stub.reset()
     local store = PlayerStore({ demo_count = 1, demo_event = 'initial' })
     local app = player_app.PlayerHostApp(Demo(), { player_store = store })
@@ -351,7 +342,7 @@ F.test('the demo updates its PlayerContext panel on the next frame', function()
     F.contains(fake.overlay.data, 'event=updated', 'updated PlayerContext event')
 end)
 
-F.test('the demo exposes finite scale box and clip output', function()
+F.test('the demo exposes finite scale box and clip output', function ()
     mp_stub.reset()
     local app = player_app.PlayerHostApp(Demo())
     app:render()
@@ -364,18 +355,18 @@ F.test('the demo exposes finite scale box and clip output', function()
     F.contains(fake.overlay.data, 'Scale tap', 'animated scale button output')
 end)
 
---== widget binding ========================================================
+-- == widget binding ========================================================
 
 F.section('host app: widget binding')
 
-F.test('build() returns a widget and the app builds the render tree', function()
+F.test('build() returns a widget and the app builds the render tree', function ()
     mp_stub.reset()
     local app = mpv_app.App(scaffold())
     F.ok(app.owner.root ~= nil, 'the binding mounted a render root')
     F.eq(#app.owner.root:children(), 1, 'the empty slot contributed nothing')
 end)
 
-F.test('set_root_widget swaps the tree', function()
+F.test('set_root_widget swaps the tree', function ()
     mp_stub.reset()
     local app = mpv_app.App(scaffold())
     app:set_root_widget(Column({ children = { Text('one') } }))
@@ -384,14 +375,14 @@ F.test('set_root_widget swaps the tree', function()
     F.eq(app.owner.root:children()[1].paragraph.text, 'one', 'root replaced')
 end)
 
-F.test('input section callbacks and stack order are cached across geometry-only frames', function()
+F.test('input section callbacks and stack order are cached across geometry-only frames', function ()
     mp_stub.reset()
     local app = mpv_app.App(Column({
-        children = {
-            Button({ label = 'one', on_click = function() end }),
-            Button({ label = 'two', on_click = function() end }),
-        },
-    }))
+            children = {
+                Button({ label = 'one', on_click = function () end }),
+                Button({ label = 'two', on_click = function () end })
+            }
+        }))
     app:render()
     local first = fake.binding_sections['elxosc-input']
     local second = fake.binding_sections['elxosc-input-2']
@@ -405,46 +396,44 @@ F.test('input section callbacks and stack order are cached across geometry-only 
     F.eq(fake.enable_history[2], 'elxosc-input-2', 'later region is on top')
 end)
 
-F.test('host primitives and input use minimal owner interfaces', function()
+F.test('host primitives and input use minimal owner interfaces', function ()
     mp_stub.reset()
-    F.eq(mpv_app.MpFrameClock, mpv_primitives.MpFrameClock,
-        'App re-exports the single clock class')
-    F.eq(mpv_app.AssPresenter, mpv_primitives.AssPresenter,
-        'App re-exports the single presenter class')
+    F.eq(mpv_app.MpFrameClock, mpv_primitives.MpFrameClock, 'App re-exports the single clock class')
+    F.eq(mpv_app.AssPresenter, mpv_primitives.AssPresenter, 'App re-exports the single presenter class')
 
     local events = {}
     local activity = 0
     local frames = 0
     local owner = {} --[[@as any]]
-    owner.dispatch_pointer_result = function(_, event)
+    owner.dispatch_pointer_result = function (_, event)
         events[#events + 1] = event
         return { capture = false }
     end
-    owner.pointer_regions = function()
+    owner.pointer_regions = function ()
         return {}
     end
-    owner.clear_hover = function() end
-    owner.cancel_pointer = function() end
-    owner.has_pointer_capture = function()
+    owner.clear_hover = function () end
+    owner.cancel_pointer = function () end
+    owner.has_pointer_capture = function ()
         return false
     end
     local input = MpInput({
         owner = owner,
-        get_viewport = function()
+        get_viewport = function ()
             return geometry.Rect(0, 0, 1280, 720)
         end,
-        notify_activity = function()
+        notify_activity = function ()
             activity = activity + 1
         end,
-        request_frame = function()
+        request_frame = function ()
             frames = frames + 1
         end,
-        get_can_pop = function()
+        get_can_pop = function ()
             return false
         end,
-        handle_key = function()
+        handle_key = function ()
             return false
-        end,
+        end
     })
 
     F.eq(input.app, nil, 'input does not retain the whole App')
@@ -456,40 +445,38 @@ F.test('host primitives and input use minimal owner interfaces', function()
     input:shutdown()
 end)
 
-F.test('host ESC section is enabled only when Navigator can pop', function()
+F.test('host ESC section is enabled only when Navigator can pop', function ()
     mp_stub.reset()
     local app = player_app.PlayerHostApp(build_test_app(Text('extension'), {
-        Page({ key = 'home', builder = function() return Text('home') end }),
-        Page({ key = 'child', builder = function() return Text('child') end }),
-    }))
+            Page({ key = 'home', builder = function () return Text('home') end }),
+            Page({ key = 'child', builder = function () return Text('child') end })
+        }))
     app:render()
     F.ok(fake.binding_sections['elxosc-navigation'] ~= nil, 'navigation section is defined')
-    F.ok(fake.bindings_enabled_sections['elxosc-navigation'] ~= nil,
-        'ESC section is enabled with a poppable route')
+    F.ok(fake.bindings_enabled_sections['elxosc-navigation'] ~= nil, 'ESC section is enabled with a poppable route')
     local navigation = fake.binding_sections['elxosc-navigation'].list[1][2]
     navigation()
     mp_stub.pump()
     local navigator_element = find_widget_element(app.binding.root_element, Navigator)
     F.eq(#navigator_element.state.routes, 1, 'host ESC pops the current Page')
     app:render()
-    F.ok(fake.bindings_enabled_sections['elxosc-navigation'] == nil,
-        'ESC section is disabled at the root route')
+    F.ok(fake.bindings_enabled_sections['elxosc-navigation'] == nil, 'ESC section is disabled at the root route')
 end)
 
-F.test('DefaultApp extension controls remain clickable above Main activity surface', function()
+F.test('DefaultApp extension controls remain clickable above Main activity surface', function ()
     mp_stub.reset()
     local clicks = 0
     local app = player_app.PlayerHostApp(build_test_app(Button({
-        label = 'Demo',
-        on_click = function() clicks = clicks + 1 end,
-    })))
+                label = 'Demo',
+                on_click = function () clicks = clicks + 1 end
+            })))
     app:render()
     app.owner:dispatch_pointer('down', Offset(20, 20), 'left')
     app.owner:dispatch_pointer('up', Offset(20, 20), 'left')
     F.eq(clicks, 1, 'extension button receives click through Main activity surface')
 end)
 
-F.test('host mouse activity restores a hidden Main without intercepting clicks', function()
+F.test('host mouse activity restores a hidden Main without intercepting clicks', function ()
     mp_stub.reset()
     local app = player_app.PlayerHostApp(build_test_app(Text('extension')))
     local default_element = find_widget_element(app.binding.root_element, DefaultApp)
@@ -503,20 +490,20 @@ F.test('host mouse activity restores a hidden Main without intercepting clicks',
     F.ok(default_element.state.main_controller.visible, 'mouse activity restores Main')
 end)
 
-F.test('host keyboard routing reaches the open description panel', function()
+F.test('host keyboard routing reaches the open description panel', function ()
     mp_stub.reset()
     local opened
     local store = PlayerStore({
-        description = 'Open https://example.test/one or https://example.test/two.',
+        description = 'Open https://example.test/one or https://example.test/two.'
     })
     local actions = HostActions({
-        open_url = function(url)
+        open_url = function (url)
             opened = url
-        end,
+        end
     })
     local app = player_app.PlayerHostApp(build_test_app(), {
         player_store = store,
-        actions = actions,
+        actions = actions
     })
     app:render()
     local layer = find_widget_element(app.binding.root_element, PlayerDescriptionLayer)
@@ -525,8 +512,7 @@ F.test('host keyboard routing reaches the open description panel', function()
         return
     end
     local preview = layer.widget.bounds
-    local preview_point = Offset((preview.left + 10) * 1.5,
-        (preview.top + preview:height() / 2) * 1.5)
+    local preview_point = Offset((preview.left + 10) * 1.5, (preview.top + preview:height() / 2) * 1.5)
     app.owner:dispatch_pointer('down', preview_point, 'left')
     app.owner:dispatch_pointer('up', preview_point, 'left')
     app.binding:flush_build()
@@ -536,18 +522,17 @@ F.test('host keyboard routing reaches the open description panel', function()
     app:_handle_key(KeyEvent({ key = 'TAB', type = 'press' }))
     app:_handle_key(KeyEvent({ key = 'ENTER', type = 'press' }))
     F.eq(opened, 'https://example.test/two', 'host keyboard opens selected link')
-    F.ok(app:_handle_key(KeyEvent({ key = 'ESC', type = 'press' })),
-        'host keyboard closes panel')
+    F.ok(app:_handle_key(KeyEvent({ key = 'ESC', type = 'press' })), 'host keyboard closes panel')
     F.ok(not layer.state.open, 'panel closes through host keyboard routing')
     app:shutdown()
 end)
 
-F.test('keyboard routing reads live capabilities across root replacements', function()
+F.test('keyboard routing reads live capabilities across root replacements', function ()
     mp_stub.reset()
     local app = mpv_app.App(Column({ children = { Text('first'), Text('second') } }))
     app:render()
     local layer_state
-    ---@class KeyboardCacheProbeState : State
+    ---@class KeyboardCacheProbeState: State
     ---@field enabled boolean
     ---@overload fun(): self
     local ProbeState = std.class.new('KeyboardCacheProbeState', State)
@@ -565,7 +550,7 @@ F.test('keyboard routing reads live capabilities across root replacements', func
     function ProbeState:build()
         return Text('keyboard probe')
     end
-    ---@class KeyboardCacheProbe : StatefulWidget
+    ---@class KeyboardCacheProbe: StatefulWidget
     ---@overload fun(): self
     local Probe = std.class.new('KeyboardCacheProbe', StatefulWidget)
     function Probe:create_state()
@@ -588,12 +573,25 @@ F.test('keyboard routing reads live capabilities across root replacements', func
     F.eq(app._keyboard_cache, nil, 'shutdown releases the cache container')
 end)
 
-F.test('keyboard routing preserves reverse child priority and forward Navigator fallback', function()
+F.test('keyboard routing preserves reverse child priority and forward Navigator fallback', function ()
     mp_stub.reset()
-    local app = mpv_app.App(Column({ children = {
-        Navigator({ key = 'first-nav', pages = { Page({ key = 'first', builder = function() return Text('first') end }) } }),
-        Navigator({ key = 'second-nav', pages = { Page({ key = 'second', builder = function() return Text('second') end }) } }),
-    } }))
+    local app = mpv_app.App(Column({
+            children = {
+                Navigator({
+                    key = 'first-nav',
+                    pages = { Page({ key = 'first', builder = function () return Text('first') end }) }
+                }),
+                Navigator({
+                    key = 'second-nav',
+                    pages = {
+                        Page({
+                            key = 'second',
+                            builder = function () return Text('second') end
+                        })
+                    }
+                })
+            }
+        }))
     app:render()
     local states = {}
     local function collect(element)
@@ -608,10 +606,10 @@ F.test('keyboard routing preserves reverse child priority and forward Navigator 
     F.eq(app:_navigation_state(), states[1], 'Navigator fallback retains forward preorder')
     local called = {}
     for index, state in ipairs(states) do
-        state.can_handle_key = function()
+        state.can_handle_key = function ()
             return true
         end
-        state.handle_key = function()
+        state.handle_key = function ()
             called[#called + 1] = index
             return index == 1
         end
@@ -627,7 +625,7 @@ F.test('keyboard routing preserves reverse child priority and forward Navigator 
     app:shutdown()
 end)
 
-F.test('ModernX bottom hover policy reveals Main only in the hover zone', function()
+F.test('ModernX bottom hover policy reveals Main only in the hover zone', function ()
     mp_stub.reset()
     local app = player_app.PlayerHostApp(build_test_app(Text('extension')))
     local default_element = find_widget_element(app.binding.root_element, DefaultApp)
@@ -638,23 +636,23 @@ F.test('ModernX bottom hover policy reveals Main only in the hover zone', functi
     local viewport = Rect(0, 0, 1280, 720)
     default_element.state:hide_main()
     app:notify_activity(10, 457, viewport)
-    F.ok(not default_element.state.main_controller.visible,
-        'activity one pixel above the bottom zone does not reveal Main')
+    F.ok(
+        not default_element.state.main_controller.visible,
+        'activity one pixel above the bottom zone does not reveal Main'
+    )
     app:notify_activity(10, 457.5, viewport)
-    F.ok(default_element.state.main_controller.visible,
-        'activity at the bottom-zone boundary reveals Main')
+    F.ok(default_element.state.main_controller.visible, 'activity at the bottom-zone boundary reveals Main')
     app:notify_activity(10, 300, viewport)
-    F.ok(not default_element.state.main_controller.visible,
-        'activity outside both hover zones hides visible Main')
+    F.ok(not default_element.state.main_controller.visible, 'activity outside both hover zones hides visible Main')
 end)
 
-F.test('Main wake zones follow live scale changes and viewport resize', function()
+F.test('Main wake zones follow live scale changes and viewport resize', function ()
     mp_stub.reset()
     local function root(scale)
         return require('player.src.app').DefaultApp({
             main = require('player.src.app').Main({ scale = scale, window_top_bar = 'yes' }),
             auto_hide_bottom_hover = true,
-            auto_hide_top_hover = true,
+            auto_hide_top_hover = true
         })
     end
     local app = player_app.PlayerHostApp(root(2))
@@ -682,7 +680,7 @@ F.test('Main wake zones follow live scale changes and viewport resize', function
     app:shutdown()
 end)
 
-F.test('ModernX top hover policy reveals Main only in the top zone', function()
+F.test('ModernX top hover policy reveals Main only in the top zone', function ()
     mp_stub.reset()
     local app = player_app.PlayerHostApp(build_test_app(Text('extension')))
     local default_element = find_widget_element(app.binding.root_element, DefaultApp)
@@ -694,37 +692,31 @@ F.test('ModernX top hover policy reveals Main only in the top zone', function()
 
     default_element.state:hide_main()
     app:notify_activity(10, 0, viewport)
-    F.ok(default_element.state.main_controller.visible,
-        'activity at the top edge reveals Main')
+    F.ok(default_element.state.main_controller.visible, 'activity at the top edge reveals Main')
 
     default_element.state:hide_main()
     app:notify_activity(10, 59, viewport)
-    F.ok(default_element.state.main_controller.visible,
-        'top-zone activity below the scaled 60px boundary reveals Main')
+    F.ok(default_element.state.main_controller.visible, 'top-zone activity below the scaled 60px boundary reveals Main')
 
     default_element.state:hide_main()
     app:notify_activity(10, 60, viewport)
-    F.ok(not default_element.state.main_controller.visible,
-        'activity at the top-zone boundary does not reveal Main')
+    F.ok(not default_element.state.main_controller.visible, 'activity at the top-zone boundary does not reveal Main')
 
     app:notify_activity(10, 61, viewport)
-    F.ok(not default_element.state.main_controller.visible,
-        'activity below the top zone does not reveal Main')
+    F.ok(not default_element.state.main_controller.visible, 'activity below the top zone does not reveal Main')
 
     app:notify_activity(10, 300, viewport)
-    F.ok(not default_element.state.main_controller.visible,
-        'middle activity does not reveal hidden Main')
+    F.ok(not default_element.state.main_controller.visible, 'middle activity does not reveal hidden Main')
 
     app:notify_activity(10, 139, Rect(0, 100, 1280, 820))
-    F.ok(default_element.state.main_controller.visible,
-        'top-zone activity follows the resized viewport origin')
+    F.ok(default_element.state.main_controller.visible, 'top-zone activity follows the resized viewport origin')
 end)
 
-F.test('window snapshot gates top hover and updates the live Main policy', function()
+F.test('window snapshot gates top hover and updates the live Main policy', function ()
     mp_stub.reset()
     local store = PlayerStore({ fullscreen = false, border = true, title_bar = true })
     local app = player_app.PlayerHostApp(build_test_app(Text('extension')), {
-        player_store = store,
+        player_store = store
     })
     local default_element = find_widget_element(app.binding.root_element, DefaultApp)
     F.ok(default_element ~= nil, 'DefaultApp is mounted')
@@ -735,38 +727,33 @@ F.test('window snapshot gates top hover and updates the live Main policy', funct
 
     default_element.state:hide_main()
     app:notify_activity(10, 0, viewport)
-    F.ok(not default_element.state.main_controller.visible,
-        'normal bordered window does not create a top wake zone')
+    F.ok(not default_element.state.main_controller.visible, 'normal bordered window does not create a top wake zone')
 
     store:replace({ fullscreen = true, border = true, title_bar = true })
     app.binding:flush_build()
     default_element.state:hide_main()
     app:notify_activity(10, 0, viewport)
-    F.ok(default_element.state.main_controller.visible,
-        'fullscreen snapshot enables the top wake zone')
+    F.ok(default_element.state.main_controller.visible, 'fullscreen snapshot enables the top wake zone')
 
     store:replace({ fullscreen = false, border = false, title_bar = true })
     app.binding:flush_build()
     default_element.state:hide_main()
     app:notify_activity(10, 0, viewport)
-    F.ok(default_element.state.main_controller.visible,
-        'borderless snapshot enables the top wake zone')
+    F.ok(default_element.state.main_controller.visible, 'borderless snapshot enables the top wake zone')
 end)
 
-F.test('activity and resize do not cancel an active pointer capture', function()
+F.test('activity and resize do not cancel an active pointer capture', function ()
     mp_stub.reset()
     local app = player_app.PlayerHostApp(build_test_app(Button({
-        label = 'extension',
-        on_click = function() end,
-    })))
+                label = 'extension',
+                on_click = function () end
+            })))
     app:render()
     local captured = app.owner:dispatch_pointer_result('down', Offset(20, 20), 'left')
-    F.ok(captured.capture and app.owner:has_pointer_capture(),
-        'extension press starts pointer capture')
+    F.ok(captured.capture and app.owner:has_pointer_capture(), 'extension press starts pointer capture')
 
     app:notify_activity(10, 300, Rect(0, 0, 1280, 720))
-    F.ok(app.owner:has_pointer_capture(),
-        'outside-zone activity does not cancel capture during fade')
+    F.ok(app.owner:has_pointer_capture(), 'outside-zone activity does not cancel capture during fade')
 
     fake.osd_width, fake.osd_height = 640, 360
     for _, event in ipairs(fake.events) do
@@ -777,7 +764,7 @@ F.test('activity and resize do not cancel an active pointer capture', function()
     F.ok(app.owner:has_pointer_capture(), 'resize preserves pointer capture')
 end)
 
-F.test('root replacement removes stale Main activity listeners', function()
+F.test('root replacement removes stale Main activity listeners', function ()
     mp_stub.reset()
     local app = player_app.PlayerHostApp(build_test_app(Text('extension')))
     local old_default = find_widget_element(app.binding.root_element, DefaultApp)
@@ -788,16 +775,15 @@ F.test('root replacement removes stale Main activity listeners', function()
     local old_controller = old_default.state.main_controller
     app:set_root_widget(build_test_app(Text('replacement')))
     app.binding:flush_build()
-    F.ok(next(old_controller._listeners) == nil,
-        'old Main listener is removed after root replacement')
+    F.ok(next(old_controller._listeners) == nil, 'old Main listener is removed after root replacement')
     app:notify_activity(10, 0, Rect(0, 0, 1280, 720))
     F.ok(app.binding.root_element ~= nil, 'replacement tree remains active')
 end)
 
-F.test('a set_state rebuild lands in the next frame', function()
+F.test('a set_state rebuild lands in the next frame', function ()
     mp_stub.reset()
 
-    ---@class CounterState : State
+    ---@class CounterState: State
     ---@field value integer
     ---@overload fun(): self
     local CounterState = std.class.new('CounterState', State)
@@ -808,7 +794,7 @@ F.test('a set_state rebuild lands in the next frame', function()
         return Text('v' .. self.value)
     end
 
-    ---@class Counter : StatefulWidget
+    ---@class Counter: StatefulWidget
     ---@overload fun(key: any?): self
     local Counter = std.class.new('Counter', StatefulWidget)
     function Counter:create_state()
@@ -822,7 +808,7 @@ F.test('a set_state rebuild lands in the next frame', function()
     if child == nil then
         return
     end
-    child.state:set_state(function()
+    child.state:set_state(function ()
         child.state.value = 7
     end)
 
@@ -831,9 +817,9 @@ F.test('a set_state rebuild lands in the next frame', function()
     F.eq(app.owner.root:children()[1].paragraph.text, 'v7', 'rebuilt with the new state')
 end)
 
-F.test('a PlayerStore update rebuilds the app through PlayerScope', function()
+F.test('a PlayerStore update rebuilds the app through PlayerScope', function ()
     mp_stub.reset()
-    ---@class PlayerReader : StatelessWidget
+    ---@class PlayerReader: StatelessWidget
     ---@overload fun(key: any?): self
     local Reader = std.class.new('PlayerReader', widget_mod.StatelessWidget)
     function Reader:build(context)
@@ -851,38 +837,35 @@ F.test('a PlayerStore update rebuilds the app through PlayerScope', function()
     F.eq(app.owner.root.paragraph.text, 'v2', 'next frame renders the new snapshot')
 end)
 
-F.test('App attaches and disposes the default player property observers', function()
+F.test('App attaches and disposes the default player property observers', function ()
     mp_stub.reset()
     local store = PlayerStore()
     local context = MpPlayerContext(store)
     local app = player_app.PlayerHostApp(Text('player'), {
         player_store = store,
-        player_context = context,
+        player_context = context
     })
-    F.ok(context:subscription('time-pos') ~= nil,
-        'App attaches the default time observer')
-    F.ok(context:subscription('percent-pos') ~= nil,
-        'App attaches the default percent observer')
-    F.ok(context:capability_subscription('thumbfast') ~= nil,
-        'App attaches the optional thumbfast capability observer')
-    F.ok(context:capability_subscription('yt_dlp') ~= nil,
-        'App attaches the optional yt-dlp capability observer')
-    F.ok(context:capability_subscription('sponsorblock') ~= nil,
-        'App attaches the optional SponsorBlock capability observer')
+    F.ok(context:subscription('time-pos') ~= nil, 'App attaches the default time observer')
+    F.ok(context:subscription('percent-pos') ~= nil, 'App attaches the default percent observer')
+    F.ok(context:capability_subscription('thumbfast') ~= nil, 'App attaches the optional thumbfast capability observer')
+    F.ok(context:capability_subscription('yt_dlp') ~= nil, 'App attaches the optional yt-dlp capability observer')
+    F.ok(
+        context:capability_subscription('sponsorblock') ~= nil,
+        'App attaches the optional SponsorBlock capability observer'
+    )
     app:shutdown()
-    F.eq(context:subscription('time-pos'), nil,
-        'App shutdown disposes player observers')
-    F.eq(context:capability_subscription('thumbfast'), nil,
-        'App shutdown disposes the thumbfast capability observer')
-    F.eq(context:capability_subscription('yt_dlp'), nil,
-        'App shutdown disposes the yt-dlp capability observer')
-    F.eq(context:capability_subscription('sponsorblock'), nil,
-        'App shutdown disposes the SponsorBlock capability observer')
+    F.eq(context:subscription('time-pos'), nil, 'App shutdown disposes player observers')
+    F.eq(context:capability_subscription('thumbfast'), nil, 'App shutdown disposes the thumbfast capability observer')
+    F.eq(context:capability_subscription('yt_dlp'), nil, 'App shutdown disposes the yt-dlp capability observer')
+    F.eq(
+        context:capability_subscription('sponsorblock'), nil,
+        'App shutdown disposes the SponsorBlock capability observer'
+    )
 end)
 
-F.test('shutdown unmounts PlayerScope subscriptions', function()
+F.test('shutdown unmounts PlayerScope subscriptions', function ()
     mp_stub.reset()
-    ---@class ShutdownPlayerReader : StatelessWidget
+    ---@class ShutdownPlayerReader: StatelessWidget
     ---@overload fun(key: any?): self
     local Reader = std.class.new('ShutdownPlayerReader', widget_mod.StatelessWidget)
     function Reader:build(context)
@@ -906,10 +889,10 @@ F.test('shutdown unmounts PlayerScope subscriptions', function()
     F.ok(not app.binding.build_owner:has_dirty(), 'disposed scope is not dirtied')
 end)
 
-F.test('host input bindings deliver a left click to Button', function()
+F.test('host input bindings deliver a left click to Button', function ()
     mp_stub.reset()
     local clicks = 0
-    local app = mpv_app.App(Button({ label = 'OK', on_click = function() clicks = clicks + 1 end }))
+    local app = mpv_app.App(Button({ label = 'OK', on_click = function () clicks = clicks + 1 end }))
     app:render()
     fake.mouse = { x = 5, y = 5, hover = true }
     for _, event in ipairs(fake.events) do
@@ -923,10 +906,10 @@ F.test('host input bindings deliver a left click to Button', function()
     F.eq(clicks, 1, 'host delivered click')
 end)
 
-F.test('host capture keeps the press routed after leaving the button', function()
+F.test('host capture keeps the press routed after leaving the button', function ()
     mp_stub.reset()
     local clicks = 0
-    local app = mpv_app.App(Button({ label = 'OK', on_click = function() clicks = clicks + 1 end }))
+    local app = mpv_app.App(Button({ label = 'OK', on_click = function () clicks = clicks + 1 end }))
     app:render()
     fake.mouse = { x = 5, y = 5, hover = true }
     for _, event in ipairs(fake.events) do
@@ -939,9 +922,9 @@ F.test('host capture keeps the press routed after leaving the button', function(
     F.eq(clicks, 0, 'release reads the mouse position before its observer is notified')
 end)
 
-F.test('host normalizes structured button, wheel and double-click fields', function()
+F.test('host normalizes structured button, wheel and double-click fields', function ()
     mp_stub.reset()
-    local app = mpv_app.App(Button({ label = 'OK', on_click = function() end }))
+    local app = mpv_app.App(Button({ label = 'OK', on_click = function () end }))
     app:render()
     local events = {}
     ---@diagnostic disable-next-line: duplicate-set-field
@@ -958,8 +941,7 @@ F.test('host normalizes structured button, wheel and double-click fields', funct
     F.eq(down.pointer_id, 1, 'mouse pointer id')
     F.eq(down.source, 'mouse', 'mouse source')
     F.eq(down.timestamp, 12.5, 'mouse timestamp')
-    F.ok(fake.bindings_enabled_sections['elxosc-input'] ~= nil,
-        'structured capture keeps the section enabled')
+    F.ok(fake.bindings_enabled_sections['elxosc-input'] ~= nil, 'structured capture keeps the section enabled')
 
     app.input:_dispatch('up', 'middle', 'elxosc-input')
     local up = events[#events]
@@ -977,11 +959,11 @@ F.test('host normalizes structured button, wheel and double-click fields', funct
     F.eq(double.click_count, 2, 'double-click count')
 end)
 
---== the whole entry point =================================================
+-- == the whole entry point =================================================
 
 F.section('host app: define window over a live app')
 
-F.test('binds are applied to a fresh scaffold and mounted', function()
+F.test('binds are applied to a fresh scaffold and mounted', function ()
     mp_stub.reset()
     local define = MpDefine({ builtins = { Text = Text } })
     define:listen()
@@ -997,10 +979,47 @@ F.test('binds are applied to a fresh scaffold and mounted', function()
     F.eq(app.owner.root:children()[1].paragraph.text, 'bound', 'the bound widget rendered')
 end)
 
-F.test('an unbound slot costs no render node', function()
+F.test('an unbound slot costs no render node', function ()
     mp_stub.reset()
     local app = mpv_app.App(scaffold())
     app.binding:flush_build()
     app.owner:layout()
     F.eq(#app.owner.root:children(), 1, 'only the body remains')
+end)
+
+F.test('host mouse leave hides Main consistently with leaving the hover zone', function ()
+    mp_stub.reset()
+    local store = PlayerStore({ idle_active = false, duration = 60, time_pos = 5, fullscreen = true })
+    local app = player_app.PlayerHostApp(DefaultApp({
+            auto_hide_bottom_hover = true,
+            auto_hide_top_hover = true,
+            auto_hide_fade_duration = 0
+        }), { player_store = store })
+    app:render()
+    local default_element = find_widget_element(app.binding.root_element, DefaultApp)
+    F.ok(default_element ~= nil, 'DefaultApp mounted')
+    if default_element == nil then
+        return
+    end
+    local function emit_mouse(mouse)
+        fake.mouse = mouse
+        for _, event in ipairs(fake.events) do
+            if event.name == 'mouse-pos' then
+                event.cb(nil, mouse)
+            end
+        end
+    end
+
+    default_element.state:hide_main()
+    emit_mouse({ x = 200, y = 700, hover = true })
+    F.ok(default_element.state.main_controller.visible, 'bottom-zone pointer reveals Main')
+    emit_mouse({ x = 200, y = 700, hover = false })
+    F.ok(not default_element.state.main_controller.visible, 'pointer leaving window hides visible Main')
+
+    store:patch({ idle_active = true })
+    app:render()
+    F.ok(default_element.state.main_controller.visible, 'idle_active restores visibility')
+    emit_mouse({ x = 200, y = 700, hover = false })
+    F.ok(default_element.state.main_controller.visible, 'pointer leaving window does not hide idle Main')
+    app:shutdown()
 end)

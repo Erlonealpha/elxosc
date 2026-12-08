@@ -643,34 +643,50 @@ function RenderTimeline:__paint(canvas, offset)
         )
     end
 
+    ---@param left  number
     ---@param right number
     ---@param color Color
-    local function draw_segmented(right, color)
-        if #gap_cuts == 0 then
-            draw_bar(0, right, color)
+    local function draw_segmented_range(left, right, color)
+        if right <= left then
             return
         end
-        local cursor = 0
+        if #gap_cuts == 0 then
+            draw_bar(left, right, color)
+            return
+        end
+        local cursor = left
         local gap_half = 1.5
         for _, cut in ipairs(gap_cuts) do
-            if cut >= right then
+            if cut + gap_half <= cursor then elseif cut - gap_half >= right then
                 break
+            else
+                draw_bar(cursor, min(right, cut - gap_half), color)
+                cursor = cut + gap_half
+                if cursor >= right then
+                    return
+                end
             end
-            draw_bar(cursor, min(right, cut - gap_half), color)
-            cursor = cut + gap_half
         end
         draw_bar(cursor, right, color)
     end
 
     local track_color = self.hovered and self.hover_track_color or nil
     track_color = track_color or self.track_color
-    draw_segmented(width, track_color)
+    draw_segmented_range(0, width, track_color)
 
     local buffered_width = width * self.buffered
     if buffered_width > 0 then
         local buffered_color = self.hovered and self.hover_buffered_color or nil
         buffered_color = buffered_color or self.buffered_color
-        draw_segmented(buffered_width, buffered_color)
+        draw_segmented_range(0, buffered_width, buffered_color)
+    end
+
+    for _, range in ipairs(self.ranges) do
+        if range.color == nil then
+            local range_left = max(0, width * range.start - self.range_expand)
+            local range_right = min(width, width * range['end'] + self.range_expand)
+            draw_segmented_range(range_left, range_right, self.range_color)
+        end
     end
 
     local progress = self.dragging and self._last_fraction or self.progress
@@ -678,17 +694,14 @@ function RenderTimeline:__paint(canvas, offset)
     if progress_width > 0 then
         local progress_color = self.hovered and self.hover_progress_color or nil
         progress_color = progress_color or self.progress_color
-        draw_segmented(progress_width, progress_color)
+        draw_segmented_range(0, progress_width, progress_color)
     end
 
-    -- ModernX paints seekable cache ranges over the played fill so the
-    -- discontinuous cache state remains visible instead of being swallowed by
-    -- the continuous buffered/progress primitives.
     for _, range in ipairs(self.ranges) do
-        local range_left = max(0, width * range.start - self.range_expand)
-        local range_right = min(width, width * range['end'] + self.range_expand)
-        if range_right > range_left then
-            draw_bar(range_left, range_right, range.color or self.range_color)
+        if range.color ~= nil then
+            local range_left = max(0, width * range.start - self.range_expand)
+            local range_right = min(width, width * range['end'] + self.range_expand)
+            draw_segmented_range(range_left, range_right, range.color)
         end
     end
 

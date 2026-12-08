@@ -41,7 +41,7 @@ local PlayerDescriptionLayer = player_layout_mod.PlayerDescriptionLayer
 local RecordCanvas = record_mod.RecordCanvas
 local AssCanvas = ass_mod.AssCanvas
 
----@class FixedLayout : TextLayout
+---@class FixedLayout: TextLayout
 ---@overload fun(): self
 local FixedLayout = std.class.new('FixedLayout', text_layout.TextLayout)
 function FixedLayout:line_width(line, style)
@@ -89,50 +89,57 @@ end
 
 F.section('player layout: theme and geometry')
 
-F.test('player component extraction preserves public module identity', function()
-    F.eq(require('player.src.geometry').geometry_for, player_layout_mod.geometry_for,
-        'geometry remains the same function through the compatibility entry')
-    F.eq(require('player.src.description').PlayerDescriptionLayer, PlayerDescriptionLayer,
-        'description class remains the same object through layout')
-    F.eq(require('player').PlayerDescriptionLayer, PlayerDescriptionLayer,
-        'player aggregate exports the direct description class')
+F.test('player component extraction preserves public module identity', function ()
+    F.eq(
+        require('player.src.geometry').geometry_for, player_layout_mod.geometry_for,
+        'geometry remains the same function through the compatibility entry'
+    )
+    F.eq(
+        require('player.src.description').PlayerDescriptionLayer, PlayerDescriptionLayer,
+        'description class remains the same object through layout'
+    )
+    F.eq(
+        require('player').PlayerDescriptionLayer, PlayerDescriptionLayer,
+        'player aggregate exports the direct description class'
+    )
 end)
 
-F.test('window controls and title use the top-edge ModernX placement', function()
+F.test('window controls and title use the top-edge ModernX placement', function ()
     local result = player_layout_mod.geometry_for('original', 1280, 720, {})
     F.eq(result.window_controls.top, 0, 'window controls have no extra top margin')
     F.eq(result.window_controls.bottom, 30, 'window controls retain the original height')
     F.eq(result.window_title.top, 0, 'window title shares the top row')
 end)
 
-F.test('blurred backgrounds cross viewport edges without an internal edge line', function()
+F.test('blurred backgrounds cross viewport edges without an internal edge line', function ()
     local visuals = require('player.src.visuals')
     local theme = PlayerThemeData()
     for _, top in ipairs({ true, false }) do
         local canvas = RecordCanvas()
-        local background = visuals.panel(theme, theme.controller_color,
-            theme.controller_border_color, 75, top)
+        local background = visuals.panel(theme, theme.controller_color, theme.controller_border_color, 75, top)
         background.draw(canvas, geometry.Offset(0, 0), Size(1280, 720))
         local edge = canvas.ops[1][1]
         F.ok(edge.left < 0 and edge.right > 1280, 'blurred corners extend beyond horizontal edges')
-        F.ok(top and edge.bottom < 0 or not top and edge.top >= 720,
-            'gradient source remains outside the visible viewport')
+        F.ok(
+            top and edge.bottom < 0 or not top and edge.top >= 720,
+            'gradient source remains outside the visible viewport'
+        )
     end
 end)
 
-F.test('volume icons distinguish zero volume from mute', function()
+F.test('volume icons distinguish zero volume from mute', function ()
     local icon_class = require('src.widgets.icon').Icon
     for _, fixture in ipairs({
         { volume = 100, mute = false, icon = 'volume_up' },
         { volume = 50, mute = false, icon = 'volume_down' },
         { volume = 0, mute = false, icon = 'volume_mute' },
-        { volume = 100, mute = true, icon = 'volume_off' },
+        { volume = 100, mute = true, icon = 'volume_off' }
     }) do
         local owner, binding = mount(WidgetsApp({
-            actions = HostActions({ toggle_mute = function() end }),
-            display = DisplaySnapshot({ width = 1280, height = 720, initialized = true }),
-            child = PlayerScope({ store = PlayerStore(fixture), child = Main() }),
-        }))
+                actions = HostActions({ toggle_mute = function () end }),
+                display = DisplaySnapshot({ width = 1280, height = 720, initialized = true }),
+                child = PlayerScope({ store = PlayerStore(fixture), child = Main() })
+            }))
         local found = false
         for _, element in ipairs(find_widget_elements(binding.root_element, icon_class)) do
             if element.widget.name == fixture.icon then
@@ -145,13 +152,13 @@ F.test('volume icons distinguish zero volume from mute', function()
     end
 end)
 
-F.test('disabled player controls are translucent and do not claim click input', function()
+F.test('disabled player controls are translucent and do not claim click input', function ()
     local icon_buttons = require('src.material.icon_button').IconButton
     local render_text_class = require('src.render.text').RenderText
     local owner, binding = mount(WidgetsApp({
-        display = DisplaySnapshot({ width = 1280, height = 720, initialized = true }),
-        child = Main(),
-    }))
+            display = DisplaySnapshot({ width = 1280, height = 720, initialized = true }),
+            child = Main()
+        }))
     local previous
     for _, element in ipairs(find_widget_elements(binding.root_element, icon_buttons)) do
         if element.widget.key == 'player-playlist_prev' then
@@ -176,19 +183,20 @@ F.test('disabled player controls are translucent and do not claim click input', 
     local text = find_text(previous:first_render_object())
     F.close(text.color_override.a, 40 / 255, 'disabled glyph uses ModernX alpha 215')
     local geometry_result = player_layout_mod.geometry_for('original', 1280, 720, {
-        chapter_skip_buttons = true, track_nextprev_buttons = true,
+        chapter_skip_buttons = true,
+        track_nextprev_buttons = true
     })
     local point = geometry.Offset(geometry_result.center.playlist_prev.left + 5, 680)
     F.ok(not owner:dispatch_pointer('down', point, 'left'), 'disabled control leaves clicks unclaimed')
 end)
 
-F.test('tooltip moves paint directly with stable layout, input and child identity', function()
+F.test('tooltip moves paint directly with stable layout, input and child identity', function ()
     local store = PlayerStore({ duration = 100, percent_pos = 25 })
     local owner, binding = mount(WidgetsApp({
-        actions = HostActions({ seek_to = function() end }),
-        display = DisplaySnapshot({ width = 1280, height = 720, initialized = true }),
-        child = PlayerScope({ store = store, child = Main() }),
-    }))
+            actions = HostActions({ seek_to = function () end }),
+            display = DisplaySnapshot({ width = 1280, height = 720, initialized = true }),
+            child = PlayerScope({ store = store, child = Main() })
+        }))
     local progress = find_widget_element(binding.root_element, Timeline)
     local identity = progress.render_object
     local snapshot = owner:region_snapshot()
@@ -237,7 +245,7 @@ F.test('tooltip moves paint directly with stable layout, input and child identit
     F.ok(not found, 'leave clears the tooltip without rebuilding')
 end)
 
-F.test('PlayerThemeData freezes ModernX original defaults', function()
+F.test('PlayerThemeData freezes ModernX original defaults', function ()
     local theme = PlayerThemeData()
     F.eq(theme.layout_option, 'original', 'original is the default layout')
     F.eq(theme.controller_height, 180, 'controller height')
@@ -247,7 +255,18 @@ F.test('PlayerThemeData freezes ModernX original defaults', function()
     F.eq(theme.middle_button_size, 24, 'middle control size')
     F.eq(theme.window_control_size, 18, 'window control size')
     F.eq(theme.window_control_color, theme.title_color, 'window control color')
-    F.close(theme.seek_range_color.a, 175 / 255, 'ModernX cache-range alpha')
+    F.eq(
+        theme.seekbar_track_color, require('src.foundation.color').Color.rgba255(180, 180, 180, 95),
+        'seekbar base track defaults to translucent light gray'
+    )
+    F.eq(
+        theme.seekbar_buffer_color, require('src.foundation.color').Color.rgba255(255, 255, 255, 140),
+        'seekbar buffered defaults to translucent light white'
+    )
+    F.eq(
+        theme.seek_range_color, require('src.foundation.color').Color.rgba255(255, 255, 255, 140),
+        'seekbar cache range defaults to translucent light white'
+    )
     F.eq(theme.controller_border_width, 100, 'ModernX controller edge width')
     F.eq(theme.window_border_width, 100, 'ModernX window edge width')
     F.eq(theme.controller_blur_radius, 75, 'ModernX controller blur strength')
@@ -255,28 +274,32 @@ F.test('PlayerThemeData freezes ModernX original defaults', function()
     F.eq(theme.hover_scale, 1.15, 'hover scale')
     F.eq(theme.thumbnail_border, 1, 'thumbnail border is one physical pixel')
     F.eq(theme.thumbnail_border_radius, 5, 'thumbnail radius matches ModernX')
-    F.eq(theme.thumbnail_border_color, require('src.foundation.color').Color.rgba255(255, 255, 255),
-        'thumbnail border is white')
-    F.eq(theme.thumbnail_border_outline, require('src.foundation.color').Color.rgba255(0, 0, 0),
-        'thumbnail border outline is black')
+    F.eq(
+        theme.thumbnail_border_color, require('src.foundation.color').Color.rgba255(255, 255, 255),
+        'thumbnail border is white'
+    )
+    F.eq(
+        theme.thumbnail_border_outline, require('src.foundation.color').Color.rgba255(0, 0, 0),
+        'thumbnail border outline is black'
+    )
     F.ok(theme.compact_mode, 'compact mode follows the ModernX default')
     F.ok(not theme.info_button and not theme.loop_button, 'optional controls start disabled')
-    F.raises(function()
+    F.raises(function ()
         ---@diagnostic disable-next-line: param-type-mismatch
         PlayerThemeData({ layout_option = 'wide' })
     end, 'layout_option', 'invalid layout option')
-    F.raises(function()
+    F.raises(function ()
         PlayerThemeData({ controller_height = 0 })
     end, 'controller_height', 'invalid controller height')
-    F.raises(function()
+    F.raises(function ()
         PlayerThemeData({ thumbnail_border = -1 })
     end, 'thumbnail_border', 'negative thumbnail border is rejected')
-    F.raises(function()
+    F.raises(function ()
         PlayerThemeData({ thumbnail_border_radius = math.huge })
     end, 'thumbnail_border_radius', 'nonfinite thumbnail radius is rejected')
 end)
 
-F.test('original geometry uses the ModernX bottom-origin measurements', function()
+F.test('original geometry uses the ModernX bottom-origin measurements', function ()
     local theme = PlayerThemeData()
     local g = player_layout_mod.geometry_for('original', 1280, 720, {
         controller_height = theme.controller_height,
@@ -288,7 +311,7 @@ F.test('original geometry uses the ModernX bottom-origin measurements', function
         ontop_button = theme.ontop_button,
         volume_control = theme.volume_control,
         show_title = theme.show_title,
-        show_chapter_title = theme.show_chapter_title,
+        show_chapter_title = theme.show_chapter_title
     })
     F.eq(g.controller, Rect(0, 540, 1280, 720), '180px controller at the root bottom')
     F.eq(g.seekbar_background, Rect(25, 619, 1255, 621), 'original seekbar background')
@@ -300,7 +323,7 @@ F.test('original geometry uses the ModernX bottom-origin measurements', function
     F.eq(g.right.fullscreen, Rect(1231, 668, 1255, 692), 'right fullscreen box')
 end)
 
-F.test('reduced geometry has its independent seek/title/chapter arrangement', function()
+F.test('reduced geometry has its independent seek/title/chapter arrangement', function ()
     local g = player_layout_mod.geometry_for('reduced', 1280, 720, {
         controller_height = 180,
         progress_bar_height = 16,
@@ -309,7 +332,7 @@ F.test('reduced geometry has its independent seek/title/chapter arrangement', fu
         jump_buttons = false,
         track_nextprev_buttons = true,
         show_title = true,
-        show_chapter_title = true,
+        show_chapter_title = true
     })
     F.eq(g.seekbar_background, Rect(100, 644, 1180, 646), 'reduced seekbar background')
     F.eq(g.seekbar, Rect(100, 637, 1180, 653), 'reduced seekbar paint box')
@@ -318,13 +341,13 @@ F.test('reduced geometry has its independent seek/title/chapter arrangement', fu
     F.eq(g.center.chapter_prev, Rect(565, 668, 595, 692), 'reduced chapter placement')
 end)
 
-F.test('width thresholds hide controls without changing root geometry', function()
+F.test('width thresholds hide controls without changing root geometry', function ()
     local options = {
         chapter_skip_buttons = true,
         jump_buttons = false,
         track_nextprev_buttons = true,
         volume_control = true,
-        ontop_button = true,
+        ontop_button = true
     }
     local narrow = player_layout_mod.geometry_for('original', 450, 720, options)
     F.ok(narrow.visibility.audio, 'audio remains at the first threshold')
@@ -333,47 +356,45 @@ F.test('width thresholds hide controls without changing root geometry', function
     F.ok(not narrow.visibility.ontop, 'ontop hides below its threshold')
 
     local wide = player_layout_mod.geometry_for('original', 700, 720, options)
-    F.ok(wide.visibility.audio and wide.visibility.subtitle and wide.visibility.volume,
-        'side controls appear as width grows')
+    F.ok(
+        wide.visibility.audio and wide.visibility.subtitle and wide.visibility.volume,
+        'side controls appear as width grows'
+    )
     F.ok(wide.visibility.ontop, 'ontop appears at the ModernX threshold')
     F.eq(wide.controller.top, narrow.controller.top, 'thresholds do not move the controller')
 end)
 
-F.test('right controls keep ModernX spacing when optional buttons are hidden', function()
+F.test('right controls keep ModernX spacing when optional buttons are hidden', function ()
     local without_loop = player_layout_mod.geometry_for('original', 1280, 720, {
         loop_button = false,
         ontop_button = true,
         info_button = false,
         screenshot_button = false,
-        download_button = false,
+        download_button = false
     })
-    F.eq(without_loop.right.fullscreen, Rect(1231, 668, 1255, 692),
-        'fullscreen remains at the right edge')
-    F.eq(without_loop.right.ontop, Rect(1186, 668, 1210, 692),
-        'ontop sits one control slot beside fullscreen')
+    F.eq(without_loop.right.fullscreen, Rect(1231, 668, 1255, 692), 'fullscreen remains at the right edge')
+    F.eq(without_loop.right.ontop, Rect(1186, 668, 1210, 692), 'ontop sits one control slot beside fullscreen')
     local with_loop = player_layout_mod.geometry_for('original', 1280, 720, {
         loop_button = true,
-        ontop_button = true,
+        ontop_button = true
     })
-    F.eq(with_loop.right.loop, Rect(1186, 668, 1210, 692),
-        'loop occupies the slot beside fullscreen')
-    F.eq(with_loop.right.ontop, Rect(1141, 668, 1165, 692),
-        'ontop follows loop with stable spacing')
+    F.eq(with_loop.right.loop, Rect(1186, 668, 1210, 692), 'loop occupies the slot beside fullscreen')
+    F.eq(with_loop.right.ontop, Rect(1141, 668, 1165, 692), 'ontop follows loop with stable spacing')
 end)
 
-F.test('PlayerLayout mounts Positioned geometry and records layer order', function()
+F.test('PlayerLayout mounts Positioned geometry and records layer order', function ()
     local store = PlayerStore({
         media_title = 'Episode',
         time_pos = 25,
         duration = 100,
         percent_pos = 25,
-        is_url = false,
+        is_url = false
     })
     local owner, binding = mount(WidgetsApp({
-        display = DisplaySnapshot({ width = 1280, height = 720, initialized = true }),
-        actions = HostActions({ seek_to = function() end }),
-        child = PlayerScope({ store = store, child = Main() }),
-    }))
+            display = DisplaySnapshot({ width = 1280, height = 720, initialized = true }),
+            actions = HostActions({ seek_to = function () end }),
+            child = PlayerScope({ store = store, child = Main() })
+        }))
     local progress = find_widget_element(binding.root_element, Timeline)
     F.ok(progress ~= nil, 'the root-relative seekbar mounts')
     if progress == nil then
@@ -387,15 +408,14 @@ F.test('PlayerLayout mounts Positioned geometry and records layer order', functi
     local canvas = RecordCanvas()
     owner:flush_prepare()
     owner:paint(canvas)
-    F.ok(canvas:count('draw_rect') > 0 or canvas:count('draw_rrect') > 0,
-        'RecordCanvas receives the player layers')
+    F.ok(canvas:count('draw_rect') > 0 or canvas:count('draw_rrect') > 0, 'RecordCanvas receives the player layers')
     F.eq(player_layout_mod.PlayerLayout, PlayerLayout, 'direct layout module identity')
 
     local ass_owner = mount(WidgetsApp({
-        display = DisplaySnapshot({ width = 1280, height = 720, initialized = true }),
-        actions = HostActions({ seek_to = function() end }),
-        child = PlayerScope({ store = store, child = Main() }),
-    }))
+            display = DisplaySnapshot({ width = 1280, height = 720, initialized = true }),
+            actions = HostActions({ seek_to = function () end }),
+            child = PlayerScope({ store = store, child = Main() })
+        }))
     local ass = AssCanvas()
     ass_owner:paint(ass)
     F.contains(ass:text(), '\\blur75', 'theme blur reaches ASS output')
@@ -410,18 +430,18 @@ F.test('PlayerLayout mounts Positioned geometry and records layer order', functi
     F.ok(not has_full_controller_fill, 'controller uses the blurred edge instead of a gray block')
 end)
 
-F.test('default window controls keep all three ModernX actions and glyphs', function()
+F.test('default window controls keep all three ModernX actions and glyphs', function ()
     local store = PlayerStore({ fullscreen = true, border = true, title_bar = true })
     local actions = HostActions({
-        minimize = function() end,
-        toggle_fullscreen = function() end,
-        close = function() end,
+        minimize = function () end,
+        toggle_fullscreen = function () end,
+        close = function () end
     })
     local owner, binding = mount(WidgetsApp({
-        display = DisplaySnapshot({ width = 1280, height = 720, initialized = true }),
-        actions = actions,
-        child = PlayerScope({ store = store, child = Main() }),
-    }))
+            display = DisplaySnapshot({ width = 1280, height = 720, initialized = true }),
+            actions = actions,
+            child = PlayerScope({ store = store, child = Main() })
+        }))
     local ass = AssCanvas()
     owner:flush_prepare()
     owner:paint(ass)
@@ -430,21 +450,21 @@ F.test('default window controls keep all three ModernX actions and glyphs', func
     F.contains(ass:text(), 'close', 'close glyph is present')
 end)
 
-F.test('optional loop control uses the bundled semantic icon mapping', function()
+F.test('optional loop control uses the bundled semantic icon mapping', function ()
     local store = PlayerStore({ loop_file = true })
     local owner = mount(WidgetsApp({
-        player_theme = PlayerThemeData({ loop_button = true }),
-        actions = HostActions({ toggle_loop = function() end }),
-        display = DisplaySnapshot({ width = 1280, height = 720, initialized = true }),
-        child = PlayerScope({ store = store, child = Main() }),
-    }))
+            player_theme = PlayerThemeData({ loop_button = true }),
+            actions = HostActions({ toggle_loop = function () end }),
+            display = DisplaySnapshot({ width = 1280, height = 720, initialized = true }),
+            child = PlayerScope({ store = store, child = Main() })
+        }))
     local canvas = AssCanvas()
     owner:flush_prepare()
     owner:paint(canvas)
     F.contains(canvas:text(), 'repeat_on', 'loop control uses the mapped repeat-on glyph')
 end)
 
-F.test('chapter title uses chapter metadata instead of the numeric chapter index', function()
+F.test('chapter title uses chapter metadata instead of the numeric chapter index', function ()
     local store = PlayerStore({
         time_pos = 10,
         duration = 100,
@@ -452,32 +472,30 @@ F.test('chapter title uses chapter metadata instead of the numeric chapter index
         chapter = 0,
         chapter_list = {
             { time = 0, title = 'Intro' },
-            { time = 50, title = 'Main' },
-        },
+            { time = 50, title = 'Main' }
+        }
     })
     local owner = mount(WidgetsApp({
-        child = PlayerScope({ store = store, child = Main() }),
-    }))
+            child = PlayerScope({ store = store, child = Main() })
+        }))
     local canvas = AssCanvas()
     owner:flush_prepare()
     owner:paint(canvas)
     F.contains(canvas:text(), 'Intro', 'chapter metadata is rendered')
-    F.ok(not canvas:text():find('chapter title=0', 1, true),
-        'numeric chapter index is not used as the title')
+    F.ok(not canvas:text():find('chapter title=0', 1, true), 'numeric chapter index is not used as the title')
 end)
 
-F.test('idle player state removes controls and presents the empty state', function()
+F.test('idle player state removes controls and presents the empty state', function ()
     local store = PlayerStore({ idle_active = true })
     local owner, binding = mount(WidgetsApp({
-        display = DisplaySnapshot({ width = 1280, height = 720, initialized = true }),
-        child = PlayerScope({ store = store, child = Main() }),
-    }))
+            display = DisplaySnapshot({ width = 1280, height = 720, initialized = true }),
+            child = PlayerScope({ store = store, child = Main() })
+        }))
     local canvas = AssCanvas()
     owner:flush_prepare()
     owner:paint(canvas)
     F.contains(canvas:text(), 'No media loaded', 'idle state presents an empty message')
-    F.ok(find_widget_element(binding.root_element, Timeline) == nil,
-        'idle state does not mount the seekbar')
+    F.ok(find_widget_element(binding.root_element, Timeline) == nil, 'idle state does not mount the seekbar')
     local has_down = false
     for _, region in ipairs(owner:pointer_regions()) do
         if region.down then
@@ -488,18 +506,18 @@ F.test('idle player state removes controls and presents the empty state', functi
     F.ok(not has_down, 'idle state does not retain player controls')
 end)
 
-F.test('description preview opens an in-tree panel and keeps the full text', function()
+F.test('description preview opens an in-tree panel and keeps the full text', function ()
     local description = 'A full description with enough detail to open the player-owned panel.'
     local store = PlayerStore({
         description = description,
         time_pos = 10,
         duration = 100,
-        percent_pos = 10,
+        percent_pos = 10
     })
     local owner, binding = mount(WidgetsApp({
-        display = DisplaySnapshot({ width = 1280, height = 720, initialized = true }),
-        child = PlayerScope({ store = store, child = Main() }),
-    }))
+            display = DisplaySnapshot({ width = 1280, height = 720, initialized = true }),
+            child = PlayerScope({ store = store, child = Main() })
+        }))
     owner:dispatch_pointer('down', geometry.Offset(40, 590), 'left')
     owner:dispatch_pointer('up', geometry.Offset(40, 590), 'left')
     binding:flush_build()
@@ -510,20 +528,20 @@ F.test('description preview opens an in-tree panel and keeps the full text', fun
     F.contains(canvas:text(), description, 'description panel keeps the full text')
 end)
 
-F.test('description panel selects and opens links through HostActions', function()
+F.test('description panel selects and opens links through HostActions', function ()
     local opened
     local description = 'Open https://example.test/one or https://example.test/two.'
     local store = PlayerStore({ description = description })
     local actions = HostActions({
-        open_url = function(url)
+        open_url = function (url)
             opened = url
-        end,
+        end
     })
     local owner, binding = mount(WidgetsApp({
-        actions = actions,
-        display = DisplaySnapshot({ width = 1280, height = 720, initialized = true }),
-        child = PlayerScope({ store = store, child = Main() }),
-    }))
+            actions = actions,
+            display = DisplaySnapshot({ width = 1280, height = 720, initialized = true }),
+            child = PlayerScope({ store = store, child = Main() })
+        }))
     local layer = find_widget_element(binding.root_element, PlayerDescriptionLayer)
     F.ok(layer ~= nil, 'description layer mounts')
     if layer == nil then
@@ -541,12 +559,12 @@ F.test('description panel selects and opens links through HostActions', function
     F.ok(not layer.state.open, 'description panel is closed')
 end)
 
-F.test('disabled player controls retain a hover tooltip without claiming clicks', function()
+F.test('disabled player controls retain a hover tooltip without claiming clicks', function ()
     local store = PlayerStore({ time_pos = 10, duration = 100, percent_pos = 10 })
     local owner, binding = mount(WidgetsApp({
-        display = DisplaySnapshot({ width = 1280, height = 720, initialized = true }),
-        child = PlayerScope({ store = store, child = Main() }),
-    }))
+            display = DisplaySnapshot({ width = 1280, height = 720, initialized = true }),
+            child = PlayerScope({ store = store, child = Main() })
+        }))
     local tooltip = find_widget_element(binding.root_element, PlayerTooltip)
     F.ok(tooltip ~= nil, 'player controls are wrapped with PlayerTooltip')
     owner:dispatch_pointer('move', geometry.Offset(37, 680))
@@ -565,7 +583,7 @@ F.test('disabled player controls retain a hover tooltip without claiming clicks'
     F.ok(not audio_click_region, 'disabled tooltip does not add a click region')
 end)
 
-F.test('seekbar hover shows a formatted time and chapter fallback tooltip', function()
+F.test('seekbar hover shows a formatted time and chapter fallback tooltip', function ()
     local store = PlayerStore({
         time_pos = 25,
         duration = 100,
@@ -573,13 +591,13 @@ F.test('seekbar hover shows a formatted time and chapter fallback tooltip', func
         chapter = 0,
         chapter_list = {
             { time = 0, title = 'Intro' },
-            { time = 50, title = 'Main' },
-        },
+            { time = 50, title = 'Main' }
+        }
     })
     local owner, binding = mount(WidgetsApp({
-        display = DisplaySnapshot({ width = 1280, height = 720, initialized = true }),
-        child = PlayerScope({ store = store, child = Main() }),
-    }))
+            display = DisplaySnapshot({ width = 1280, height = 720, initialized = true }),
+            child = PlayerScope({ store = store, child = Main() })
+        }))
     local progress = find_widget_element(binding.root_element, Timeline)
     F.ok(progress ~= nil, 'seekbar mounts for tooltip test')
     if progress == nil then
@@ -596,22 +614,22 @@ F.test('seekbar hover shows a formatted time and chapter fallback tooltip', func
     F.contains(canvas:text(), 'Intro', 'seek tooltip includes chapter fallback text')
 end)
 
-F.test('timeline click keeps playing and drag restores playback across pause-triggered rebuilds', function()
+F.test('timeline click keeps playing and drag restores playback across pause-triggered rebuilds', function ()
     local store = PlayerStore({ duration = 100, percent_pos = 25, pause = false })
     local pauses, seeks = {}, {}
     local owner, binding = mount(WidgetsApp({
-        actions = HostActions({
-            set_pause = function(paused)
-                pauses[#pauses + 1] = paused
-                store:replace({ duration = 100, percent_pos = 25, pause = paused })
-            end,
-            seek_to = function(seconds, mode)
-                seeks[#seeks + 1] = { seconds, mode }
-            end,
-        }),
-        display = DisplaySnapshot({ width = 1280, height = 720, initialized = true }),
-        child = PlayerScope({ store = store, child = Main() }),
-    }))
+            actions = HostActions({
+                set_pause = function (paused)
+                    pauses[#pauses + 1] = paused
+                    store:replace({ duration = 100, percent_pos = 25, pause = paused })
+                end,
+                seek_to = function (seconds, mode)
+                    seeks[#seeks + 1] = { seconds, mode }
+                end
+            }),
+            display = DisplaySnapshot({ width = 1280, height = 720, initialized = true }),
+            child = PlayerScope({ store = store, child = Main() })
+        }))
     local timeline = find_widget_element(binding.root_element, Timeline).render_object
     owner:dispatch_pointer('down', geometry.Offset(400, 620), 'left')
     binding:flush_build()
@@ -625,8 +643,10 @@ F.test('timeline click keeps playing and drag restores playback across pause-tri
     F.eq(pauses[1], true, 'actual drag pauses playing media')
     binding:flush_build()
     owner:layout()
-    F.eq(find_widget_element(binding.root_element, Timeline).render_object, timeline,
-        'pause rebuild preserves the capture target')
+    F.eq(
+        find_widget_element(binding.root_element, Timeline).render_object, timeline,
+        'pause rebuild preserves the capture target'
+    )
     owner:dispatch_pointer('move', geometry.Offset(700, 620))
     F.eq(#pauses, 1, 'further drag movement does not reacquire pause')
     owner:dispatch_pointer('up', geometry.Offset(800, 0), 'left')
@@ -638,21 +658,21 @@ F.test('timeline click keeps playing and drag restores playback across pause-tri
     binding:dispose()
 end)
 
-F.test('timeline cancellation restores owned pause after rebuild and capability loss', function()
+F.test('timeline cancellation restores owned pause after rebuild and capability loss', function ()
     for _, cause in ipairs({ 'cancel', 'disabled', 'dispose' }) do
         local store = PlayerStore({ duration = 100, percent_pos = 25, pause = false })
         local pauses = {}
         local owner, binding = mount(WidgetsApp({
-            actions = HostActions({
-                seek_to = function() end,
-                set_pause = function(paused)
-                    pauses[#pauses + 1] = paused
-                    store:replace({ duration = 100, percent_pos = 25, pause = paused })
-                end,
-            }),
-            display = DisplaySnapshot({ width = 1280, height = 720, initialized = true }),
-            child = PlayerScope({ store = store, child = Main() }),
-        }))
+                actions = HostActions({
+                    seek_to = function () end,
+                    set_pause = function (paused)
+                        pauses[#pauses + 1] = paused
+                        store:replace({ duration = 100, percent_pos = 25, pause = paused })
+                    end
+                }),
+                display = DisplaySnapshot({ width = 1280, height = 720, initialized = true }),
+                child = PlayerScope({ store = store, child = Main() })
+            }))
         owner:dispatch_pointer('down', geometry.Offset(400, 620), 'left')
         owner:dispatch_pointer('move', geometry.Offset(600, 620))
         binding:flush_build()
@@ -674,21 +694,21 @@ F.test('timeline cancellation restores owned pause after rebuild and capability 
     end
 end)
 
-F.test('timeline does not resume already paused media or pause when drag policy is disabled', function()
+F.test('timeline does not resume already paused media or pause when drag policy is disabled', function ()
     for _, fixture in ipairs({ { paused = true, seek_pause = true }, { paused = false, seek_pause = false } }) do
         local pauses = {}
         local store = PlayerStore({ duration = 100, percent_pos = 25, pause = fixture.paused })
         local owner, binding = mount(WidgetsApp({
-            actions = HostActions({
-                seek_to = function() end,
-                set_pause = function(paused)
-                    pauses[#pauses + 1] = paused
-                end,
-            }),
-            display = DisplaySnapshot({ width = 1280, height = 720, initialized = true }),
-            player_theme = PlayerThemeData({ mouse_seek_pause = fixture.seek_pause }),
-            child = PlayerScope({ store = store, child = Main() }),
-        }))
+                actions = HostActions({
+                    seek_to = function () end,
+                    set_pause = function (paused)
+                        pauses[#pauses + 1] = paused
+                    end
+                }),
+                display = DisplaySnapshot({ width = 1280, height = 720, initialized = true }),
+                player_theme = PlayerThemeData({ mouse_seek_pause = fixture.seek_pause }),
+                child = PlayerScope({ store = store, child = Main() })
+            }))
         owner:dispatch_pointer('down', geometry.Offset(400, 620), 'left')
         owner:dispatch_pointer('move', geometry.Offset(600, 620))
         owner:dispatch_pointer('up', geometry.Offset(600, 620), 'left')
@@ -698,23 +718,26 @@ F.test('timeline does not resume already paused media or pause when drag policy 
     end
 end)
 
-F.test('timeline drag updates time and thumbfast together through captured movement', function()
+F.test('timeline drag updates time and thumbfast together through captured movement', function ()
     local requests, clears = {}, 0
-    local store = PlayerStore({ duration = 100, percent_pos = 25,
-        capabilities = { thumbfast = { status = 'available', detail = '320x180' } } })
+    local store = PlayerStore({
+        duration = 100,
+        percent_pos = 25,
+        capabilities = { thumbfast = { status = 'available', detail = '320x180' } }
+    })
     local owner, binding = mount(WidgetsApp({
-        actions = HostActions({
-            seek_to = function() end,
-            thumbfast_request = function(seconds, x, y)
-                requests[#requests + 1] = { seconds, x, y }
-            end,
-            thumbfast_clear = function()
-                clears = clears + 1
-            end,
-        }),
-        display = DisplaySnapshot({ width = 1280, height = 720, initialized = true }),
-        child = PlayerScope({ store = store, child = Main() }),
-    }))
+            actions = HostActions({
+                seek_to = function () end,
+                thumbfast_request = function (seconds, x, y)
+                    requests[#requests + 1] = { seconds, x, y }
+                end,
+                thumbfast_clear = function ()
+                    clears = clears + 1
+                end
+            }),
+            display = DisplaySnapshot({ width = 1280, height = 720, initialized = true }),
+            child = PlayerScope({ store = store, child = Main() })
+        }))
     owner:flush_prepare()
     owner:paint(RecordCanvas())
     local snapshot = owner:region_snapshot()
@@ -746,26 +769,29 @@ F.test('timeline drag updates time and thumbfast together through captured movem
     F.eq(clears, 2, 'disposal cleans restored preview once')
 end)
 
-F.test('an injected right control preserves pin/fullscreen spacing and moves later controls', function()
+F.test('an injected right control preserves pin/fullscreen spacing and moves later controls', function ()
     local base = player_layout_mod.geometry_for('original', 1280, 720, { info_button = true })
     local extra = player_layout_mod.geometry_for('original', 1280, 720, {
-        info_button = true, right_control_count = 1,
+        info_button = true,
+        right_control_count = 1
     })
     F.eq(extra.right.fullscreen, base.right.fullscreen, 'fullscreen position is preserved')
     F.eq(extra.right.ontop, base.right.ontop, 'pin position is preserved')
-    F.eq(extra.right.right_controls.right, extra.right.ontop.right - 45,
-        'extra control occupies the next left button grid')
+    F.eq(
+        extra.right.right_controls.right, extra.right.ontop.right - 45,
+        'extra control occupies the next left button grid'
+    )
     F.eq(extra.right.info.right, base.right.info.right - 45, 'later controls shift by one grid')
 end)
 
-F.test('text hover paints a full-strength glow without relayout', function()
+F.test('text hover paints a full-strength glow without relayout', function ()
     local owner = mount(WidgetsApp({
-        display = DisplaySnapshot({ width = 1280, height = 720, initialized = true }),
-        child = PlayerScope({
-            store = PlayerStore({ time_pos = 12, duration = 100 }),
-            child = Main(),
-        }),
-    }))
+            display = DisplaySnapshot({ width = 1280, height = 720, initialized = true }),
+            child = PlayerScope({
+                store = PlayerStore({ time_pos = 12, duration = 100 }),
+                child = Main()
+            })
+        }))
     owner:dispatch_pointer('move', geometry.Offset(35, 636))
     local canvas = RecordCanvas()
     owner:flush_prepare()
@@ -782,74 +808,77 @@ F.test('text hover paints a full-strength glow without relayout', function()
     F.ok(not owner:needs_layout(), 'hover remains paint-only')
 end)
 
-F.test('volume hover shows the current value with a fixed round handle', function()
-    local store = PlayerStore({
-        duration = 100,
-        percent_pos = 25,
-        volume = 72,
-        volume_max = 100,
-        track_list = { { type = 'audio', id = 1, selected = true } },
-    })
-    local owner, binding = mount(WidgetsApp({
-        actions = HostActions({
-            set_volume = function() end,
-            toggle_mute = function() end,
-            seek_to = function() end,
-        }),
-        display = DisplaySnapshot({ width = 1280, height = 720, initialized = true }),
-        child = PlayerScope({ store = store, child = Main() }),
-    }))
-    owner:dispatch_pointer('move', geometry.Offset(195, 680))
-    binding:flush_build()
-    owner:layout()
-    local canvas = AssCanvas()
-    owner:flush_prepare()
-    owner:paint(canvas)
-    F.contains(canvas:text(), '50%', 'volume tooltip reports the hovered value')
-    local render_progress_class = require('src.render.slider').RenderSlider
-    ---@type RenderSlider?
-    local fixed_handle
-    for _, progress in ipairs(owner:pointer_regions()) do
-        if std.isinstance(progress.node, render_progress_class)
-            and progress.rect:contains(geometry.Offset(195, 680)) then
-            fixed_handle = progress.node
+F.test(
+    'volume hover shows the current value with a fixed round handle',
+    function ()
+        local store = PlayerStore({
+            duration = 100,
+            percent_pos = 25,
+            volume = 72,
+            volume_max = 100,
+            track_list = { { type = 'audio', id = 1, selected = true } }
+        })
+        local owner, binding = mount(WidgetsApp({
+                actions = HostActions({
+                    set_volume = function () end,
+                    toggle_mute = function () end,
+                    seek_to = function () end
+                }),
+                display = DisplaySnapshot({ width = 1280, height = 720, initialized = true }),
+                child = PlayerScope({ store = store, child = Main() })
+            }))
+        owner:dispatch_pointer('move', geometry.Offset(195, 680))
+        binding:flush_build()
+        owner:layout()
+        local canvas = AssCanvas()
+        owner:flush_prepare()
+        owner:paint(canvas)
+        F.contains(canvas:text(), '50%', 'volume tooltip reports the hovered value')
+        local render_progress_class = require('src.render.slider').RenderSlider
+        ---@type RenderSlider?
+        local fixed_handle
+        for _, progress in ipairs(owner:pointer_regions()) do
+            if std.isinstance(progress.node, render_progress_class)
+                and progress.rect:contains(geometry.Offset(195, 680)) then
+                fixed_handle = progress.node
+            end
         end
-    end
-    F.ok(fixed_handle ~= nil, 'volume slider has an interactive render node')
-    F.close(fixed_handle.thumb_radius, 2.88, 'normal volume handle is visible')
-    F.eq(fixed_handle.overlay_radius, 0, 'hover keeps the same handle size')
-    local record = RecordCanvas()
-    fixed_handle:mark_needs_paint()
-    owner:flush_prepare()
-    owner:paint(record)
-    local circles = 0
-    for _, op in ipairs(record.ops) do
-        if op.name == 'draw_rrect' and math.abs(op[1]:width() - op[1]:height()) < 0.00001
-            and op[1]:width() > 0 and op[1]:width() < 16 then
-            circles = circles + 1
+        F.ok(fixed_handle ~= nil, 'volume slider has an interactive render node')
+        F.close(fixed_handle.thumb_radius, 2.88, 'normal volume handle is visible')
+        F.eq(fixed_handle.overlay_radius, 0, 'hover keeps the same handle size')
+        local record = RecordCanvas()
+        fixed_handle:mark_needs_paint()
+        owner:flush_prepare()
+        owner:paint(record)
+        local circles = 0
+        for _, op in ipairs(record.ops) do
+            if op.name == 'draw_rrect' and math.abs(op[1]:width() - op[1]:height()) < 0.00001
+                and op[1]:width() > 0 and op[1]:width() < 16 then
+                circles = circles + 1
+            end
         end
+        F.ok(circles > 0, 'paint emits the small round slider handle')
     end
-    F.ok(circles > 0, 'paint emits the small round slider handle')
-end)
+)
 
-F.test('scaled seek tooltip stays below thumbfast and shares its clamped center', function()
+F.test('scaled seek tooltip stays below thumbfast and shares its clamped center', function ()
     local request
     local owner = mount(WidgetsApp({
-        actions = HostActions({
-            seek_to = function() end,
-            thumbfast_request = function(seconds, x, y)
-                request = { seconds = seconds, x = x, y = y }
-            end,
-        }),
-        display = DisplaySnapshot({ width = 1280, height = 720, initialized = true }),
-        child = PlayerScope({
-            store = PlayerStore({
-                duration = 100,
-                capabilities = { thumbfast = { status = 'available', detail = '320x180' } },
+            actions = HostActions({
+                seek_to = function () end,
+                thumbfast_request = function (seconds, x, y)
+                    request = { seconds = seconds, x = x, y = y }
+                end
             }),
-            child = Main({ scale = 1.5 }),
-        }),
-    }))
+            display = DisplaySnapshot({ width = 1280, height = 720, initialized = true }),
+            child = PlayerScope({
+                store = PlayerStore({
+                    duration = 100,
+                    capabilities = { thumbfast = { status = 'available', detail = '320x180' } }
+                }),
+                child = Main({ scale = 1.5 })
+            })
+        }))
     owner:dispatch_pointer('move', geometry.Offset(50, 570))
     local canvas = RecordCanvas()
     owner:flush_prepare()
@@ -879,20 +908,20 @@ F.test('scaled seek tooltip stays below thumbfast and shares its clamped center'
     F.eq(frame[2][3].color, require('src.foundation.color').Color.rgba255(255, 255, 255), 'white border')
 end)
 
-F.test('thumbnail frame can be disabled without changing the preview request', function()
+F.test('thumbnail frame can be disabled without changing the preview request', function ()
     local requests = 0
     local owner = mount(WidgetsApp({
-        player_theme = PlayerThemeData({ thumbnail_border = 0 }),
-        actions = HostActions({ thumbfast_request = function() requests = requests + 1 end }),
-        display = DisplaySnapshot({ width = 1280, height = 720, initialized = true }),
-        child = PlayerScope({
-            store = PlayerStore({
-                duration = 100,
-                capabilities = { thumbfast = { status = 'available', detail = '320x180' } },
-            }),
-            child = Main(),
-        }),
-    }))
+            player_theme = PlayerThemeData({ thumbnail_border = 0 }),
+            actions = HostActions({ thumbfast_request = function () requests = requests + 1 end }),
+            display = DisplaySnapshot({ width = 1280, height = 720, initialized = true }),
+            child = PlayerScope({
+                store = PlayerStore({
+                    duration = 100,
+                    capabilities = { thumbfast = { status = 'available', detail = '320x180' } }
+                }),
+                child = Main()
+            })
+        }))
     owner:dispatch_pointer('move', geometry.Offset(100, 620))
     local canvas = RecordCanvas()
     owner:flush_prepare()
@@ -907,24 +936,30 @@ F.test('thumbnail frame can be disabled without changing the preview request', f
     F.eq(frames, 0, 'zero border emits no thumbnail frame')
 end)
 
-F.test('AutoHide clears a retained thumbnail at fade start and suppresses fading requests', function()
+F.test('AutoHide clears a retained thumbnail at fade start and suppresses fading requests', function ()
     local visibility = require('player.src.auto_hide')
     local controller = visibility.AutoHideController()
     local cleared, requested = 0, 0
     local store = PlayerStore({
         duration = 100,
-        capabilities = { thumbfast = { status = 'available', detail = '320x180' } },
+        capabilities = { thumbfast = { status = 'available', detail = '320x180' } }
     })
     local owner, binding = mount(WidgetsApp({
-        actions = HostActions({
-            thumbfast_request = function() requested = requested + 1 end,
-            thumbfast_clear = function() cleared = cleared + 1 end,
-        }),
-        display = DisplaySnapshot({ width = 1280, height = 720, initialized = true }),
-        child = PlayerScope({ store = store, child = visibility.AutoHide({
-            controller = controller, timeout = 0, fade_duration = 0, child = Main(),
-        }) }),
-    }))
+            actions = HostActions({
+                thumbfast_request = function () requested = requested + 1 end,
+                thumbfast_clear = function () cleared = cleared + 1 end
+            }),
+            display = DisplaySnapshot({ width = 1280, height = 720, initialized = true }),
+            child = PlayerScope({
+                store = store,
+                child = visibility.AutoHide({
+                    controller = controller,
+                    timeout = 0,
+                    fade_duration = 0,
+                    child = Main()
+                })
+            })
+        }))
     owner:dispatch_pointer('move', geometry.Offset(100, 620))
     local tooltip = find_widget_element(binding.root_element, PlayerTooltip)
     F.eq(requested, 1, 'hover opens the external preview')
@@ -950,24 +985,24 @@ F.test('AutoHide clears a retained thumbnail at fade start and suppresses fading
     F.eq(next(controller._listeners), nil, 'tooltip and AutoHide listeners are released')
 end)
 
-F.test('persistent progress uses seekable cache ranges instead of a continuous buffer', function()
+F.test('persistent progress uses seekable cache ranges instead of a continuous buffer', function ()
     local store = PlayerStore({
         duration = 100,
         percent_pos = 25,
         cache_state = {
             ['seekable-ranges'] = {
-                { start = 10, ['end'] = 40 },
-            },
-        },
+                { start = 10, ['end'] = 40 }
+            }
+        }
     })
     local owner, binding = mount(WidgetsApp({
-        player_theme = PlayerThemeData({
-            persistent_progress = true,
-            persistent_buffer = true,
-        }),
-        display = DisplaySnapshot({ width = 1280, height = 720, initialized = true }),
-        child = PlayerScope({ store = store, child = Main() }),
-    }))
+            player_theme = PlayerThemeData({
+                persistent_progress = true,
+                persistent_buffer = true
+            }),
+            display = DisplaySnapshot({ width = 1280, height = 720, initialized = true }),
+            child = PlayerScope({ store = store, child = Main() })
+        }))
     local bars = find_widget_elements(binding.root_element, Timeline)
     local persistent
     for _, element in ipairs(bars) do
@@ -987,32 +1022,32 @@ F.test('persistent progress uses seekable cache ranges instead of a continuous b
     owner:paint(AssCanvas())
 end)
 
-F.test('available thumbfast requests previews and keeps the time fallback path separate', function()
+F.test('available thumbfast requests previews and keeps the time fallback path separate', function ()
     local requests = {}
     local cleared = 0
     local actions = HostActions({
-        seek_to = function() end,
-        thumbfast_request = function(seconds, x, y)
+        seek_to = function () end,
+        thumbfast_request = function (seconds, x, y)
             requests[#requests + 1] = { seconds, x, y }
         end,
-        thumbfast_clear = function()
+        thumbfast_clear = function ()
             cleared = cleared + 1
-        end,
+        end
     })
     local store = PlayerStore({
         duration = 100,
         percent_pos = 25,
         chapter_list = {
             { time = 0, title = 'Intro' },
-            { time = 50, title = 'Main' },
+            { time = 50, title = 'Main' }
         },
-        capabilities = { thumbfast = { status = 'available', detail = '320x180' } },
+        capabilities = { thumbfast = { status = 'available', detail = '320x180' } }
     })
     local owner, binding = mount(WidgetsApp({
-        actions = actions,
-        display = DisplaySnapshot({ width = 1280, height = 720, initialized = true }),
-        child = PlayerScope({ store = store, child = Main() }),
-    }))
+            actions = actions,
+            display = DisplaySnapshot({ width = 1280, height = 720, initialized = true }),
+            child = PlayerScope({ store = store, child = Main() })
+        }))
     local progress = find_widget_element(binding.root_element, Timeline)
     F.ok(progress ~= nil, 'seekbar mounts for thumbfast')
     if progress == nil then
@@ -1034,8 +1069,7 @@ F.test('available thumbfast requests previews and keeps the time fallback path s
     F.ok(time_draw ~= nil, 'thumbnail keeps a time label')
     F.eq(time_draw[3].anchor, 'bottom_center', 'time label uses the ModernX bottom anchor')
     F.eq(time_draw[2].x, requests[1][2] + 160, 'time label is centered on thumbfast')
-    F.ok(time_draw[2].y - 18 > requests[1][3] + 180,
-        'nominal time glyph remains below the thumbnail')
+    F.ok(time_draw[2].y - 18 > requests[1][3] + 180, 'nominal time glyph remains below the thumbnail')
     owner:dispatch_pointer('move', geometry.Offset(35, 615))
     local edge_canvas = RecordCanvas()
     owner:flush_prepare()
@@ -1075,12 +1109,12 @@ F.test('available thumbfast requests previews and keeps the time fallback path s
     F.eq(remaining_frames, 0, 'leaving removes the in-tree thumbnail frame')
 end)
 
-F.test('time displays use click-local toggles for milliseconds', function()
+F.test('time displays use click-local toggles for milliseconds', function ()
     local store = PlayerStore({ time_pos = 12.25, duration = 100, percent_pos = 12.25 })
     local owner, binding = mount(WidgetsApp({
-        display = DisplaySnapshot({ width = 1280, height = 720, initialized = true }),
-        child = PlayerScope({ store = store, child = Main() }),
-    }))
+            display = DisplaySnapshot({ width = 1280, height = 720, initialized = true }),
+            child = PlayerScope({ store = store, child = Main() })
+        }))
     local ass = AssCanvas()
     owner:flush_prepare()
     owner:paint(ass)
@@ -1097,30 +1131,207 @@ F.test('time displays use click-local toggles for milliseconds', function()
     F.contains(ass:text(), '12.250', 'left time toggles milliseconds')
 end)
 
-F.test('WidgetsApp PlayerTheme selects the reduced layout without changing its contract', function()
+F.test('WidgetsApp PlayerTheme selects the reduced layout without changing its contract', function ()
     local store = PlayerStore({
         media_title = 'Reduced',
         time_pos = 10,
         duration = 100,
-        percent_pos = 10,
+        percent_pos = 10
     })
     local owner, binding = mount(WidgetsApp({
-        player_theme = PlayerThemeData({
-            layout_option = 'reduced',
-            window_title = false,
-            window_controls = false,
-        }),
-        display = DisplaySnapshot({ width = 1280, height = 720, initialized = true }),
-        actions = HostActions({ seek_to = function() end }),
-        child = PlayerScope({ store = store, child = Main() }),
-    }))
+            player_theme = PlayerThemeData({
+                layout_option = 'reduced',
+                window_title = false,
+                window_controls = false
+            }),
+            display = DisplaySnapshot({ width = 1280, height = 720, initialized = true }),
+            actions = HostActions({ seek_to = function () end }),
+            child = PlayerScope({ store = store, child = Main() })
+        }))
     local progress = find_widget_element(binding.root_element, Timeline)
     F.ok(progress ~= nil, 'reduced layout mounts the seekbar')
     if progress == nil then
         return
     end
-    F.eq(progress.render_object.parent_data.offset, geometry.Offset(100, 637),
-        'reduced layout uses its independent root-relative seekbar origin')
+    F.eq(
+        progress.render_object.parent_data.offset, geometry.Offset(100, 637),
+        'reduced layout uses its independent root-relative seekbar origin'
+    )
     F.eq(progress.render_object.size, Size(1080, 16), 'reduced seekbar has W-200 width')
     F.ok(owner.root ~= nil, 'reduced layout remains one logical render root')
+end)
+
+F.test('idle player state retains top bar and window controls when enabled', function ()
+    local closed = 0
+    local store = PlayerStore({ idle_active = true, fullscreen = true })
+    local owner, binding = mount(WidgetsApp({
+            display = DisplaySnapshot({ width = 1280, height = 720, initialized = true }),
+            actions = HostActions({
+                minimize = function () end,
+                toggle_fullscreen = function () end,
+                close = function () closed = closed + 1 end
+            }),
+            child = PlayerScope({ store = store, child = Main({ title = 'Idle Top Bar' }) })
+        }))
+    local canvas = AssCanvas()
+    owner:flush_prepare()
+    owner:paint(canvas)
+    F.contains(canvas:text(), 'Idle Top Bar', 'idle state keeps title text')
+    F.ok(find_widget_element(binding.root_element, Timeline) == nil, 'idle state does not mount seekbar')
+    local down_count = 0
+    for _, region in ipairs(owner:pointer_regions()) do
+        if region.down then
+            down_count = down_count + 1
+        end
+    end
+    F.eq(down_count, 3, 'idle state keeps the three top window control actions')
+    owner:dispatch_pointer('down', geometry.Offset(1250, 15), 'left')
+    owner:dispatch_pointer('up', geometry.Offset(1250, 15), 'left')
+    F.eq(closed, 1, 'idle window close control remains clickable')
+end)
+
+F.test('main seekbar renders base, buffer and played on the same bar without range expansion', function ()
+    local theme = PlayerThemeData({ chapter_marker_style = 'bar' })
+    local store = PlayerStore({
+        time_pos = 30,
+        duration = 100,
+        percent_pos = 30,
+        cache_state = { ['seekable-ranges'] = { { start = 0, ['end'] = 60 } } }
+    })
+    local _, binding = mount(WidgetsApp({
+            player_theme = theme,
+            display = DisplaySnapshot({ width = 1280, height = 720, initialized = true }),
+            child = PlayerScope({ store = store, child = Main() })
+        }))
+    local progress = find_widget_element(binding.root_element, Timeline)
+    F.ok(progress ~= nil, 'main seekbar mounts')
+    if progress == nil then
+        return
+    end
+    F.eq(progress.render_object.range_expand, 0, 'main seekbar does not expand cache ranges beyond the bar')
+    F.eq(
+        progress.render_object.track_color, theme.seekbar_track_color,
+        'non-gap marker styles still paint the base track on Timeline directly'
+    )
+    F.eq(progress.render_object.range_color, theme.seek_range_color, 'buffered cache range uses theme range color')
+end)
+
+F.test('original layout places chapter directly next to left time and shifts when time widens', function ()
+    local store = PlayerStore({
+        time_pos = 12.25,
+        duration = 100,
+        percent_pos = 12.25,
+        chapter = 0,
+        chapter_list = {
+            { time = 0, title = 'Opening Scene' },
+            { time = 50, title = 'Main Act' }
+        }
+    })
+    local owner, binding = mount(WidgetsApp({
+            display = DisplaySnapshot({ width = 1280, height = 720, initialized = true }),
+            child = PlayerScope({ store = store, child = Main() })
+        }))
+    local function text_op(canvas, text)
+        for _, op in ipairs(canvas.ops) do
+            if op.name == 'draw_text' and op[1].text == text then
+                return op
+            end
+        end
+        return nil
+    end
+    local initial = RecordCanvas()
+    owner:flush_prepare()
+    owner:paint(initial)
+    local left_time = text_op(initial, '00:12')
+    local separator = text_op(initial, ' • ')
+    local chapter = text_op(initial, 'Opening Scene')
+    local right_time = text_op(initial, '01:40')
+    F.ok(left_time and separator and chapter and right_time, 'time, separator and chapter all paint')
+    local left_right_edge = left_time[2].x + left_time[1].size.width
+    F.ok(
+        separator[2].x >= left_right_edge - 1 and separator[2].x <= left_right_edge + 12,
+        'separator sits immediately to the right of left time'
+    )
+    F.ok(
+        chapter[2].x >= separator[2].x + separator[1].size.width - 1 and chapter[2].x < 120,
+        'chapter sits directly beside short left time instead of a fixed offset'
+    )
+    F.ok(chapter[2].x + chapter[1].size.width < right_time[2].x, 'chapter does not overlap right time')
+
+    owner:dispatch_pointer('down', geometry.Offset(40, 636), 'left')
+    owner:dispatch_pointer('up', geometry.Offset(40, 636), 'left')
+    binding:flush_build()
+    owner:layout()
+    local ms_canvas = RecordCanvas()
+    owner:flush_prepare()
+    owner:paint(ms_canvas)
+    local ms_time = text_op(ms_canvas, '00:12.250')
+    local ms_chapter = text_op(ms_canvas, 'Opening Scene')
+    F.ok(ms_time and ms_chapter, 'millisecond toggle keeps chapter painted')
+    F.ok(ms_chapter[2].x > chapter[2].x, 'chapter shifts right automatically when left time widens')
+    F.ok(ms_chapter[2].x >= ms_time[2].x + ms_time[1].size.width, 'wider left time never overlaps chapter')
+end)
+
+F.test('thumbfast hover paints hovered chapter centered above thumbnail including zero border', function ()
+    local store = PlayerStore({
+        time_pos = 10,
+        duration = 100,
+        percent_pos = 10,
+        chapter = 0,
+        chapter_list = {
+            { time = 0, title = 'Opening' },
+            { time = 50, title = 'Climax' }
+        },
+        capabilities = {
+            thumbfast = { status = 'available', detail = '320x180' }
+        }
+    })
+    local requests = {}
+    local actions = HostActions({
+        thumbfast_request = function (seconds, x, y)
+            requests[#requests + 1] = { seconds, x, y }
+        end,
+        thumbfast_clear = function () end
+    })
+    local owner, binding = mount(WidgetsApp({
+            player_theme = PlayerThemeData({ thumbnail_border = 0 }),
+            actions = actions,
+            display = DisplaySnapshot({ width = 1280, height = 720, initialized = true }),
+            child = PlayerScope({ store = store, child = Main() })
+        }))
+    local progress = find_widget_element(binding.root_element, Timeline)
+    F.ok(progress ~= nil, 'seekbar mounts for chapter thumbnail hover')
+    if progress == nil then
+        return
+    end
+    local offset = progress.render_object.parent_data.offset
+    local function find_text(canvas, label)
+        for _, op in ipairs(canvas.ops) do
+            if op.name == 'draw_text' and op[1].text == label then
+                return op
+            end
+        end
+        return nil
+    end
+
+    owner:dispatch_pointer('move', geometry.Offset(offset.x + 246, offset.y + 8))
+    local first_canvas = RecordCanvas()
+    owner:flush_prepare()
+    owner:paint(first_canvas)
+    local first_chapter = find_text(first_canvas, 'Opening')
+    local first_time = find_text(first_canvas, '00:20')
+    F.ok(first_chapter ~= nil and first_time ~= nil, 'chapter and time paint with zero thumbnail border')
+    F.eq(first_chapter[3].anchor, 'bottom_center', 'thumbnail chapter uses bottom-center anchor')
+    F.eq(first_chapter[2].x, requests[1][2] + 160, 'thumbnail chapter is centered over thumbfast')
+    F.ok(first_chapter[2].y < requests[1][3], 'thumbnail chapter paints above the thumbnail top edge')
+    F.ok(first_time[2].y > requests[1][3] + 180, 'time label remains below the thumbnail')
+
+    owner:dispatch_pointer('move', geometry.Offset(offset.x + 861, offset.y + 8))
+    local second_canvas = RecordCanvas()
+    owner:flush_prepare()
+    owner:paint(second_canvas)
+    local second_chapter = find_text(second_canvas, 'Climax')
+    F.ok(second_chapter ~= nil, 'hovering into the second chapter updates the thumbnail chapter title')
+    F.eq(second_chapter[2].x, requests[2][2] + 160, 'updated chapter stays centered over thumbfast')
+    F.ok(second_chapter[2].y < requests[2][3], 'updated chapter paints above the thumbnail top edge')
 end)

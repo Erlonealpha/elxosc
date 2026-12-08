@@ -46,11 +46,9 @@ local M = {}
 local PlayerHostApp = std.class.new('PlayerHostApp', App)
 
 -- Input activity is a player policy, kept outside the generic frame owner.
----@param app      PlayerHostApp
----@param x        number?
----@param y        number?
----@param viewport Rect?
-local function notify_activity(app, x, y, viewport)
+---@param app PlayerHostApp
+---@return table[]
+local function activity_targets(app)
     local root = app.binding and app.binding.root_element
     local cache = app._activity_cache
     if cache == nil then
@@ -75,9 +73,26 @@ local function notify_activity(app, x, y, viewport)
         end
         cache.value = { root = root, elements = elements }
     end
-    for _, state in ipairs(cache.value.elements) do
+    return cache.value.elements
+end
+
+---@param app      PlayerHostApp
+---@param x        number?
+---@param y        number?
+---@param viewport Rect?
+local function notify_activity(app, x, y, viewport)
+    for _, state in ipairs(activity_targets(app)) do
         if state and type(state.notify_activity) == 'function' then
             state:notify_activity(x, y, viewport)
+        end
+    end
+end
+
+---@param app PlayerHostApp
+local function notify_leave(app)
+    for _, state in ipairs(activity_targets(app)) do
+        if state and type(state.notify_leave) == 'function' then
+            state:notify_leave()
         end
     end
 end
@@ -123,6 +138,7 @@ function PlayerHostApp:__init(root_widget, options)
             delay = options.delay,
             on_dispose = dispose,
             on_activity = notify_activity,
+            on_leave = notify_leave,
             root_wrapper = function (root, display)
                 return PlayerApp({
                     theme = self.theme,

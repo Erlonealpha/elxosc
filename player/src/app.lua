@@ -371,12 +371,13 @@ function DefaultAppState:init_state()
             local hover_zone = current_app.auto_hide_hover_zone * main_scale
             local top_hover_zone = current_app.auto_hide_top_hover_zone * main_scale
             ---@param top_enabled boolean
+            ---@param idle_active boolean
             ---@return AutoHide
-            local function build_auto_hide(top_enabled)
+            local function build_auto_hide(top_enabled, idle_active)
                 return AutoHide({
                     controller = self.main_controller,
                     timeout = current_app.auto_hide_timeout,
-                    enabled = current_app.auto_hide_enabled,
+                    enabled = current_app.auto_hide_enabled and not idle_active,
                     fade_duration = current_app.auto_hide_fade_duration,
                     bottom_hover = current_app.auto_hide_bottom_hover,
                     hover_zone = hover_zone,
@@ -387,20 +388,37 @@ function DefaultAppState:init_state()
                 })
             end
             local explicit_top = current_app.auto_hide_top_hover_enabled
-            if explicit_top ~= nil then
-                return build_auto_hide(explicit_top)
-            end
             local player_theme_scope = PlayerTheme.maybe_of(context)
             local player_theme = player_theme_scope and player_theme_scope.data or PlayerThemeData()
             local mode = std.isinstance(main, Main) and main.window_top_bar or player_theme.window_top_bar
             mode = mode or 'auto'
-            if mode == 'yes' or mode == 'no' then
-                return build_auto_hide(mode == 'yes')
+            local fallback_top = explicit_top
+            if fallback_top == nil then
+                fallback_top = mode ~= 'no'
+            end
+            ---@param snapshot PlayerSnapshot?
+            ---@return number
+            local function select_policy(snapshot)
+                local top_enabled = explicit_top
+                if top_enabled == nil then
+                    if mode == 'yes' or mode == 'no' then
+                        top_enabled = mode == 'yes'
+                    else
+                        top_enabled = top_hover_enabled(snapshot)
+                    end
+                end
+                local idle = snapshot ~= nil and snapshot:get('idle_active') == true
+                return (top_enabled and 2 or 0) + (idle and 1 or 0)
             end
             return PlayerSelector({
-                selector = top_hover_enabled,
-                builder = function (visible)
-                    return build_auto_hide(visible ~= false)
+                selector = select_policy,
+                builder = function (selected)
+                    if selected == nil then
+                        return build_auto_hide(fallback_top, false)
+                    end
+                    local idle = selected % 2 == 1
+                    local top_enabled = selected >= 2
+                    return build_auto_hide(top_enabled, idle)
                 end
             })
         end
@@ -464,6 +482,10 @@ end
 ---@param viewport Rect?
 function DefaultAppState:notify_activity(x, y, viewport)
     self.main_controller:activity(x, y, viewport)
+end
+
+function DefaultAppState:notify_leave()
+    self.main_controller:leave()
 end
 
 ---@return DefaultAppState

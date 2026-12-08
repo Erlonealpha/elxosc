@@ -27,7 +27,7 @@ local M = {}
 
 ---@class player.AutoHideController: std.object
 ---@field visible            boolean
----@field private _listeners table<fun(event: 'activity' | 'visibility', visible: boolean, x: number?, y: number?, viewport: Rect?), true>
+---@field private _listeners table<fun(event: 'activity' | 'visibility' | 'leave', visible: boolean, x: number?, y: number?, viewport: Rect?), true>
 ---@overload fun(visible: boolean?): self
 local AutoHideController = std.class.new('AutoHideController')
 
@@ -40,7 +40,7 @@ function AutoHideController:__init(visible)
     self._listeners = {}
 end
 
----@param callback fun(event: 'activity' | 'visibility', visible: boolean, x: number?, y: number?, viewport: Rect?)
+---@param callback fun(event: 'activity' | 'visibility' | 'leave', visible: boolean, x: number?, y: number?, viewport: Rect?)
 ---@return fun()
 function AutoHideController:add_listener(callback)
     if type(callback) ~= 'function' then
@@ -98,6 +98,16 @@ function AutoHideController:activity(x, y, viewport)
     end
     for _, callback in ipairs(listeners) do
         callback('activity', self.visible, x, y, viewport)
+    end
+end
+
+function AutoHideController:leave()
+    local listeners = {}
+    for callback in pairs(self._listeners) do
+        listeners[#listeners + 1] = callback
+    end
+    for _, callback in ipairs(listeners) do
+        callback('leave', self.visible)
     end
 end
 
@@ -390,15 +400,51 @@ function AutoHideState:_set_visibility(visible)
     end
 end
 
+---@return Ticker?
+function AutoHideState:_ensure_ticker()
+    if self._ticker then
+        return self._ticker
+    end
+    local context = self.context
+    local owner = context and context.owner
+    if owner == nil or owner.scheduler == nil then
+        return nil
+    end
+    ---@type Ticker?
+    local created
+    created = self:create_ticker(function (dt)
+        local current_widget = self.widget --[[@as AutoHide]]
+        if created == nil or self._ticker ~= created then
+            return
+        end
+        if not current_widget.enabled or current_widget.timeout <= 0 or not current_widget.controller.visible then
+            created:stop()
+            return
+        end
+        if self:_child_requests_visibility() then
+            self.elapsed = 0
+            return
+        end
+        self.elapsed = self.elapsed + dt
+        if self.elapsed >= current_widget.timeout then
+            current_widget.controller:hide()
+            created:stop()
+        end
+    end)
+    self._ticker = created
+    return created
+end
+
 function AutoHideState:_restart_timer()
     self.elapsed = 0
-    local ticker = self._ticker
-    if ticker then
-        if self.widget.enabled and self.widget.timeout > 0 and self.widget.controller.visible then
+    local widget = self.widget --[[@as AutoHide]]
+    if widget.enabled and widget.timeout > 0 and widget.controller.visible then
+        local ticker = self:_ensure_ticker()
+        if ticker then
             ticker:start()
-        else
-            ticker:stop()
         end
+    elseif self._ticker then
+        self._ticker:stop()
     end
 end
 
@@ -408,8 +454,30 @@ end
 ---@param y        number?
 ---@param viewport Rect?
 function AutoHideState:_controller_event(event, visible, x, y, viewport)
+    if event == 'leave' then
+        local widget = self.widget --[[@as AutoHide]]
+        if not widget.enabled or self:_child_requests_visibility() then
+            return
+        end
+        if widget.bottom_hover or (widget.top_hover and widget.top_hover_enabled) then
+            if widget.controller.visible then
+                widget.controller:hide()
+            end
+            if self._ticker then
+                self._ticker:stop()
+            end
+        end
+        return
+    end
     if event == 'activity' then
         local widget = self.widget --[[@as AutoHide]]
+        if not widget.enabled then
+            self:_restart_timer()
+            if not widget.controller.visible then
+                widget.controller:show()
+            end
+            return
+        end
         if self:_child_requests_visibility() then
             self:_restart_timer()
             if not widget.controller.visible then
@@ -442,12 +510,14 @@ function AutoHideState:_controller_event(event, visible, x, y, viewport)
         return
     end
     self:_set_visibility(visible)
-    if self._ticker then
-        if visible and self.widget.enabled and self.widget.timeout > 0 then
-            self._ticker:start()
-        else
-            self._ticker:stop()
+    if visible and self.widget.enabled and self.widget.timeout > 0 then
+        local ticker = self:_ensure_ticker()
+        if ticker then
+            self.elapsed = 0
+            ticker:start()
         end
+    elseif self._ticker then
+        self._ticker:stop()
     end
 end
 
@@ -458,32 +528,7 @@ function AutoHideState:init_state()
     self._remove_listener = widget.controller:add_listener(function (event, visible, x, y, viewport)
         self:_controller_event(event, visible, x, y, viewport)
     end)
-
-    local context = self.context
-    local owner = context and context.owner
-    if owner and owner.scheduler and widget.enabled and widget.timeout > 0 then
-        self._ticker = self:create_ticker(function (dt)
-            local current_widget = self.widget --[[@as AutoHide]]
-            local ticker = self._ticker
-            if ticker == nil then
-                return
-            end
-            if not current_widget.controller.visible then
-                ticker:stop()
-                return
-            end
-            if self:_child_requests_visibility() then
-                self.elapsed = 0
-                return
-            end
-            self.elapsed = self.elapsed + dt
-            if self.elapsed >= current_widget.timeout then
-                current_widget.controller:hide()
-                ticker:stop()
-            end
-        end)
-        self._ticker:start()
-    end
+    self:_restart_timer()
 end
 
 ---@param old_widget AutoHide
@@ -506,6 +551,19 @@ function AutoHideState:did_update_widget(old_widget)
         end
     elseif old.fade_duration ~= widget.fade_duration then
         self:_dispose_fade_controller()
+    end
+    if old.enabled and not widget.enabled then
+        if not widget.controller.visible then
+            widget.controller:show()
+        elseif self.hidden or self.opacity < 1 then
+            local fade = self._fade_controller
+            if fade and fade:is_animating() then
+                fade:stop()
+            end
+            self.hidden = false
+            self.opacity = 1
+            self:_apply_render_state()
+        end
     end
     self:_restart_timer()
 end

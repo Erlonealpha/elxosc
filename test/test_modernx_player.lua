@@ -45,14 +45,12 @@ end
 
 F.section('modernx player: progress and input')
 
-F.test('player aggregate preserves direct Timeline identity', function()
-    F.eq(player_api.Timeline, progress_widget.Timeline,
-        'player aggregate/direct Timeline identity')
-    F.eq(widget_api.Timeline, nil,
-        'framework does not export player Timeline')
+F.test('player aggregate preserves direct Timeline identity', function ()
+    F.eq(player_api.Timeline, progress_widget.Timeline, 'player aggregate/direct Timeline identity')
+    F.eq(widget_api.Timeline, nil, 'framework does not export player Timeline')
 end)
 
-F.test('progress bar paints track, buffer, progress and handle', function()
+F.test('progress bar paints track, buffer, progress and handle', function ()
     local bar = RenderTimeline({ progress = 0.25, buffered = 0.6 })
     local owner = layout_bar(bar)
     local canvas = RecordCanvas()
@@ -66,10 +64,10 @@ F.test('captured seek coordinates clamp to the track', function ()
     local fractions = {}
     local bar = RenderTimeline({
         progress = 0.1,
-        on_seek = function(fraction, phase)
+        on_seek = function (fraction, phase)
             phases[#phases + 1] = phase
             fractions[#fractions + 1] = fraction
-        end,
+        end
     })
     local owner = layout_bar(bar)
     owner:paint(RecordCanvas())
@@ -93,17 +91,17 @@ F.test('captured seek coordinates clamp to the track', function ()
     F.ok(not bar.dragging, 'capture state is released')
 end)
 
-F.test('progress bar rejects invalid fractions at the render boundary', function()
-    F.raises(function()
+F.test('progress bar rejects invalid fractions at the render boundary', function ()
+    F.raises(function ()
         RenderTimeline({ progress = 1.1 })
     end, 'between 0 and 1', 'invalid initial progress')
     local bar = RenderTimeline()
-    F.raises(function()
+    F.raises(function ()
         bar:set_buffered(-0.1)
     end, 'between 0 and 1', 'invalid buffered update')
 end)
 
-F.test('progress hover, wheel, right-click and shift seek stay on one input region', function()
+F.test('progress hover, wheel, right-click and shift seek stay on one input region', function ()
     local phases = {}
     local modes = {}
     local chapter_fraction
@@ -112,38 +110,48 @@ F.test('progress hover, wheel, right-click and shift seek stay on one input regi
         progress = 0.25,
         hover_expand = 6,
         hover_handle_size = 1,
-        on_seek = function(fraction, phase, mode)
+        on_seek = function (fraction, phase, mode)
             phases[#phases + 1] = phase
             modes[#modes + 1] = mode
         end,
-        on_context_seek = function(fraction)
+        on_context_seek = function (fraction)
             chapter_fraction = fraction
         end,
-        on_wheel = function(delta)
+        on_wheel = function (delta)
             wheel_delta = delta
-        end,
+        end
     })
     local owner = layout_bar(bar)
     owner:dispatch_pointer('move', Offset(50, 10))
     F.ok(bar.hovered, 'progress bar responds to pointer enter')
-    F.eq(owner:pointer_regions()[1].rect, geometry.Rect(-6, -6, 206, 26),
-        'hover hitbox expands without changing layout')
+    F.eq(
+        owner:pointer_regions()[1].rect, geometry.Rect(-6, -6, 206, 26), 'hover hitbox expands without changing layout'
+    )
     owner:dispatch_pointer('wheel', Offset(50, 10), 1)
     F.eq(wheel_delta, 1, 'wheel reaches the slider')
 
     owner:dispatch_pointer_result(PointerEvent({
-        type = 'down', point = Offset(100, 10), button = 'right', data = 'right',
-    }))
+            type = 'down',
+            point = Offset(100, 10),
+            button = 'right',
+            data = 'right'
+        }))
     F.close(chapter_fraction or -1, 0.5, 'right click reports chapter fraction')
 
     owner:dispatch_pointer_result(PointerEvent({
-        type = 'down', point = Offset(25, 10), button = 'left', data = 'left',
-        modifiers = { shift = true },
-    }))
+            type = 'down',
+            point = Offset(25, 10),
+            button = 'left',
+            data = 'left',
+            modifiers = { shift = true }
+        }))
     owner:dispatch_pointer('move', Offset(75, 10))
     owner:dispatch_pointer_result(PointerEvent({
-        type = 'up', point = Offset(75, 10), button = 'left', data = 'left',
-    }))
+            type = 'up',
+            point = Offset(75, 10),
+            button = 'left',
+            data = 'left'
+        }))
     F.eq(phases[1], 'start', 'shift drag starts')
     F.eq(modes[1], 'exact', 'shift drag selects exact seek')
     F.eq(phases[#phases], 'end', 'shift drag ends')
@@ -154,7 +162,7 @@ F.test('progress hover, wheel, right-click and shift seek stay on one input regi
     F.ok(not bar.dragging, 'cancel releases slider state')
 end)
 
-F.test('gap chapter markers cut the track instead of adding marker shapes', function()
+F.test('gap chapter markers cut the track instead of adding marker shapes', function ()
     local bar = RenderTimeline({
         progress = 0.75,
         buffered = 0.9,
@@ -162,8 +170,8 @@ F.test('gap chapter markers cut the track instead of adding marker shapes', func
         markers = {
             { fraction = 0 },
             { fraction = 0.5 },
-            { fraction = 1 },
-        },
+            { fraction = 1 }
+        }
     })
     local owner = layout_bar(bar)
     local canvas = RecordCanvas()
@@ -172,10 +180,10 @@ F.test('gap chapter markers cut the track instead of adding marker shapes', func
     F.ok(canvas:count('draw_rrect') > 4, 'gap style splits track and progress segments')
 end)
 
-F.test('progress ranges preserve optional SponsorBlock colors', function()
+F.test('progress ranges preserve optional SponsorBlock colors', function ()
     local range_color = Color.hex('#6BCB77')
     local bar = RenderTimeline({
-        ranges = { { start = 0.1, ['end'] = 0.2, color = range_color } },
+        ranges = { { start = 0.1, ['end'] = 0.2, color = range_color } }
     })
     local owner = layout_bar(bar)
     local canvas = RecordCanvas()
@@ -189,10 +197,10 @@ F.test('progress ranges preserve optional SponsorBlock colors', function()
     F.ok(false, 'range paint preserves its category color')
 end)
 
-F.test('progress range expansion matches the ModernX cache gap', function()
+F.test('progress range expansion matches the ModernX cache gap', function ()
     local bar = RenderTimeline({
         range_expand = 7,
-        ranges = { { start = 0.5, ['end'] = 0.5 } },
+        ranges = { { start = 0.5, ['end'] = 0.5 } }
     })
     F.eq(bar.range_expand, 7, 'range expansion is retained')
     local owner = layout_bar(bar)
@@ -200,23 +208,22 @@ F.test('progress range expansion matches the ModernX cache gap', function()
     owner:paint(canvas)
     local found_expanded_range = false
     for _, operation in ipairs(canvas.ops) do
-        if operation.name == 'draw_rrect'
-            and operation[1].left == 93 and operation[1].right == 107 then
+        if operation.name == 'draw_rrect' and operation[1].left == 93 and operation[1].right == 107 then
             found_expanded_range = true
         end
     end
     F.ok(found_expanded_range, 'cache ranges expand around their endpoints')
 end)
 
-F.test('seekbar configuration selects the default keyframe or exact mode', function()
+F.test('seekbar configuration selects the default keyframe or exact mode', function ()
     local mode
     local bar = RenderTimeline({
         seek_mode = 'exact',
-        on_seek = function(_, phase, selected_mode)
+        on_seek = function (_, phase, selected_mode)
             if phase == 'start' then
                 mode = selected_mode
             end
-        end,
+        end
     })
     local owner = layout_bar(bar)
     owner:dispatch_pointer('down', Offset(20, 10), 'left')
@@ -224,9 +231,9 @@ F.test('seekbar configuration selects the default keyframe or exact mode', funct
     owner:dispatch_pointer('cancel')
 end)
 
-F.test('timeline uses slider capture and releases seek lifecycle when callback is removed', function()
+F.test('timeline uses slider capture and releases seek lifecycle when callback is removed', function ()
     local phases = {}
-    local bar = RenderTimeline({ on_seek = function(_, phase) phases[#phases + 1] = phase end })
+    local bar = RenderTimeline({ on_seek = function (_, phase) phases[#phases + 1] = phase end })
     F.ok(std.isinstance(bar, require('src.render.slider').RenderSlider), 'timeline specializes slider render')
     local owner = layout_bar(bar)
     owner:dispatch_pointer('down', Offset(40, 10), 'left')
@@ -236,16 +243,16 @@ F.test('timeline uses slider capture and releases seek lifecycle when callback i
     F.eq(#phases, 2, 'capture cancellation does not duplicate cleanup')
 end)
 
-F.test('timeline retains its active seek callback across rebuilds and cancels it once', function()
+F.test('timeline retains its active seek callback across rebuilds and cancels it once', function ()
     local old_phases, new_phases = {}, {}
     local bar = RenderTimeline({
-        on_seek = function(_, phase)
+        on_seek = function (_, phase)
             old_phases[#old_phases + 1] = phase
-        end,
+        end
     })
     local owner = layout_bar(bar)
     owner:dispatch_pointer('down', Offset(40, 10), 'left')
-    bar:set_on_seek(function(_, phase)
+    bar:set_on_seek(function (_, phase)
         new_phases[#new_phases + 1] = phase
     end)
     owner:dispatch_pointer('move', Offset(80, 10))
@@ -261,7 +268,7 @@ end)
 
 F.section('modernx player: snapshot and actions')
 
-F.test('default mpv properties map to immutable player fields', function()
+F.test('default mpv properties map to immutable player fields', function ()
     mp_stub.reset()
     local store = PlayerStore()
     local context = MpPlayerContext(store)
@@ -297,11 +304,11 @@ F.test('default mpv properties map to immutable player fields', function()
     context:dispose()
 end)
 
-F.test('HostActions keeps relative and absolute seek distinct', function()
+F.test('HostActions keeps relative and absolute seek distinct', function ()
     local calls = {}
     local actions = HostActions({
-        seek = function(seconds) calls[#calls + 1] = { 'relative', seconds } end,
-        seek_to = function(seconds) calls[#calls + 1] = { 'absolute', seconds } end,
+        seek = function (seconds) calls[#calls + 1] = { 'relative', seconds } end,
+        seek_to = function (seconds) calls[#calls + 1] = { 'absolute', seconds } end
     })
     actions:seek(-10)
     actions:seek_to(42.5)
@@ -311,18 +318,18 @@ F.test('HostActions keeps relative and absolute seek distinct', function()
     F.eq(calls[2][2], 42.5, 'absolute seek position')
 end)
 
-F.test('jump seek mode reaches the explicit host action', function()
+F.test('jump seek mode reaches the explicit host action', function ()
     local mode
     local actions = HostActions({
-        seek = function(_, selected_mode)
+        seek = function (_, selected_mode)
             mode = selected_mode
-        end,
+        end
     })
     actions:seek(10, 'absolute')
     F.eq(mode, 'absolute', 'jump mode is preserved by HostActions')
 end)
 
-F.test('mpv action bridge emits distinct relative and absolute commands', function()
+F.test('mpv action bridge emits distinct relative and absolute commands', function ()
     mp_stub.reset()
     local actions = mpv_actions.default()
     actions:seek(-10)
@@ -333,7 +340,7 @@ F.test('mpv action bridge emits distinct relative and absolute commands', functi
     F.eq(fake.commands[2][3], 'absolute+exact', 'absolute command mode')
 end)
 
-F.test('mpv play action replays at EOF and maximizes outside fullscreen', function()
+F.test('mpv play action replays at EOF and maximizes outside fullscreen', function ()
     mp_stub.reset()
     fake.native_props['eof-reached'] = true
     local actions = mpv_actions.default()
@@ -350,44 +357,44 @@ F.test('mpv play action replays at EOF and maximizes outside fullscreen', functi
     F.eq(fake.commands[1][2], 'window-maximized', 'maximize targets window state')
 end)
 
-F.test('HostActions validates parameters and exposes capability presence', function()
-    local actions = HostActions({ seek = function() end, set_volume = function() end })
+F.test('HostActions validates parameters and exposes capability presence', function ()
+    local actions = HostActions({ seek = function () end, set_volume = function () end })
     F.ok(actions:has('seek'), 'implemented action is available')
     F.ok(not actions:has('close'), 'missing action is unavailable')
-    F.raises(function() actions:seek(math.huge) end,
-        'finite number', 'seek rejects non-finite values')
-    F.raises(function() actions:set_volume('loud' --[[@as number]]) end,
-        'finite number', 'volume rejects non-number values')
-    F.raises(function() actions:show_message('x', -1) end,
-        'non-negative', 'message duration rejects negative values')
+    F.raises(function () actions:seek(math.huge) end, 'finite number', 'seek rejects non-finite values')
+    F.raises(function ()
+        actions:set_volume(
+            'loud' --[[@as number]]
+        )
+    end, 'finite number', 'volume rejects non-number values')
+    F.raises(function () actions:show_message('x', -1) end, 'non-negative', 'message duration rejects negative values')
 end)
 
-F.test('HostActions bounds transient message payloads', function()
+F.test('HostActions bounds transient message payloads', function ()
     local message = ''
     local actions = HostActions({
-        show_message = function(value)
+        show_message = function (value)
             message = value
-        end,
+        end
     })
     actions:show_message(string.rep('x', 4001))
     F.eq(#message, 4000, 'message payload is capped at 4000 characters')
     F.eq(message:sub(-3), '...', 'capped message has an omission marker')
 end)
 
-F.test('HostActions validates and forwards external URL actions', function()
+F.test('HostActions validates and forwards external URL actions', function ()
     local opened
     local actions = HostActions({
-        open_url = function(url)
+        open_url = function (url)
             opened = url
-        end,
+        end
     })
     actions:open_url('https://example.test/watch')
     F.eq(opened, 'https://example.test/watch', 'open URL action reaches the host boundary')
-    F.raises(function() actions:open_url('file:///tmp/nope') end,
-        'http or https', 'open URL rejects non-web schemes')
+    F.raises(function () actions:open_url('file:///tmp/nope') end, 'http or https', 'open URL rejects non-web schemes')
 end)
 
-F.test('mpv action bridge maps common ModernX controls', function()
+F.test('mpv action bridge maps common ModernX controls', function ()
     mp_stub.reset()
     local actions = mpv_actions.default()
     actions:playlist_prev()
@@ -414,7 +421,7 @@ F.test('mpv action bridge maps common ModernX controls', function()
     F.eq(fake.commands[11][3], '1500', 'message duration in milliseconds')
 end)
 
-F.test('extended ModernX actions keep seek modes and control commands explicit', function()
+F.test('extended ModernX actions keep seek modes and control commands explicit', function ()
     mp_stub.reset()
     local actions = mpv_actions.default()
     actions:seek_to(12.5, 'keyframe')
@@ -439,7 +446,7 @@ F.test('extended ModernX actions keep seek modes and control commands explicit',
     F.eq(fake.commands[8][2], 'select/select-playlist', 'playlist selector action')
 end)
 
-F.test('thumbfast action bridge sends hover and clear messages', function()
+F.test('thumbfast action bridge sends hover and clear messages', function ()
     mp_stub.reset()
     local actions = mpv_actions.default()
     actions:thumbfast_request(42.5, 640, 612)
@@ -453,41 +460,90 @@ F.test('thumbfast action bridge sends hover and clear messages', function()
     F.eq(fake.commands[2][3], 'clear', 'thumbfast clear operation')
 end)
 
-F.test('default download action reports unavailable without async subprocess support', function()
+F.test('default download action reports unavailable without async subprocess support', function ()
     mp_stub.reset()
     local context = MpPlayerContext(PlayerStore({
-        capabilities = { yt_dlp = { status = 'available' } },
-    }))
+            capabilities = { yt_dlp = { status = 'available' } }
+        }))
     local actions = mpv_actions.default({ player_context = context })
     actions:download('https://example.test/video')
-    F.eq(context.store:get():capability('download').status, 'unavailable',
-        'download capability reports missing async support')
+    F.eq(
+        context.store:get():capability('download').status, 'unavailable',
+        'download capability reports missing async support'
+    )
     F.eq(fake.commands[1][1], 'show-text', 'download unavailable emits a host message')
     context:dispose()
 end)
 
-F.test('default download action publishes loading and completed states', function()
+F.test('default download action publishes loading and completed states', function ()
     mp_stub.reset()
     local mp = package.loaded['mp']
     local callback
-    mp.command_native_async = function(command, done)
+    mp.command_native_async = function (command, done)
         callback = done
         return { command = command }
     end
-    mp.abort_async_command = function() end
+    mp.abort_async_command = function () end
     local context = MpPlayerContext(PlayerStore({
-        capabilities = { yt_dlp = { status = 'available' } },
-    }))
+            capabilities = { yt_dlp = { status = 'available' } }
+        }))
     local actions = mpv_actions.default({ player_context = context })
     actions:download('https://example.test/video')
-    F.eq(context.store:get():capability('download').status, 'loading',
-        'download publishes loading state')
+    F.eq(context.store:get():capability('download').status, 'loading', 'download publishes loading state')
     callback(true, { status = 0, stdout = 'done' })
-    F.eq(context.store:get():capability('download').status, 'available',
-        'download publishes completed state')
-    F.eq(context.store:get():capability('download').detail, 'downloaded',
-        'download retains completed detail')
+    F.eq(context.store:get():capability('download').status, 'available', 'download publishes completed state')
+    F.eq(context.store:get():capability('download').detail, 'downloaded', 'download retains completed detail')
     context:dispose()
     mp.command_native_async = nil
     mp.abort_async_command = nil
+end)
+
+F.test('timeline paints track, buffered ranges, played progress, then colored overlays on the same bar', function ()
+    local track_color = Color.rgba255(180, 180, 180, 95)
+    local range_color = Color.rgba255(255, 255, 255, 140)
+    local progress_color = Color.hex('#1D96F5')
+    local sponsor_color = Color.hex('#6BCB77')
+    local bar = RenderTimeline({
+        progress = 0.4,
+        buffered = 0,
+        track_color = track_color,
+        range_color = range_color,
+        progress_color = progress_color,
+        handle_size = 0,
+        marker_style = 'gap',
+        markers = { { fraction = 0 }, { fraction = 0.5 }, { fraction = 1 } },
+        ranges = {
+            { start = 0, ['end'] = 0.8 },
+            { start = 0.1, ['end'] = 0.2, color = sponsor_color }
+        }
+    })
+    local owner = layout_bar(bar)
+    local canvas = RecordCanvas()
+    owner:paint(canvas)
+    local order = {}
+    ---@type number?, number?
+    local top, bottom
+    local buffered_segments = 0
+    for _, op in ipairs(canvas.ops) do
+        if op.name == 'draw_rrect' then
+            local color = op[3].color
+            if top == nil then
+                top, bottom = op[1].top, op[1].bottom
+            elseif bottom ~= nil then
+                F.close(op[1].top, top, 'all timeline layers share top edge')
+                F.close(op[1].bottom, bottom, 'all timeline layers share bottom edge')
+            end
+            if color == range_color then
+                buffered_segments = buffered_segments + 1
+            end
+            if order[#order] ~= color then
+                order[#order + 1] = color
+            end
+        end
+    end
+    F.eq(buffered_segments, 2, 'buffered cache range respects chapter gap cuts')
+    F.eq(order[1], track_color, 'base track paints first')
+    F.eq(order[2], range_color, 'buffered cache range paints above track and below played')
+    F.eq(order[3], progress_color, 'played progress paints above buffered cache range')
+    F.eq(order[4], sponsor_color, 'colored SponsorBlock overlay remains visible above played progress')
 end)

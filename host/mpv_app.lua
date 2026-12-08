@@ -72,6 +72,7 @@ local M = {}
 ---@field default_text_style TextStyle?
 ---@field root_wrapper       (fun(root: Widget, display: DisplaySnapshot): Widget)?
 ---@field on_activity        (fun(app: App, x: number?, y: number?, viewport: Rect?))?
+---@field on_leave           (fun(app: App))?
 ---@field on_dispose         fun()?
 
 -- == app ===================================================================
@@ -95,6 +96,7 @@ local M = {}
 ---@field _shutdown_callback      fun()
 ---@field _root_wrapper           (fun(root: Widget, display: DisplaySnapshot): Widget)?
 ---@field _activity_callback      (fun(app: App, x: number?, y: number?, viewport: Rect?))?
+---@field _leave_callback         (fun(app: App))?
 ---@field _dispose_callback       fun()?
 ---@field text_layout             AssTextLayout
 ---@field text_layout_generation  integer
@@ -127,6 +129,7 @@ function App:_initialize(root_widget, options)
     self.root_widget = root_widget
     self._root_wrapper = options.root_wrapper
     self._activity_callback = options.on_activity
+    self._leave_callback = options.on_leave
     self._dispose_callback = options.on_dispose
     self.default_text_style = options.default_text_style
     self._shutdown = false
@@ -172,6 +175,9 @@ function App:_initialize(root_widget, options)
         end,
         notify_activity = function (x, y, viewport)
             self:notify_activity(x, y, viewport)
+        end,
+        notify_leave = function ()
+            self:notify_leave()
         end,
         request_frame = function ()
             self:request_frame()
@@ -375,6 +381,15 @@ function App:notify_activity(x, y, viewport)
     end
     if self._activity_callback then
         self._activity_callback(self, x, y, viewport)
+    end
+end
+
+function App:notify_leave()
+    if self._shutdown or not self.binding or not self.binding.root_element then
+        return
+    end
+    if self._leave_callback then
+        self._leave_callback(self)
     end
 end
 

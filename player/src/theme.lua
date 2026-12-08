@@ -482,10 +482,10 @@ function PlayerThemeData:__init(options)
     self.time_color = colour('time_color', pick(options.time_color, Color.hex('#FFFFFF')))
     self.chapter_color = colour('chapter_color', pick(options.chapter_color, Color.hex('#FFFFFF')))
     self.seekbar_track_color = colour(
-        'seekbar_track_color', pick(options.seekbar_track_color, Color.rgba255(255, 255, 255, 128))
+        'seekbar_track_color', pick(options.seekbar_track_color, Color.rgba255(180, 180, 180, 95))
     )
     self.seekbar_buffer_color = colour(
-        'seekbar_buffer_color', pick(options.seekbar_buffer_color, Color.rgba255(29, 150, 245, 128))
+        'seekbar_buffer_color', pick(options.seekbar_buffer_color, Color.rgba255(255, 255, 255, 140))
     )
     self.seekbar_progress_color = colour(
         'seekbar_progress_color', pick(options.seekbar_progress_color, Color.hex('#1D96F5'))
@@ -505,7 +505,9 @@ function PlayerThemeData:__init(options)
     self.chapter_marker_current_color = colour(
         'chapter_marker_current_color', pick(options.chapter_marker_current_color, Color.hex('#9D96F5'))
     )
-    self.seek_range_color = colour('seek_range_color', pick(options.seek_range_color, Color.rgba255(29, 150, 245, 175)))
+    self.seek_range_color = colour(
+        'seek_range_color', pick(options.seek_range_color, Color.rgba255(255, 255, 255, 140))
+    )
     self.hover_scale = positive('hover_scale', pick(options.hover_scale, 1.15))
 end
 

@@ -1096,3 +1096,48 @@ F.test(
         binding:dispose()
     end
 )
+
+F.test('idle_active disables AutoHide and transitioning to playing starts inactivity timeout', function ()
+    local clock = ManualClock()
+    local scheduler = Scheduler(clock)
+    local controller = AutoHideController()
+    local store = PlayerStore({ idle_active = true, fullscreen = true })
+    local owner, binding = mount(WidgetsApp({
+            display = DisplaySnapshot({ width = 1280, height = 720, initialized = true }),
+            child = PlayerScope({
+                store = store,
+                child = DefaultApp({
+                    auto_hide_controller = controller,
+                    auto_hide_timeout = 0.5,
+                    auto_hide_fade_duration = 0,
+                    auto_hide_bottom_hover = true,
+                    auto_hide_top_hover = true
+                })
+            })
+        }), scheduler)
+    local auto_hide = find_widget_element(binding.root_element, AutoHide)
+    F.ok(auto_hide ~= nil and not auto_hide.widget.enabled, 'idle_active disables AutoHide')
+    clock:tick(0.1)
+    clock:tick(1.0)
+    F.ok(controller.visible, 'idle screen does not time out')
+    controller:activity(100, 300, geometry.Rect(0, 0, 1280, 720))
+    F.ok(controller.visible, 'outside-zone activity does not hide idle screen')
+    controller:leave()
+    F.ok(controller.visible, 'leaving window does not hide idle screen')
+
+    store:patch({ idle_active = false, duration = 60, time_pos = 1 })
+    binding:flush_build()
+    owner:layout()
+    auto_hide = find_widget_element(binding.root_element, AutoHide)
+    F.ok(auto_hide ~= nil and auto_hide.widget.enabled, 'loading media re-enables AutoHide')
+    clock:tick(0.1)
+    clock:tick(0.6)
+    F.ok(not controller.visible, 'inactivity timeout hides after transitioning out of idle')
+
+    store:patch({ idle_active = true })
+    binding:flush_build()
+    owner:layout()
+    F.ok(controller.visible, 're-entering idle restores hidden Main visibility')
+    binding:dispose()
+    scheduler:dispose()
+end)

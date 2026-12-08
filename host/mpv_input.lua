@@ -72,6 +72,7 @@ local owned_sections = {}
 ---@field owner           MpInputOwner                                 receives structured pointer events
 ---@field get_viewport    fun(): Rect                                  returns the current root-space viewport
 ---@field notify_activity fun(x: number?, y: number?, viewport: Rect?) informs application visibility policies
+---@field notify_leave    fun()?                                       informs application when the pointer leaves the window
 ---@field request_frame   fun()                                        schedules a frame after input
 ---@field get_can_pop     (fun(): boolean)?                            whether an ESC action is currently claimed
 ---@field handle_key      (fun(event: KeyEvent): boolean)?             dispatches a structured key event
@@ -80,6 +81,7 @@ local owned_sections = {}
 ---@field owner                 MpInputOwner
 ---@field get_viewport          fun(): Rect
 ---@field notify_activity       fun(x: number?, y: number?, viewport: Rect?)
+---@field notify_leave          fun()
 ---@field request_frame         fun()
 ---@field get_can_pop           fun(): boolean
 ---@field handle_key            fun(event: KeyEvent): boolean?
@@ -121,6 +123,7 @@ function MpInput:__init(options)
     self.owner = options.owner
     self.get_viewport = options.get_viewport
     self.notify_activity = options.notify_activity
+    self.notify_leave = type(options.notify_leave) == 'function' and options.notify_leave or function () end
     self.request_frame = options.request_frame
     self.get_can_pop = type(options.get_can_pop) == 'function' and options.get_can_pop or function () return false end
     self.handle_key = type(options.handle_key) == 'function' and options.handle_key or function () return false end
@@ -175,17 +178,24 @@ function MpInput:_bind_mouse()
             return
         end
         if not mouse.hover then
+            local changed = false
             if self.hover then
                 self.hover = false
                 self.owner:clear_hover()
+                changed = true
             end
             if self._pressed then
                 self.owner:cancel_pointer()
                 self._pressed = false
                 self._pressed_section = nil
                 self:update_regions()
+                changed = true
             end
             self._buttons = {}
+            self.notify_leave()
+            if changed then
+                self.request_frame()
+            end
             return
         end
         self.x, self.y = mouse.x + 0.5, mouse.y + 0.5

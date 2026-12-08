@@ -122,9 +122,6 @@ function PlayerLayout:build(context)
     local snapshot = self.snapshot
     local description = player_metadata.description(snapshot)
     local is_url = player_metadata.is_url(snapshot)
-    if snapshot and snapshot:get('idle_active') == true then
-        return idle_view(self.theme, self.title)
-    end
     local layout_geometry = geometry_for(self.layout_option, viewport_width, viewport_height, {
         controller_height = self.theme.controller_height,
         window_bar_height = self.theme.window_bar_height,
@@ -163,6 +160,26 @@ function PlayerLayout:build(context)
     local window_controls = self.window_controls
     if window_controls == nil and self.theme.window_controls then
         window_controls = default_window_controls(self.theme, self.actions, snapshot)
+    end
+
+    if snapshot and snapshot:get('idle_active') == true then
+        local idle_children = { idle_view(self.theme, self.title) }
+        if self.top_bar_visible and (title_bar or window_controls) then
+            idle_children[#idle_children + 1] = positioned(
+                layout_geometry.window_bar,
+                panel(
+                    self.theme, self.theme.window_color, self.theme.window_border_color, self.theme.window_blur_radius,
+                    true
+                )
+            )
+            if title_bar then
+                idle_children[#idle_children + 1] = positioned(layout_geometry.window_title, title_bar)
+            end
+            if window_controls then
+                idle_children[#idle_children + 1] = positioned(layout_geometry.window_controls, window_controls)
+            end
+        end
+        return Stack({ children = idle_children })
     end
 
     local children = {}
