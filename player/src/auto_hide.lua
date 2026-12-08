@@ -542,14 +542,22 @@ function AutoHideState:did_update_widget(old_widget)
         self._remove_listener = widget.controller:add_listener(function (event, visible, x, y, viewport)
             self:_controller_event(event, visible, x, y, viewport)
         end)
+        local fade = self._fade_controller
+        if fade and fade:is_animating() then
+            fade:stop()
+        end
         self.hidden = not widget.controller.visible
         self.opacity = self.hidden and 0 or 1
+        if fade then
+            fade.value = self.opacity
+        end
         self:_notify_child_visibility()
         self:_apply_render_state()
         if self:is_mounted() then
             self:set_state()
         end
-    elseif old.fade_duration ~= widget.fade_duration then
+    end
+    if old.fade_duration ~= widget.fade_duration then
         self:_dispose_fade_controller()
     end
     if old.enabled and not widget.enabled then
@@ -562,6 +570,9 @@ function AutoHideState:did_update_widget(old_widget)
             end
             self.hidden = false
             self.opacity = 1
+            if fade then
+                fade.value = 1
+            end
             self:_apply_render_state()
         end
     end

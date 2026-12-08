@@ -32,7 +32,6 @@ local StatelessWidget = widget_mod.StatelessWidget
 local raise = std.raise
 local geometry_for = geometry_mod.geometry_for
 local PlayerDescriptionLayer = description_mod.PlayerDescriptionLayer
-local idle_view = visuals_mod.idle_view
 local panel = visuals_mod.panel
 local positioned = visuals_mod.positioned
 local default_title_bar = visuals_mod.default_title_bar
@@ -160,26 +159,6 @@ function PlayerLayout:build(context)
     local window_controls = self.window_controls
     if window_controls == nil and self.theme.window_controls then
         window_controls = default_window_controls(self.theme, self.actions, snapshot)
-    end
-
-    if snapshot and snapshot:get('idle_active') == true then
-        local idle_children = { idle_view(self.theme, self.title) }
-        if self.top_bar_visible and (title_bar or window_controls) then
-            idle_children[#idle_children + 1] = positioned(
-                layout_geometry.window_bar,
-                panel(
-                    self.theme, self.theme.window_color, self.theme.window_border_color, self.theme.window_blur_radius,
-                    true
-                )
-            )
-            if title_bar then
-                idle_children[#idle_children + 1] = positioned(layout_geometry.window_title, title_bar)
-            end
-            if window_controls then
-                idle_children[#idle_children + 1] = positioned(layout_geometry.window_controls, window_controls)
-            end
-        end
-        return Stack({ children = idle_children })
     end
 
     local children = {}

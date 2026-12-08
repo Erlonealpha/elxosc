@@ -20,6 +20,7 @@ local layout_widgets = require 'widgets'
 local player_context = require 'player.src.context'
 local player_theme_mod = require 'player.src.theme'
 local player_layout_mod = require 'player.src.layout'
+local visuals_mod = require 'player.src.visuals'
 local metadata_mod = require 'player.src.metadata'
 local state_mod = require 'src.widgets.state'
 
@@ -40,12 +41,14 @@ local PlayerSelector = player_context.PlayerSelector
 local PlayerThemeData = player_theme_mod.PlayerThemeData
 local PlayerTheme = player_theme_mod.PlayerTheme
 local PlayerLayout = player_layout_mod.PlayerLayout
+local idle_view = visuals_mod.idle_view
 local player_title = metadata_mod.title
 local OverlayEntry = overlay_mod.OverlayEntry
 local Theatre = overlay_mod.Theatre
 local AutoHide = visibility_mod.AutoHide
 local AutoHideController = visibility_mod.AutoHideController
 local SizedBox = layout_widgets.SizedBox
+local Stack = layout_widgets.Stack
 local LayoutScaleBox = layout_widgets.LayoutScaleBox
 
 local raise = std.raise
@@ -131,6 +134,12 @@ function Main:child_widgets()
         children[#children + 1] = self.right_controls
     end
     return children
+end
+
+---@param snapshot PlayerSnapshot?
+---@return boolean
+local function is_idle_active(snapshot)
+    return snapshot ~= nil and snapshot:get('idle_active') == true
 end
 
 ---@param snapshot PlayerSnapshot?
@@ -371,13 +380,12 @@ function DefaultAppState:init_state()
             local hover_zone = current_app.auto_hide_hover_zone * main_scale
             local top_hover_zone = current_app.auto_hide_top_hover_zone * main_scale
             ---@param top_enabled boolean
-            ---@param idle_active boolean
             ---@return AutoHide
-            local function build_auto_hide(top_enabled, idle_active)
+            local function build_auto_hide(top_enabled)
                 return AutoHide({
                     controller = self.main_controller,
                     timeout = current_app.auto_hide_timeout,
-                    enabled = current_app.auto_hide_enabled and not idle_active,
+                    enabled = current_app.auto_hide_enabled,
                     fade_duration = current_app.auto_hide_fade_duration,
                     bottom_hover = current_app.auto_hide_bottom_hover,
                     hover_zone = hover_zone,
@@ -387,39 +395,51 @@ function DefaultAppState:init_state()
                     child = main
                 })
             end
+            local idle_layer = PlayerSelector({
+                selector = is_idle_active,
+                builder = function (idle, _, selected_context)
+                    if idle ~= true then
+                        return SizedBox.shrink()
+                    end
+                    local active_theme_scope = Theme.maybe_of(selected_context)
+                    local active_theme = active_theme_scope and active_theme_scope.data or ThemeData()
+                    local active_player_theme_scope = PlayerTheme.maybe_of(selected_context)
+                    local active_player_theme = active_player_theme_scope and active_player_theme_scope.data
+                        or PlayerThemeData()
+                    local idle_scale = std.isinstance(main, Main) and (main.scale or active_theme.scale)
+                        or active_theme.scale
+                    return LayoutScaleBox(idle_view(active_player_theme), {
+                        scale = Size(idle_scale, idle_scale),
+                        alignment = Offset(0.5, 0.5),
+                        clip = true
+                    })
+                end
+            })
             local explicit_top = current_app.auto_hide_top_hover_enabled
-            local player_theme_scope = PlayerTheme.maybe_of(context)
-            local player_theme = player_theme_scope and player_theme_scope.data or PlayerThemeData()
-            local mode = std.isinstance(main, Main) and main.window_top_bar or player_theme.window_top_bar
-            mode = mode or 'auto'
-            local fallback_top = explicit_top
-            if fallback_top == nil then
-                fallback_top = mode ~= 'no'
-            end
-            ---@param snapshot PlayerSnapshot?
-            ---@return number
-            local function select_policy(snapshot)
-                local top_enabled = explicit_top
-                if top_enabled == nil then
-                    if mode == 'yes' or mode == 'no' then
-                        top_enabled = mode == 'yes'
-                    else
-                        top_enabled = top_hover_enabled(snapshot)
-                    end
+            local auto_hide_layer
+            if explicit_top ~= nil then
+                auto_hide_layer = build_auto_hide(explicit_top)
+            else
+                local player_theme_scope = PlayerTheme.maybe_of(context)
+                local player_theme = player_theme_scope and player_theme_scope.data or PlayerThemeData()
+                local mode = std.isinstance(main, Main) and main.window_top_bar or player_theme.window_top_bar
+                mode = mode or 'auto'
+                if mode == 'yes' or mode == 'no' then
+                    auto_hide_layer = build_auto_hide(mode == 'yes')
+                else
+                    auto_hide_layer = PlayerSelector({
+                        selector = top_hover_enabled,
+                        builder = function (visible)
+                            return build_auto_hide(visible ~= false)
+                        end
+                    })
                 end
-                local idle = snapshot ~= nil and snapshot:get('idle_active') == true
-                return (top_enabled and 2 or 0) + (idle and 1 or 0)
             end
-            return PlayerSelector({
-                selector = select_policy,
-                builder = function (selected)
-                    if selected == nil then
-                        return build_auto_hide(fallback_top, false)
-                    end
-                    local idle = selected % 2 == 1
-                    local top_enabled = selected >= 2
-                    return build_auto_hide(top_enabled, idle)
-                end
+            return Stack({
+                children = {
+                    idle_layer,
+                    auto_hide_layer
+                }
             })
         end
     })

@@ -12,8 +12,10 @@ local icon_map = require 'player.src.icon_map'
 local tooltip_mod = require 'player.src.tooltip'
 local color_mod = require 'src.foundation.color'
 local painting_paint_mod = require 'src.painting.paint'
+local path_mod = require 'src.painting.path'
 local text_controls_mod = require 'player.src.text_controls'
 
+local ipairs = ipairs
 local math = math
 local pairs = pairs
 
@@ -23,6 +25,7 @@ local EdgeInsets = geometry.EdgeInsets
 local TextStyle = text_style_mod.TextStyle
 local Container = layout_widgets.Container
 local Positioned = layout_widgets.Positioned
+local SizedBox = layout_widgets.SizedBox
 local Stack = layout_widgets.Stack
 local Column = layout_widgets.Column
 local Text = basic_widgets.Text
@@ -33,9 +36,11 @@ local Icon = icon_map.icon
 local PlayerTooltip = tooltip_mod.PlayerTooltip
 
 local max = math.max
+local min = math.min
 local Color = color_mod.Color
 local Paint = painting_paint_mod.Paint
 local PaintStyle = painting_paint_mod.Style
+local Path = path_mod.Path
 local ColorTransparent = Color.rgba255(0, 0, 0, 0)
 local ColorBlack = Color.rgba255(0, 0, 0, 255)
 local PlayerHoverText = text_controls_mod.PlayerHoverText
@@ -59,30 +64,110 @@ local M = {}
 ---@field tooltip_anchor_left    number?
 ---@field tooltip_anchor_top     number?
 
----@param theme PlayerThemeData
----@param title string
+local MPV_LOGO_LAYERS = {
+    {
+        color = Color.hex('#E5E5E5'),
+        move = { 895, 10 },
+        cubics = {
+            { 401, 10, 0, 410, 0, 905 },
+            { 0, 1399, 401, 1800, 895, 1800 },
+            { 1390, 1800, 1790, 1399, 1790, 905 },
+            { 1790, 410, 1390, 10, 895, 10 }
+        }
+    },
+    {
+        color = Color.hex('#672168'),
+        move = { 925, 42 },
+        cubics = {
+            { 463, 42, 87, 418, 87, 880 },
+            { 87, 1343, 463, 1718, 925, 1718 },
+            { 1388, 1718, 1763, 1343, 1763, 880 },
+            { 1763, 418, 1388, 42, 925, 42 }
+        }
+    },
+    {
+        color = Color.hex('#420143'),
+        move = { 1605, 828 },
+        cubics = {
+            { 1605, 1175, 1324, 1456, 977, 1456 },
+            { 631, 1456, 349, 1175, 349, 828 },
+            { 349, 482, 631, 200, 977, 200 },
+            { 1324, 200, 1605, 482, 1605, 828 }
+        }
+    },
+    {
+        color = Color.hex('#DDDBDD'),
+        move = { 1296, 910 },
+        cubics = {
+            { 1296, 1131, 1117, 1310, 897, 1310 },
+            { 676, 1310, 497, 1131, 497, 910 },
+            { 497, 689, 676, 511, 897, 511 },
+            { 1117, 511, 1296, 689, 1296, 910 }
+        }
+    },
+    {
+        color = Color.hex('#691F69'),
+        move = { 762, 1113 },
+        line = { 762, 708 },
+        cubics = {
+            { 881, 776, 1000, 843, 1119, 911 },
+            { 1000, 978, 881, 1046, 762, 1113 }
+        }
+    }
+}
+
+---@param logo_size number
 ---@return Widget
-local function idle_view(theme, title)
-    local label = title ~= '' and title ~= 'elxosc' and title or 'No media loaded'
+local function mpv_logo(logo_size)
+    return SizedBox({
+        width = logo_size,
+        height = logo_size,
+        child = CustomPaint({
+            draw = function (canvas, offset, size)
+                local side = min(size.width, size.height)
+                if side <= 0 then
+                    return
+                end
+                local factor = side / 1800
+                local origin_x = offset.x + (size.width - side) / 2
+                local origin_y = offset.y + (size.height - side) / 2
+                for _, layer in ipairs(MPV_LOGO_LAYERS) do
+                    local path = Path():move_to(origin_x + layer.move[1] * factor, origin_y + layer.move[2] * factor)
+                    if layer.line then
+                        path:line_to(origin_x + layer.line[1] * factor, origin_y + layer.line[2] * factor)
+                    end
+                    for _, curve in ipairs(layer.cubics) do
+                        path:cubic_to(
+                            origin_x + curve[1] * factor, origin_y + curve[2] * factor, origin_x + curve[3] * factor,
+                            origin_y + curve[4] * factor, origin_x + curve[5] * factor, origin_y + curve[6] * factor
+                        )
+                    end
+                    path:close()
+                    canvas:draw_path(path, Paint(layer.color))
+                end
+            end
+        })
+    })
+end
+
+---@param theme  PlayerThemeData
+---@param _title string?
+---@return Widget
+local function idle_view(theme, _title)
     return Container({
         alignment = Offset(0.5, 0.45),
         child = Column({
             main_alignment = 'center',
             cross_alignment = 'center',
             children = {
-                Icon('idle', { color = theme.title_color }),
-                Text(label, {
-                    style = TextStyle({
-                        font_size = theme.title_font_size,
-                        color = theme.title_color,
-                        align = 'center',
-                        wrap = false
-                    })
-                }),
-                Text('Drop a file or open a media URL', {
+                mpv_logo(160),
+                SizedBox({ height = 18 }),
+                Text('Drop files or URLs here to play', {
                     style = TextStyle({
                         font_size = theme.description_font_size,
                         color = theme.description_color,
+                        outline_width = 1,
+                        outline_color = ColorBlack,
                         align = 'center',
                         wrap = false
                     })

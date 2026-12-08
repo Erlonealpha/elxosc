@@ -1097,7 +1097,7 @@ F.test(
     end
 )
 
-F.test('idle_active disables AutoHide and transitioning to playing starts inactivity timeout', function ()
+F.test('idle_active keeps AutoHide behavior unchanged while idle logo and text stay visible', function ()
     local clock = ManualClock()
     local scheduler = Scheduler(clock)
     local controller = AutoHideController()
@@ -1116,28 +1116,57 @@ F.test('idle_active disables AutoHide and transitioning to playing starts inacti
             })
         }), scheduler)
     local auto_hide = find_widget_element(binding.root_element, AutoHide)
-    F.ok(auto_hide ~= nil and not auto_hide.widget.enabled, 'idle_active disables AutoHide')
-    clock:tick(0.1)
-    clock:tick(1.0)
-    F.ok(controller.visible, 'idle screen does not time out')
-    controller:activity(100, 300, geometry.Rect(0, 0, 1280, 720))
-    F.ok(controller.visible, 'outside-zone activity does not hide idle screen')
-    controller:leave()
-    F.ok(controller.visible, 'leaving window does not hide idle screen')
-
-    store:patch({ idle_active = false, duration = 60, time_pos = 1 })
-    binding:flush_build()
-    owner:layout()
-    auto_hide = find_widget_element(binding.root_element, AutoHide)
-    F.ok(auto_hide ~= nil and auto_hide.widget.enabled, 'loading media re-enables AutoHide')
+    F.ok(auto_hide ~= nil and auto_hide.widget.enabled, 'idle_active preserves normal AutoHide policy')
     clock:tick(0.1)
     clock:tick(0.6)
-    F.ok(not controller.visible, 'inactivity timeout hides after transitioning out of idle')
+    F.ok(not controller.visible, 'idle Main chrome times out just like playback')
+    local ass = require('src.backends.ass_canvas').AssCanvas()
+    owner:flush_prepare()
+    owner:paint(ass)
+    F.contains(ass:text(), 'Drop files or URLs here to play', 'idle welcome text stays visible after AutoHide')
 
-    store:patch({ idle_active = true })
+    controller:activity(100, 700, geometry.Rect(0, 0, 1280, 720))
+    F.ok(controller.visible, 'bottom-zone hover reveals Main chrome in idle state')
+    controller:leave()
+    F.ok(not controller.visible, 'leaving window hides Main chrome in idle state')
+    ass:reset()
+    owner:flush_prepare()
+    owner:paint(ass)
+    F.contains(ass:text(), 'Drop files or URLs here to play', 'idle welcome text stays visible after pointer leave')
+    binding:dispose()
+    scheduler:dispose()
+end)
+
+F.test('AutoHide stops an active fade when its controller is replaced mid-transition', function ()
+    local clock = ManualClock()
+    local scheduler = Scheduler(clock)
+    local first = AutoHideController()
+    local second = AutoHideController(true)
+    local _, binding = mount(AutoHide({
+            controller = first,
+            timeout = 0,
+            fade_duration = 0.2,
+            child = Text('main')
+        }), scheduler)
+    first:hide()
+    clock:tick(0.05)
+    clock:tick(0.05)
+    local auto_hide = find_widget_element(binding.root_element, AutoHide)
+    F.ok(auto_hide ~= nil and auto_hide.state.opacity < 1, 'fade-out begins on original controller')
+    binding:set_root_widget(AutoHide({
+            controller = second,
+            timeout = 0,
+            fade_duration = 0.2,
+            child = Text('main')
+        }))
     binding:flush_build()
-    owner:layout()
-    F.ok(controller.visible, 're-entering idle restores hidden Main visibility')
+    clock:tick(0.3)
+    auto_hide = find_widget_element(binding.root_element, AutoHide)
+    F.ok(
+        auto_hide ~= nil and not auto_hide.state.hidden,
+        'replacement visible controller does not get hidden by stale fade'
+    )
+    F.close(auto_hide.state.opacity, 1, 'replacement visible controller stays opaque')
     binding:dispose()
     scheduler:dispose()
 end)

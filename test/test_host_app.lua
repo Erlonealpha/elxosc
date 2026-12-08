@@ -1018,8 +1018,17 @@ F.test('host mouse leave hides Main consistently with leaving the hover zone', f
 
     store:patch({ idle_active = true })
     app:render()
-    F.ok(default_element.state.main_controller.visible, 'idle_active restores visibility')
+    emit_mouse({ x = 200, y = 700, hover = true })
+    F.ok(default_element.state.main_controller.visible, 'bottom-zone hover reveals idle Main chrome')
     emit_mouse({ x = 200, y = 700, hover = false })
-    F.ok(default_element.state.main_controller.visible, 'pointer leaving window does not hide idle Main')
+    F.ok(
+        not default_element.state.main_controller.visible,
+        'pointer leaving window hides idle Main chrome consistently with playback'
+    )
+    app:render()
+    F.contains(
+        app.presenter._last_data or '', 'Drop files or URLs here to play',
+        'idle logo and welcome text remain rendered after idle Main hides'
+    )
     app:shutdown()
 end)

@@ -485,17 +485,24 @@ F.test('chapter title uses chapter metadata instead of the numeric chapter index
     F.ok(not canvas:text():find('chapter title=0', 1, true), 'numeric chapter index is not used as the title')
 end)
 
-F.test('idle player state removes controls and presents the empty state', function ()
+F.test('idle player state keeps the same player controls as playback with a disabled seekbar', function ()
     local store = PlayerStore({ idle_active = true })
     local owner, binding = mount(WidgetsApp({
             display = DisplaySnapshot({ width = 1280, height = 720, initialized = true }),
+            actions = HostActions({
+                play_pause = function () end,
+                seek_to = function () end,
+                toggle_fullscreen = function () end
+            }),
             child = PlayerScope({ store = store, child = Main() })
         }))
     local canvas = AssCanvas()
     owner:flush_prepare()
     owner:paint(canvas)
-    F.contains(canvas:text(), 'No media loaded', 'idle state presents an empty message')
-    F.ok(find_widget_element(binding.root_element, Timeline) == nil, 'idle state does not mount the seekbar')
+    local timeline = find_widget_element(binding.root_element, Timeline)
+    F.ok(timeline ~= nil, 'idle state retains the player seekbar layout')
+    F.ok(timeline ~= nil and not timeline.render_object.enabled, 'idle seekbar is disabled without duration')
+    F.contains(canvas:text(), '--:--', 'idle state shows placeholder time labels')
     local has_down = false
     for _, region in ipairs(owner:pointer_regions()) do
         if region.down then
@@ -503,7 +510,7 @@ F.test('idle player state removes controls and presents the empty state', functi
             break
         end
     end
-    F.ok(not has_down, 'idle state does not retain player controls')
+    F.ok(has_down, 'idle state retains interactive player controls for consistency')
 end)
 
 F.test('description preview opens an in-tree panel and keeps the full text', function ()
@@ -1161,33 +1168,71 @@ F.test('WidgetsApp PlayerTheme selects the reduced layout without changing its c
     F.ok(owner.root ~= nil, 'reduced layout remains one logical render root')
 end)
 
-F.test('idle player state retains top bar and window controls when enabled', function ()
-    local closed = 0
+F.test('idle DefaultApp renders scaled ModernX vector logo and welcome text independently of AutoHide', function ()
+    local Color = require('src.foundation.color').Color
+    local DefaultApp = require('player.src.app').DefaultApp
+    local AutoHideController = require('player.src.auto_hide').AutoHideController
+    local controller = AutoHideController()
     local store = PlayerStore({ idle_active = true, fullscreen = true })
-    local owner, binding = mount(WidgetsApp({
-            display = DisplaySnapshot({ width = 1280, height = 720, initialized = true }),
-            actions = HostActions({
-                minimize = function () end,
-                toggle_fullscreen = function () end,
-                close = function () closed = closed + 1 end
-            }),
-            child = PlayerScope({ store = store, child = Main({ title = 'Idle Top Bar' }) })
-        }))
-    local canvas = AssCanvas()
-    owner:flush_prepare()
-    owner:paint(canvas)
-    F.contains(canvas:text(), 'Idle Top Bar', 'idle state keeps title text')
-    F.ok(find_widget_element(binding.root_element, Timeline) == nil, 'idle state does not mount seekbar')
-    local down_count = 0
-    for _, region in ipairs(owner:pointer_regions()) do
-        if region.down then
-            down_count = down_count + 1
+    local function mount_idle(scale)
+        return mount(WidgetsApp({
+                display = DisplaySnapshot({ width = 1280, height = 720, initialized = true }),
+                child = PlayerScope({
+                    store = store,
+                    child = DefaultApp({
+                        main = Main({ scale = scale }),
+                        auto_hide_controller = controller,
+                        auto_hide_fade_duration = 0
+                    })
+                })
+            }))
+    end
+    local owner1, binding1 = mount_idle(1)
+    controller:hide()
+    local canvas1 = RecordCanvas()
+    owner1:flush_prepare()
+    owner1:paint(canvas1)
+    local logo_paint = find_widget_element(binding1.root_element, require('widgets').CustomPaint)
+    F.ok(logo_paint ~= nil and logo_paint.render_object.size == Size(160, 160), 'idle logo base size is 160x160')
+    local expected_colors = {
+        Color.hex('#E5E5E5'), Color.hex('#672168'), Color.hex('#420143'), Color.hex('#DDDBDD'), Color.hex('#691F69')
+    }
+    local matched = 0
+    local found_welcome = false
+    for _, op in ipairs(canvas1.ops) do
+        if op.name == 'draw_path' then
+            for _, color in ipairs(expected_colors) do
+                if op[2].color == color then
+                    matched = matched + 1
+                    break
+                end
+            end
+        elseif op.name == 'draw_text' and op[1].text == 'Drop files or URLs here to play' then
+            found_welcome = true
         end
     end
-    F.eq(down_count, 3, 'idle state keeps the three top window control actions')
-    owner:dispatch_pointer('down', geometry.Offset(1250, 15), 'left')
-    owner:dispatch_pointer('up', geometry.Offset(1250, 15), 'left')
-    F.eq(closed, 1, 'idle window close control remains clickable')
+    F.eq(matched, 5, 'idle screen draws all five ModernX mpv vector logo layers while Main is hidden')
+    F.ok(found_welcome, 'idle screen keeps welcome text visible while Main is hidden')
+
+    local owner2, binding2 = mount_idle(2)
+    local ass2 = AssCanvas()
+    owner2:flush_prepare()
+    owner2:paint(ass2)
+    F.contains(ass2:text(), '\\fscx200\\fscy200', 'scale 2 scales idle logo and welcome text to 2x')
+    F.contains(ass2:text(), '\\1c&H682167&', 'ASS output includes ModernX purple mpv logo fill')
+    local scale_box = find_widget_element(binding2.root_element, require('widgets').LayoutScaleBox)
+    F.ok(scale_box ~= nil and scale_box.widget.scale == Size(2, 2), 'idle layer LayoutScaleBox tracks overall scale')
+
+    store:patch({ idle_active = false, duration = 60, time_pos = 1 })
+    binding2:flush_build()
+    owner2:layout()
+    local ass_playing = AssCanvas()
+    owner2:flush_prepare()
+    owner2:paint(ass_playing)
+    F.ok(
+        not ass_playing:text():find('Drop files or URLs here to play', 1, true),
+        'loading media removes the idle logo and welcome text'
+    )
 end)
 
 F.test('main seekbar renders base, buffer and played on the same bar without range expansion', function ()
