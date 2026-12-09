@@ -16,6 +16,12 @@ outside the reusable layers.
 - `mpv_input.lua` — mouse/keyboard binding and pointer event forwarding.
 - `mpv_define.lua` — script-message Define transport, standard package registration,
   explicit default builtins, and host module facades.
+- `mpv_config_conf.lua` — mpv-style `.conf` `ConfigBackend` preserving `#`
+  comments, blank lines, order, unknown entries, `#RRGGBB` color values, and
+  alias spellings on in-place write-back.
+- `mpv_config.lua` — `MpConfig` two-phase host coordinator resolving
+  `script-opts/elxosc.conf`, filtering elxosc-scoped `options/script-opts`, and
+  sealing after the Define window with warning diagnostics for unknown keys.
 - `mpv_player_context.lua` — mpv property observers bridged to `PlayerStore`.
 - `ass_measure.lua` — explicitly invoked general ASS `compute_bounds` utility,
   with fixed instance resolution and a reusable hidden overlay; App uses owned
@@ -69,7 +75,11 @@ for an explicit refresh or repeated shutdown cleanup retry. Further refreshes us
 estimates until that removal succeeds, keeping hidden ID ownership bounded. Presenter IDs stay separate.
 
 `MpDefine` owns facade subscriptions and `main.lua` owns the initialization timer.
-The host adds snapshot and subscription APIs to the player package.
+The host adds snapshot and subscription APIs to the `player` package and scoped
+registration, read/write, reset, dirty/save, and subscription APIs to the
+`config` package (rolling back registrations/subscriptions on failed payloads
+and disposing subscriptions on shutdown). `PlayerHostApp` wraps the app tree
+with `ConfigScope` when `config_store` is provided.
 [Host transport and defaults](../dev/design/details/DEFINE.md#mpv-传输与默认环境) ·
 [Facade and subscriptions](../dev/design/details/DEFINE.md#宿主包与订阅)
 

@@ -3,8 +3,15 @@
 Smoke/regression tests for the elxosc framework core, run by the pinned
 [mpv-luatest](../mpv-luatest/README.md) development dependency. They use bare
 **LuaJIT**: framework modules load as `src.*` from `lib/src/`, public collectors
-load from `lib/*.lua`, and player/Define/host modules load from the repository root.
+load from `lib/*.lua`, and config/player/Define/host modules load from the repository root.
 The sibling `elxlib` supplies `elxlibs.*`, without its native `init.lua` setup.
+
+Configuration system regressions live in `test_config_core.lua` (zero-`mp`/zero-UI
+data and management layers), `test_config_host.lua` (`.conf` parser/writer,
+`script-opts` filtering, two-phase seal and Define `config` facade), and
+`test_config_ui.lua` (`ConfigScope`/`ConfigWatch` rebuild isolation, detachable
+semi-embedded metadata and Demo `ConfigShowcase`); real-host persistence and
+unknown-key warning checks are covered in `real_host/test_player_extensions.py`.
 
 The isolated `real_host/test_ass_text_probe.py` captures ASS alignment spans with
 production encoding, real viewport resize, font changes and virtual resolution.

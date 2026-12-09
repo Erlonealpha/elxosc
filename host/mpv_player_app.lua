@@ -5,6 +5,7 @@
 
 local std = require 'elxlibs.std'
 local mpv_app = require 'host.mpv_app'
+local config_scope_mod = require 'config.src.scope'
 local player_ambients = require 'player.src.ambients'
 local player_context = require 'player.src.context'
 local material_theme = require 'src.material.theme'
@@ -16,6 +17,7 @@ local type = type
 local pcall = pcall
 local error = error
 local App = mpv_app.App
+local ConfigScope = config_scope_mod.ConfigScope
 local PlayerApp = player_ambients.PlayerApp
 local PlayerScope = player_context.PlayerScope
 local ThemeData = material_theme.ThemeData
@@ -29,6 +31,7 @@ local M = {}
 ---@field delay               number?
 ---@field player_store        player.PlayerStore?
 ---@field player_context      MpPlayerContext?
+---@field config_store        config.ConfigStore?
 ---@field theme               material.ThemeData?
 ---@field player_theme        player.PlayerThemeData?
 ---@field actions             player.HostActions?
@@ -38,6 +41,7 @@ local M = {}
 ---@class host.PlayerHostApp: host.App
 ---@field player_store    player.PlayerStore?
 ---@field player_context  MpPlayerContext?
+---@field config_store    config.ConfigStore?
 ---@field theme           material.ThemeData
 ---@field player_theme    player.PlayerThemeData
 ---@field actions         player.HostActions
@@ -104,6 +108,7 @@ function PlayerHostApp:__init(root_widget, options)
     local default_text_style = options.default_text_style
     self.player_store = options.player_store
     self.player_context = options.player_context
+    self.config_store = options.config_store
     self.theme = options.theme or ThemeData()
     self.player_theme = options.player_theme or PlayerThemeData()
     local context = self.player_context
@@ -140,13 +145,17 @@ function PlayerHostApp:__init(root_widget, options)
             on_activity = notify_activity,
             on_leave = notify_leave,
             root_wrapper = function (root, display)
+                local content = self.player_store and PlayerScope({ store = self.player_store, child = root }) or root
+                if self.config_store then
+                    content = ConfigScope({ store = self.config_store, child = content })
+                end
                 return PlayerApp({
                     theme = self.theme,
                     player_theme = self.player_theme,
                     display = display,
                     default_text_style = default_text_style,
                     actions = self.actions,
-                    child = self.player_store and PlayerScope({ store = self.player_store, child = root }) or root
+                    child = content
                 })
             end
         })

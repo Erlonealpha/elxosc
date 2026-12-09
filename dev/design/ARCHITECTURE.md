@@ -7,6 +7,7 @@
 | `lib/src/foundation/`、`painting/`、`text/`、`layout/` | 几何和值对象、Canvas 与文本契约、约束代数 |
 | `lib/src/render/`、`widgets/`、`material/` | 渲染树、声明式组件与生命周期、带样式的控件 |
 | `lib/src/scheduler/`、`animation/`、`backends/` | 帧时钟、动画、ASS 与记录后端 |
+| `config/` | 三层配置系统（核心数据/管理层零 `mp`/零 UI，用户层绑定与元数据构建原语） |
 | `define/` | 初始化协议、模块注册和 Slot 组装 |
 | `player/` | 媒体状态、动作和默认应用 |
 | `host/`、`main.lua` | mpv 适配和生产入口 |
@@ -25,13 +26,16 @@ widgets → render / layout / text / scheduler
 material → widgets / render
 animation → foundation / scheduler
 backends → painting / text
+config (core: schema / backend / registry / store) → elxlibs.std
+config (user: scope / settings) → config core / widgets / material
 define → framework
 player → framework / Define Slot
-host → framework / player / Define
-main.lua → host / player
+host → framework / config / player / Define
+main.lua → host / config / player
 ```
 
-`lib/` 独立于 player、Define 和宿主。只有 `host/`、`main.lua` 和 `elxlib_load.lua`
+`lib/` 独立于 config、player、Define 和宿主。`config/` 核心数据与管理层独立于
+`lib/`、`player/`、`define/` 与 `mp`。只有 `host/`、`main.lua` 和 `elxlib_load.lua`
 可以加载 `mp`。宿主通过 Canvas、TextLayout、FrameClock 和输入值对象接入框架。
 基础 widgets 独立于 Material。Material 重导出基础控件并提供视觉默认，数值控件的
 render 实现接收显式配置。

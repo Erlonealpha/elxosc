@@ -17,7 +17,8 @@ local M = {}
 for _, catalog in ipairs({
     require 'package_catalog',
     require 'player.package_catalog',
-    require 'define.package_catalog'
+    require 'define.package_catalog',
+    require 'config.package_catalog'
 }) do
     for _, package in ipairs(catalog.collect()) do
         export(package.name, package.exports, true)

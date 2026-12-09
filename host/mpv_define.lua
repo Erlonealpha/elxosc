@@ -20,6 +20,7 @@ local std = require 'elxlibs.std'
 local define_mod = require 'define.src.session'
 local modules_mod = require 'define.src.modules'
 local slot_mod = require 'define.src.slot'
+local config_store_mod = require 'config.src.store'
 local player_context = require 'player.src.context'
 local player_exports = require 'player'
 local exports_mod = require 'host.package_catalog'
@@ -35,6 +36,7 @@ local raise = std.raise
 local DefineSession = define_mod.DefineSession
 local ModuleRegistry = modules_mod.ModuleRegistry
 local CompositionAssembler = slot_mod.CompositionAssembler
+local ConfigStore = config_store_mod.ConfigStore
 local PlayerStore = player_context.PlayerStore
 
 ---@class mod.host.mpv_define
@@ -51,6 +53,32 @@ local M = {}
 ---@field on_update    fun(callback: fun(snapshot: player.PlayerSnapshot, previous: player.PlayerSnapshot)): player.PlayerSubscription
 
 ---@alias host.PlayerPackage mod.player.src.components & host.PlayerRuntimeExports
+
+---@class host.ConfigScopeExports
+---@field register        fun(spec: config.ConfigItemSpec): config.ConfigItem
+---@field register_many   fun(specs: config.ConfigItemSpec[]): config.ConfigItem[]
+---@field has             fun(key: string): boolean
+---@field get             fun(key: string): config.ConfigValue
+---@field get_layer       fun(key: string, layer: config.ConfigLayer): config.ConfigValue?
+---@field effective_layer fun(key: string): config.ConfigLayer
+---@field inspect         fun(key: string): config.ConfigInspectEntry
+---@field list            fun(prefix?: string): string[]
+---@field is_sealed       fun(): boolean
+---@field set             fun(key: string, value: any): boolean, string?
+---@field set_transient   fun(key: string, value: any): boolean, string?
+---@field clear_transient fun(key: string): boolean, string?
+---@field reset           fun(key: string, options?: config._ConfigResetOptions): boolean, string?
+---@field reset_namespace fun(prefix: string, options?: config._ConfigResetOptions): integer, string[]
+---@field batch           fun(callback: fun(store: config.ConfigStore))
+---@field is_dirty        fun(): boolean
+---@field dirty_keys      fun(): string[]
+---@field save            fun(): boolean, string?
+---@field discard_unsaved fun(options?: config._ConfigDiscardOptions): integer
+---@field on_key          fun(key: string, callback: config.ConfigChangeListener, options?: config._ConfigListenerOptions): config.ConfigSubscription
+---@field on_prefix       fun(prefix: string, callback: config.ConfigChangeListener, options?: config._ConfigListenerOptions): config.ConfigSubscription
+---@field on_any          fun(callback: config.ConfigChangeListener, options?: config._ConfigListenerOptions): config.ConfigSubscription
+
+---@alias host.ConfigPackage mod.config & host.ConfigScopeExports
 
 ---@return mod.host.builtins
 function M.builtins()
@@ -208,11 +236,132 @@ local function player_package(store, register_disposer)
     return { name = 'player', exports = exports }
 end
 
+---@param config_store      config.ConfigStore
+---@param static_exports    mod.config
+---@param register_disposer fun(dispose: fun())?
+---@return define.DefinePackage<mod.config>
+local function config_package(config_store, static_exports, register_disposer)
+    ---@param opts config._ConfigListenerOptions?
+    ---@return config._ConfigListenerOptions
+    local function extension_listener_opts(opts)
+        local merged = { phase = 'extension' }
+        if type(opts) == 'table' then
+            for key, value in pairs(opts) do
+                merged[key] = value
+            end
+            if merged.phase == nil then
+                merged.phase = 'extension'
+            end
+        end
+        return merged
+    end
+
+    ---@param subscription config.ConfigSubscription
+    ---@return config.ConfigSubscription
+    local function track_subscription(subscription)
+        if register_disposer then
+            register_disposer(function ()
+                subscription:dispose()
+            end)
+        end
+        return subscription
+    end
+
+    local function loader(env, scope_id)
+        local actor = 'ext:' .. scope_id
+        local source = 'extension:' .. scope_id
+        env.register = function (spec)
+            return config_store.registry:register(spec, { owner = actor })
+        end
+        env.register_many = function (specs)
+            return config_store.registry:register_many(specs, { owner = actor })
+        end
+        env.has = function (key)
+            return config_store:has(key)
+        end
+        env.get = function (key)
+            return config_store:get(key)
+        end
+        env.get_layer = function (key, layer)
+            return config_store:get_layer(key, layer)
+        end
+        env.effective_layer = function (key)
+            return config_store:effective_layer(key)
+        end
+        env.inspect = function (key)
+            return config_store:inspect(key)
+        end
+        env.list = function (prefix)
+            return config_store:list(prefix)
+        end
+        env.is_sealed = function ()
+            return config_store:is_sealed()
+        end
+        env.set = function (key, value)
+            return config_store:set(key, value, { actor = actor, source = source, layer = 'user' })
+        end
+        env.set_transient = function (key, value)
+            return config_store:set_transient(key, value, { actor = actor, source = source })
+        end
+        env.clear_transient = function (key)
+            return config_store:clear_transient(key, { actor = actor, source = 'reset' })
+        end
+        env.reset = function (key, opts)
+            local merged = { actor = actor, source = 'reset' }
+            if type(opts) == 'table' then
+                merged.transient_only = opts.transient_only
+                merged.keep_file = opts.keep_file
+            end
+            return config_store:reset(key, merged)
+        end
+        env.reset_namespace = function (prefix, opts)
+            local merged = { actor = actor, source = 'reset' }
+            if type(opts) == 'table' then
+                merged.transient_only = opts.transient_only
+                merged.keep_file = opts.keep_file
+            end
+            return config_store:reset_namespace(prefix, merged)
+        end
+        env.batch = function (callback)
+            return config_store:batch(callback)
+        end
+        env.is_dirty = function ()
+            return config_store:is_dirty()
+        end
+        env.dirty_keys = function ()
+            return config_store:dirty_keys()
+        end
+        env.save = function ()
+            return config_store:save()
+        end
+        env.discard_unsaved = function (opts)
+            local merged = { actor = actor, source = 'reset' }
+            if type(opts) == 'table' then
+                merged.clear_transient = opts.clear_transient
+            end
+            return config_store:discard_unsaved(merged)
+        end
+        env.on_key = function (key, callback, opts)
+            return track_subscription(config_store:on_key(key, callback, extension_listener_opts(opts)))
+        end
+        env.on_prefix = function (prefix, callback, opts)
+            return track_subscription(config_store:on_prefix(prefix, callback, extension_listener_opts(opts)))
+        end
+        env.on_any = function (callback, opts)
+            return track_subscription(config_store:on_any(callback, extension_listener_opts(opts)))
+        end
+    end
+
+    return { name = 'config', exports = static_exports, loader = loader }
+end
+
 --- Every extension package is registered here; runtime packages add owned APIs.
 ---@param modules           define.ModuleRegistry
 ---@param store             player.PlayerStore
 ---@param register_disposer fun(dispose: fun())?
-function M.install_modules(modules, store, register_disposer)
+---@param config_store      config.ConfigStore?
+function M.install_modules(modules, store, register_disposer, config_store)
+    local active_config = config_store or ConfigStore()
     ---@type define.DefinePackageDescriptor[]
     local packages = {}
     for _, package in ipairs(exports_mod.collect()) do
@@ -223,6 +372,12 @@ function M.install_modules(modules, store, register_disposer)
     for i, package in ipairs(packages) do
         if package.name == 'player' then
             packages[i] = player_package(store, register_disposer)
+        elseif package.name == 'config' then
+            packages[i] = config_package(
+                active_config,
+                package.exports, --[[@as mod.config]]
+                register_disposer
+            )
         end
     end
     for _, package in ipairs(packages) do
@@ -237,6 +392,8 @@ end
 ---@field contributions define.ContributionRegistry? shared contribution registry
 ---@field modules       define.ModuleRegistry?       shared module registry (gets the `mp` module)
 ---@field player_store  player.PlayerStore?          host-independent player snapshot store
+---@field config_store  config.ConfigStore?          shared configuration store
+---@field config        host.MpConfig?               shared host configuration coordinator
 
 --- A `DefineSession` wired to mpv: the protocol messages, the `mp` module and
 --- the window policy.
@@ -244,12 +401,14 @@ end
 ---@field session                          define.DefineSession
 ---@field on_sealed                        fun()?               called when the last `define_end` arrives
 ---@field player_store                     player.PlayerStore
+---@field config_store                     config.ConfigStore
 ---@field protected _listening             boolean
 ---@field protected _allow_start           boolean
 ---@field protected _disposers             fun()[]
 ---@field protected _shutdown              boolean
 ---@field protected _assembled             boolean
 ---@field protected _payload_disposer_mark integer?
+---@field protected _payload_config_mark   integer?
 ---@overload fun(options: MpDefineOptions?): self
 local MpDefine = std.class.new('MpDefine')
 
@@ -257,6 +416,7 @@ local MpDefine = std.class.new('MpDefine')
 function MpDefine:__init(options)
     options = options or {}
     self.player_store = options.player_store or PlayerStore()
+    self.config_store = options.config_store or (options.config and options.config.store) or ConfigStore()
     self.on_sealed = nil
     self._listening = false
     self._allow_start = true
@@ -264,6 +424,7 @@ function MpDefine:__init(options)
     self._shutdown = false
     self._assembled = false
     self._payload_disposer_mark = nil
+    self._payload_config_mark = nil
 
     local function register_disposer(dispose)
         self._disposers[#self._disposers + 1] = dispose
@@ -276,7 +437,7 @@ function MpDefine:__init(options)
     builtins['print'] = mp.msg.info
 
     local modules = options.modules or ModuleRegistry()
-    M.install_modules(modules, self.player_store, register_disposer)
+    M.install_modules(modules, self.player_store, register_disposer, self.config_store)
 
     self.session = DefineSession({
         builtins = builtins,
@@ -285,9 +446,19 @@ function MpDefine:__init(options)
     })
     self.session.on_payload_begin = function ()
         self._payload_disposer_mark = #self._disposers
+        if not self.config_store:is_sealed() then
+            self._payload_config_mark = self.config_store.registry:begin_transaction()
+        else
+            self._payload_config_mark = nil
+        end
     end
     self.session.on_payload_commit = function ()
+        local config_mark = self._payload_config_mark --[[@as integer?]]
+        if config_mark ~= nil and not self.config_store:is_sealed() then
+            self.config_store.registry:commit_transaction(config_mark)
+        end
         self._payload_disposer_mark = nil
+        self._payload_config_mark = nil
     end
     self.session.on_payload_rollback = function ()
         local mark = self._payload_disposer_mark or #self._disposers
@@ -295,7 +466,12 @@ function MpDefine:__init(options)
             self._disposers[index]()
             self._disposers[index] = nil
         end
+        local config_mark = self._payload_config_mark --[[@as integer?]]
+        if config_mark ~= nil and not self.config_store:is_sealed() then
+            self.config_store.registry:rollback_transaction(config_mark)
+        end
         self._payload_disposer_mark = nil
+        self._payload_config_mark = nil
     end
     self.session.on_error = function (scope_id, err)
         mp.msg.error(string.format("elxosc: define('%s') failed: %s", scope_id, tostring(err)))

@@ -19,6 +19,9 @@ local state_mod = require 'src.widgets.state'
 local widget_mod = require 'src.widgets.framework'
 local player_context = require 'player.src.context'
 local extension_controls_mod = require 'player.src.extension_controls'
+local config_mod = require 'config'
+local config_scope_mod = require 'config.src.scope'
+local config_settings_mod = require 'config.src.settings'
 local tween_mod = require 'src.animation.tween'
 local navigation_mod = require 'src.widgets.navigation'
 
@@ -36,6 +39,10 @@ local Align = text_style.Align
 local State = state_mod.State
 local StatefulWidget = widget_mod.StatefulWidget
 local PlayerProvider = player_context.PlayerProvider
+local ConfigStore = config_mod.ConfigStore
+local MemoryBackend = config_mod.MemoryBackend
+local ConfigScope = config_scope_mod.ConfigScope
+local ConfigWatch = config_scope_mod.ConfigWatch
 local Tween = tween_mod.Tween
 local Column = layout_widgets.Column
 local Row = layout_widgets.Row
@@ -378,6 +385,321 @@ function StandardControlsShowcaseState:build(context)
     })
 end
 
+---@param store config.ConfigStore
+local function register_demo_config_items(store)
+    if store:has('ext.elxosc-demo.accent_color') then
+        return
+    end
+    store.registry:register_many({
+        {
+            key = 'ext.elxosc-demo.accent_color',
+            type = 'color',
+            default = '#2196F3',
+            owner = 'ext:elxosc-demo',
+            access = 'public',
+            meta = {
+                label = 'Accent Color',
+                description = 'Manual control override inside unified settings row shell',
+                group = 'Demo Extension',
+                order = 1,
+                control = 'accent_swatches',
+                presets = { '#2196F3', '#4CAF50', '#FF9800', '#E91E63' }
+            }
+        },
+        {
+            key = 'ext.elxosc-demo.preview_scale',
+            type = 'number',
+            default = 1.0,
+            min = 0.5,
+            max = 2.0,
+            step = 0.25,
+            owner = 'ext:elxosc-demo',
+            access = 'owner',
+            meta = {
+                label = 'Preview Scale',
+                description = 'Supports transient live preview without marking dirty',
+                group = 'Demo Extension',
+                order = 2,
+                unit = 'x'
+            }
+        },
+        {
+            key = 'ext.elxosc-demo.layout_mode',
+            type = 'enum',
+            choices = { 'compact', 'comfortable', 'spacious' },
+            default = 'comfortable',
+            owner = 'ext:elxosc-demo',
+            access = 'public',
+            meta = {
+                label = 'Layout Mode',
+                description = 'Enum control opening standard AlertDialog picker',
+                group = 'Demo Extension',
+                order = 3,
+                restart_required = true
+            }
+        },
+        {
+            key = 'ext.elxosc-demo.show_badge',
+            type = 'boolean',
+            default = true,
+            owner = 'ext:elxosc-demo',
+            access = 'public',
+            meta = {
+                label = 'Show Live Badge',
+                description = 'Toggles targeted ConfigWatch live badge above',
+                group = 'Demo Extension',
+                order = 4
+            }
+        },
+        {
+            key = 'ext.elxosc-demo.readonly_build',
+            type = 'string',
+            default = 'foundation-v1',
+            owner = 'ext:elxosc-demo',
+            access = 'readonly',
+            meta = {
+                label = 'Build Tag',
+                description = 'Readonly item: immutable at runtime',
+                group = 'Demo Extension',
+                order = 5
+            }
+        }
+    })
+end
+
+---@class _ConfigShowcaseOptions
+---@field on_back fun()?
+---@field key     any?
+
+---@class ConfigShowcase: StatefulWidget
+---@field on_back fun()?
+---@overload fun(options?: _ConfigShowcaseOptions): self
+local ConfigShowcase = std.class.new('ConfigShowcase', StatefulWidget)
+
+---@param options _ConfigShowcaseOptions?
+function ConfigShowcase:__init(options)
+    options = options or {}
+    self.key = options.key
+    self.on_back = options.on_back
+end
+
+---@class ConfigShowcaseState: State
+---@field preview_mode     boolean
+---@field ignore_item_meta boolean
+---@field feedback         string
+---@field fallback_store   config.ConfigStore?
+---@overload fun(): self
+local ConfigShowcaseState = std.class.new('ConfigShowcaseState', State)
+
+function ConfigShowcaseState:__init()
+    State.__init(self)
+    self.preview_mode = false
+    self.ignore_item_meta = false
+    self.feedback = 'Ready (explicit Save writes persisted edits)'
+    self.fallback_store = nil
+end
+
+---@param context BuildContext
+---@return config.ConfigStore
+function ConfigShowcaseState:_resolve_store(context)
+    local scoped = ConfigScope.maybe_of(context)
+    if scoped ~= nil and scoped:has('ext.elxosc-demo.accent_color') then
+        return scoped
+    end
+    if self.fallback_store == nil then
+        local store = ConfigStore({ backend = MemoryBackend() })
+        register_demo_config_items(store)
+        store:seal({ silent = true })
+        self.fallback_store = store
+    end
+    return self.fallback_store
+end
+
+---@param context BuildContext
+---@return Widget
+function ConfigShowcaseState:build(context)
+    local widget = self.widget --[[@as ConfigShowcase]]
+    local store = self:_resolve_store(context)
+
+    local accent_swatches = function (ctx)
+        local current = tostring(ctx.inspect.value)
+        local presets = ctx.descriptor.presets or { '#2196F3', '#4CAF50', '#FF9800', '#E91E63' }
+        local buttons = {}
+        for _, hex in ipairs(presets) do
+            local is_selected = hex == current
+            buttons[#buttons + 1] = GestureDetector(Container({
+                key = 'demo-cfg-swatch-' .. hex,
+                width = 24,
+                height = 24,
+                radius = 12,
+                color = Color.hex(hex),
+                border_color = is_selected and Color.rgba(0xFFFFFFFF) or Color.rgba(0xFFFFFF44),
+                border_width = is_selected and 2 or 1
+            }), {
+                on_click = function ()
+                    if ctx.writable then
+                        ctx.write(hex)
+                    end
+                end
+            })
+        end
+        return Row({
+            main_axis_size = 'min',
+            cross_alignment = 'center',
+            spacing = 6,
+            children = buttons
+        })
+    end
+
+    local live_banner = ConfigWatch({
+        key = 'demo-cfg-live-banner',
+        store = store,
+        prefix = 'ext.elxosc-demo',
+        builder = function (active_store)
+            local accent = tostring(active_store:get('ext.elxosc-demo.accent_color'))
+            local scale = active_store:get('ext.elxosc-demo.preview_scale')
+            local mode = tostring(active_store:get('ext.elxosc-demo.layout_mode'))
+            local show_badge = active_store:get('ext.elxosc-demo.show_badge') == true
+            local banner_items = {
+                Container({
+                    width = 14,
+                    height = 14,
+                    radius = 7,
+                    color = Color.hex(accent)
+                }),
+                Text(string.format('Live ConfigWatch  accent=%s  scale=%s  mode=%s', accent, tostring(scale), mode), {
+                    style = TextStyle({ font_size = 12, bold = true, color = Color.rgba(0xE8F1FCFF) })
+                })
+            }
+            if show_badge then
+                banner_items[#banner_items + 1] = Badge({ label = 'LIVE' })
+            end
+            return Container({
+                key = 'demo-cfg-live-banner-box',
+                height = 36,
+                alignment = Offset(0, 0.5),
+                padding = EdgeInsets.symmetric(10, 6),
+                color = Color.rgba(0x13263CE8),
+                radius = 6,
+                border_color = Color.hex(accent),
+                border_width = 1,
+                child = Row({
+                    main_axis_size = 'min',
+                    cross_alignment = 'center',
+                    spacing = 8,
+                    children = banner_items
+                })
+            })
+        end
+    })
+
+    local sections = config_settings_mod.build_settings_sections(store, {
+        prefix = 'ext.elxosc-demo',
+        ignore_item_meta = self.ignore_item_meta,
+        use_transient = self.preview_mode,
+        control_overrides = {
+            accent_swatches = accent_swatches
+        },
+        on_error = function (key_name, err)
+            self:set_state(function ()
+                self.feedback = string.format('Rejected %s: %s', key_name, err)
+            end)
+        end
+    })
+
+    local action_bar = config_settings_mod.build_action_bar({
+        key = 'demo-cfg-action-bar',
+        store = store,
+        prefix = 'ext.elxosc-demo',
+        on_feedback = function (message)
+            self:set_state(function ()
+                self.feedback = message
+            end)
+        end
+    })
+
+    return Container({
+        alignment = Offset(0.5, 0.5),
+        padding = EdgeInsets.all(16),
+        color = Color.rgba(0x0E1622E8),
+        child = GestureDetector(Card({
+            key = 'demo-config-card',
+            padding = EdgeInsets.all(14),
+            child = SizedBox({
+                width = 620,
+                child = Column({
+                    main_axis_size = 'min',
+                    cross_alignment = 'stretch',
+                    spacing = 8,
+                    children = {
+                        Row({
+                            cross_alignment = 'center',
+                            spacing = 10,
+                            children = {
+                                OutlinedButton({
+                                    key = 'demo-config-back',
+                                    label = 'Back',
+                                    on_click = widget.on_back
+                                }),
+                                Text('Config System Prototype', {
+                                    style = TextStyle({ font_size = 18, bold = true })
+                                })
+                            }
+                        }),
+                        live_banner,
+                        Row({
+                            main_axis_size = 'min',
+                            cross_alignment = 'center',
+                            spacing = 8,
+                            children = {
+                                OutlinedButton({
+                                    key = 'demo-cfg-toggle-preview',
+                                    label = self.preview_mode and 'Write Mode: Transient' or 'Write Mode: User',
+                                    on_click = function ()
+                                        self:set_state(function ()
+                                            self.preview_mode = not self.preview_mode
+                                            self.feedback = self.preview_mode
+                                                and 'Transient mode: changes stay session-only'
+                                                or 'User mode: changes mark dirty until Save'
+                                        end)
+                                    end
+                                }),
+                                OutlinedButton({
+                                    key = 'demo-cfg-toggle-meta',
+                                    label = self.ignore_item_meta and 'Meta: Detached' or 'Meta: Embedded',
+                                    on_click = function ()
+                                        self:set_state(function ()
+                                            self.ignore_item_meta = not self.ignore_item_meta
+                                            self.feedback = self.ignore_item_meta
+                                                and 'Embedded item.meta ignored (schema fallback)'
+                                                or 'Embedded item.meta active'
+                                        end)
+                                    end
+                                })
+                            }
+                        }),
+                        Divider({ height = 6, thickness = 1 }),
+                        sections,
+                        Divider({ height = 6, thickness = 1 }),
+                        action_bar,
+                        Text(self.feedback, {
+                            style = TextStyle({ font_size = 12, color = Color.rgba(0x9CB0C8FF) })
+                        })
+                    }
+                })
+            })
+        }), {
+            on_down = function ()
+            end
+        })
+    })
+end
+
+---@return ConfigShowcaseState
+function ConfigShowcase:create_state()
+    return ConfigShowcaseState()
+end
+
 -- Replaces the old hand-built RenderObject smoke tree: a stateful widget that
 -- counts the `elxosc-demo` script messages, so `set_state` -> rebuild -> ASS
 -- output can be eyeballed in mpv.
@@ -430,6 +752,9 @@ function DemoState:init_state()
             return
         elseif action == 'controls' then
             self:_open_standard_controls()
+            return
+        elseif action == 'config' then
+            self:_open_config_showcase()
             return
         elseif action ~= nil and action ~= '' then
             return
@@ -608,6 +933,26 @@ function DemoState:_open_standard_controls()
     self:_watch_result(route, 'Controls')
 end
 
+function DemoState:_open_config_showcase()
+    local navigator = self:_ready_navigator()
+    if not navigator then
+        return
+    end
+    local route = navigator:push(Page({
+            key = 'demo-config-showcase',
+            name = 'config-showcase',
+            builder = function (context)
+                local current = Navigator.of(context)
+                return ConfigShowcase({
+                    on_back = function ()
+                        current:pop('config-done')
+                    end
+                })
+            end
+        }))
+    self:_watch_result(route, 'Config')
+end
+
 ---@return Widget
 function DemoState:_navigation_panel()
     if not self.widget.navigator then
@@ -648,6 +993,13 @@ function DemoState:_navigation_panel()
                             label = 'Standard Controls',
                             on_click = function ()
                                 self:_open_standard_controls()
+                            end
+                        }),
+                        FilledButton({
+                            key = 'demo-open-config',
+                            label = 'Config System',
+                            on_click = function ()
+                                self:_open_config_showcase()
                             end
                         })
                     }
@@ -1058,11 +1410,83 @@ end
 -- Construction goes through the normal initialization-only Define payload.
 M.define_source = [[
 import('development-demo')
+local cfg = import_as('config')
+cfg.register_many({
+    {
+        key = 'ext.elxosc-demo.accent_color',
+        type = 'color',
+        default = '#2196F3',
+        access = 'public',
+        meta = {
+            label = 'Accent Color',
+            description = 'Manual control override inside unified settings row shell',
+            group = 'Demo Extension',
+            order = 1,
+            control = 'accent_swatches',
+            presets = { '#2196F3', '#4CAF50', '#FF9800', '#E91E63' }
+        }
+    },
+    {
+        key = 'ext.elxosc-demo.preview_scale',
+        type = 'number',
+        default = 1.0,
+        min = 0.5,
+        max = 2.0,
+        step = 0.25,
+        access = 'owner',
+        meta = {
+            label = 'Preview Scale',
+            description = 'Supports transient live preview without marking dirty',
+            group = 'Demo Extension',
+            order = 2,
+            unit = 'x'
+        }
+    },
+    {
+        key = 'ext.elxosc-demo.layout_mode',
+        type = 'enum',
+        choices = { 'compact', 'comfortable', 'spacious' },
+        default = 'comfortable',
+        access = 'public',
+        meta = {
+            label = 'Layout Mode',
+            description = 'Enum control opening standard AlertDialog picker',
+            group = 'Demo Extension',
+            order = 3,
+            restart_required = true
+        }
+    },
+    {
+        key = 'ext.elxosc-demo.show_badge',
+        type = 'boolean',
+        default = true,
+        access = 'public',
+        meta = {
+            label = 'Show Live Badge',
+            description = 'Toggles targeted ConfigWatch live badge above',
+            group = 'Demo Extension',
+            order = 4
+        }
+    },
+    {
+        key = 'ext.elxosc-demo.readonly_build',
+        type = 'string',
+        default = 'foundation-v1',
+        access = 'readonly',
+        meta = {
+            label = 'Build Tag',
+            description = 'Readonly item: immutable at runtime',
+            group = 'Demo Extension',
+            order = 5
+        }
+    }
+})
 local content, button = create_demo()
 bind('app.window_layer', content)
 bind('player.controls.right', button)
 ]]
 M.DemoLauncher = DemoLauncher
+M.ConfigShowcase = ConfigShowcase
 
 M.DemoState = DemoState
 M.Demo = Demo

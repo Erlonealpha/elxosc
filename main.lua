@@ -23,12 +23,14 @@ require 'elxlib_load' -- sets up elxlibs.*
 
 local std = require 'elxlibs.std'
 local mpv_app = require 'host.mpv_player_app'
+local mpv_config = require 'host.mpv_config'
 local mpv_define = require 'host.mpv_define'
 local mpv_player_context = require 'host.mpv_player_context'
 local player_context = require 'player.src.context'
 local main_layout = require 'player.src.composition'
 
 local tonumber = tonumber
+local MpConfig = mpv_config.MpConfig
 local MpDefine = mpv_define.MpDefine
 local MpPlayerContext = mpv_player_context.MpPlayerContext
 local PlayerStore = player_context.PlayerStore
@@ -62,6 +64,8 @@ end
 -- == start =================================================================
 
 local player_store = PlayerStore()
+local config_host = MpConfig()
+config_host:load_initial()
 local player_updates = MpPlayerContext(player_store)
 player_updates:observe('user-data/elxosc-demo-count', function (value, current)
     return current:copy({ demo_count = tonumber(value) or 0 })
@@ -69,7 +73,7 @@ end)
 player_updates:observe('user-data/elxosc-demo-event', function (value, current)
     return current:copy({ demo_event = value or 'ready' })
 end)
-local define = MpDefine({ player_store = player_store })
+local define = MpDefine({ player_store = player_store, config = config_host })
 define:listen()
 
 if demo_enabled then
@@ -90,6 +94,7 @@ local script_options = mp.get_property_native('options/script-opts')
 local app = mpv_app.start(build_app, {
     player_store = player_store,
     player_context = player_updates,
+    config_store = config_host.store,
     timeline_async_seek = type(script_options) ~= 'table' or script_options['elxosc-timeline-async-seek'] ~= 'no'
 })
 
@@ -100,6 +105,7 @@ local function remount()
     if shutting_down then
         return
     end
+    config_host:seal()
     app:set_root_widget(define:assemble(main_layout.build_app_description()))
 end
 

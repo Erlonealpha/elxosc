@@ -35,7 +35,7 @@ def settle_quiet_host(client, process):
     raise RuntimeError('quiet host window did not remain minimized')
 
 
-ELXOSC_SOURCE_DIRS = ('lib', 'host', 'player', 'define')
+ELXOSC_SOURCE_DIRS = ('lib', 'config', 'host', 'player', 'define')
 
 # Top-level runtime modules `main.lua` requires next to the package dirs.
 ELXOSC_ROOT_MODULES = ('demo.lua',)
@@ -188,7 +188,7 @@ def _running_host(tmp_path, extra_args=(), *, quiet=True, direct_input=False):
         pytest.skip("no mpvnet.com/mpv executable available (ELXOSC_MPV_BINARY may override)")
 
     config = tmp_path / "config"
-    config.mkdir()
+    config.mkdir(exist_ok=True)
     # elxlib_load.lua resolves the shared runtime from the isolated config's
     # scripts directory. Stage only the runtime modules (and native modules),
     # excluding the sibling checkout's tests, metadata and unrelated files.

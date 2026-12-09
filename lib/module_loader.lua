@@ -23,6 +23,7 @@ function M.install(root)
     local function source_searcher(name)
         local canonical = name:gsub('%.lua$', ''):gsub('/', '.')
         local application_source = canonical:match('^player%.src%.') or canonical:match('^define%.src%.')
+            or canonical:match('^config%.src%.')
         if not canonical:match('^src%.') and not application_source then
             return
         end

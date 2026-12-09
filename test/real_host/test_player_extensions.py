@@ -215,3 +215,81 @@ def test_define_extension_standard_controls_panel_lifecycle(real_host_factory, t
             time.sleep(0.2)
             pointer.click(x, y)
             wait_for_property(client, process, log, 'user-data/sc-panel-open', 'false')
+
+
+@pytest.mark.real_host
+def test_define_extension_config_lifecycle_and_demo_showcase(real_host_factory, tmp_path):
+    script = Path(__file__).parents[2] / 'main.lua'
+    config_dir = tmp_path / 'config'
+    conf_file = config_dir / 'script-opts' / 'elxosc.conf'
+    conf_file.parent.mkdir(parents=True, exist_ok=True)
+    conf_file.write_text(
+        '# kept real-host comment\n'
+        '\n'
+        'ext.cfgpeer.count=4\n'
+        'ext.cfgpeer.color=#00AAFF\n'
+        'bogus.conf.key=1\n',
+        encoding='utf-8',
+    )
+    peer = tmp_path / 'extension_config.lua'
+    peer.write_text(
+        "local mp = require 'mp'\n"
+        "local code = [[\n"
+        "local host = require('mp')\n"
+        "local cfg = require('config')\n"
+        "cfg.register_many({\n"
+        "    { key = 'ext.cfgpeer.count', type = 'number', integer = true, default = 1, access = 'owner' },\n"
+        "    { key = 'ext.cfgpeer.color', type = 'color', default = '#FFFFFF', access = 'public' }\n"
+        "})\n"
+        "cfg.on_prefix('ext.cfgpeer', function(ev)\n"
+        "    host.set_prop('user-data/cfgpeer-last', ev.key .. '=' .. tostring(ev.new_value))\n"
+        "end)\n"
+        "host.on_message(function(action)\n"
+        "    if action == 'inspect' then\n"
+        "        host.set_prop('user-data/cfgpeer-count', tostring(cfg.get('ext.cfgpeer.count')))\n"
+        "        host.set_prop('user-data/cfgpeer-color', tostring(cfg.get('ext.cfgpeer.color')))\n"
+        "        local ok = pcall(cfg.register, { key = 'ext.cfgpeer.late', type = 'boolean', default = false })\n"
+        "        host.set_prop('user-data/cfgpeer-post-seal-blocked', ok and 'false' or 'true')\n"
+        "    elseif action == 'save' then\n"
+        "        cfg.set('ext.cfgpeer.color', '#FF8800')\n"
+        "        local saved = cfg.save()\n"
+        "        host.set_prop('user-data/cfgpeer-saved', saved and 'true' or 'false')\n"
+        "    end\n"
+        "end)\n"
+        "]]\n"
+        "mp.commandv('script-message-to', 'elxosc', 'define_start')\n"
+        "mp.commandv('script-message-to', 'elxosc', 'define', 'cfgpeer', code)\n"
+        "mp.commandv('script-message-to', 'elxosc', 'define_end')\n",
+        encoding='utf-8',
+    )
+    with real_host_factory(
+        f'--script={script}',
+        f'--scripts-append={peer}',
+        '--force-window=yes',
+        '--geometry=1280x720',
+        '--script-opts=elxosc.ext.cfgpeer.count=9,elxosc-unknown-opt=1,other-script=ok',
+    ) as (client, _, process, log):
+        wait_for_property(client, process, log, 'user-data/elxosc-demo-open', 'false')
+        client.command('script-message-to', 'elxosc', 'cfgpeer', 'inspect')
+        wait_for_property(client, process, log, 'user-data/cfgpeer-count', '9')
+        wait_for_property(client, process, log, 'user-data/cfgpeer-color', '#00AAFF')
+        wait_for_property(client, process, log, 'user-data/cfgpeer-post-seal-blocked', 'true')
+
+        client.command('script-message-to', 'elxosc', 'cfgpeer', 'save')
+        wait_for_property(client, process, log, 'user-data/cfgpeer-saved', 'true')
+        wait_for_property(client, process, log, 'user-data/cfgpeer-last', 'ext.cfgpeer.color=#FF8800')
+
+        client.command('script-message', 'elxosc-demo-open')
+        wait_for_property(client, process, log, 'user-data/elxosc-demo-open', 'true')
+        wait_for_property(client, process, log, 'user-data/elxosc-demo-route', 'home')
+        client.command('script-message', 'elxosc-demo', 'config')
+        wait_for_property(client, process, log, 'user-data/elxosc-demo-route', 'config-showcase')
+
+    on_disk = conf_file.read_text(encoding='utf-8')
+    assert '# kept real-host comment' in on_disk
+    assert 'ext.cfgpeer.color=#FF8800' in on_disk
+    assert 'bogus.conf.key=1' in on_disk
+    host_log = log.read_text(encoding='utf-8', errors='replace')
+    assert "ignoring unknown config key 'bogus.conf.key'" in host_log
+    assert "ignoring unknown config key 'elxosc-unknown-opt'" in host_log
+    assert "ignoring unknown config key 'other-script'" not in host_log

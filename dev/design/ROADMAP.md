@@ -57,12 +57,14 @@ fallback 与复杂 script 边界。Tooltip 和播放器标题/时间/metadata �
 
 ## 播放器和配置
 
-默认 Main、AutoHide、thumbfast、扩展按钮和最小 Page/Popup 已提供；后续播放器方向
+默认 Main、AutoHide、thumbfast、扩展按钮、最小 Page/Popup 与独立三层配置底座
+（`config/` 数据/管理/用户层、默认 `.conf` 后端、`script-opts` 覆盖与 Define `config` facade）已提供；后续播放器方向
 包括完整 ModernX 配置及全局快捷键兼容、字幕 `sub-pos` 避让、更多 shell 页面产品及
 idle 装饰。新产品与第三方 UI 集成应明确 capability、资源所有权和人工审阅范围。
 
 当前数据更新已有 snapshot/Store/Provider/State 链路与内部高频只读通道（`progress`、`timeline`）；
-是否将命名只读通道公开给 Define 扩展以及统一配置解析、schema 和更多运行时设置仍为后续方向，
+是否将命名只读通道公开给 Define 扩展，以及在补齐 `Scrollable` 合同后完成现有 `main.lua`/`player/`
+全量设置项迁移与完整两栏设置面板仍为后续方向，
 需复用现有状态管线。配置或 API 数据更新不重新执行扩展源码、不重复注册资源，也不是新的
 Widget 内容入口。见 [PLAYER.md](PLAYER.md)。
 

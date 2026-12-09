@@ -39,7 +39,7 @@ def test_framework_runs_without_application_packages(tmp_path):
 
 def test_static_catalogs_cover_every_runtime_module():
     """Filesystem audits run in development; runtime catalogs remain explicit."""
-    for owner in ('lib', 'player', 'define'):
+    for owner in ('lib', 'player', 'define', 'config'):
         catalog = ROOT / owner / 'package_catalog.lua'
         content = catalog.read_text(encoding='utf-8')
         declarations = re.findall(r"(?:exports\.)?export\('([^']+)', require '([^']+)'\)", content)
