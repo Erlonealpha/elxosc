@@ -18,6 +18,7 @@ export('render', require 'src.render.fitted_box', true)
 export('render', require 'src.render.flex', true)
 export('render', require 'src.render.gesture', true)
 export('render', require 'src.render.layout_scale_box', true)
+export('render', require 'src.render.list_viewport', true)
 export('render', require 'src.render.offset_box', true)
 export('render', require 'src.render.offstage', true)
 export('render', require 'src.render.opacity', true)
@@ -38,6 +39,7 @@ export('render', require 'src.render.slider', true).hide('normalize')
 export('render', require 'src.render.stack', true)
 export('render', require 'src.render.text', true)
 export('render', require 'src.render.transform_box', true)
+export('render', require 'src.render.viewport', true)
 
 export('render', {
     normalize_slider = require 'src.render.slider'.normalize,
@@ -54,6 +56,7 @@ export('render', {
 --- mod.src.render.flex,
 --- mod.src.render.gesture,
 --- mod.src.render.layout_scale_box,
+--- mod.src.render.list_viewport,
 --- mod.src.render.offset_box,
 --- mod.src.render.offstage,
 --- mod.src.render.opacity,
@@ -71,7 +74,8 @@ export('render', {
 --- mod.src.render.sized_box,
 --- mod.src.render.stack,
 --- mod.src.render.text,
---- mod.src.render.transform_box
+--- mod.src.render.transform_box,
+--- mod.src.render.viewport
 ---@field RenderSlider                  RenderSlider
 ---@field RenderLinearProgressIndicator RenderLinearProgressIndicator
 ---@field normalize_slider              fun(options: _RenderSliderOptions): _RenderSliderOptions

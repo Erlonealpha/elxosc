@@ -70,9 +70,14 @@ local Switch = basic_widgets.Switch
 local ListTile = basic_widgets.ListTile
 local CheckboxListTile = basic_widgets.CheckboxListTile
 local SwitchListTile = basic_widgets.SwitchListTile
+local Slider = basic_widgets.Slider
+local Scrollbar = basic_widgets.Scrollbar
 local AlertDialog = basic_widgets.AlertDialog
 local show_dialog = basic_widgets.show_dialog
 local OverflowBar = layout_widgets.OverflowBar
+local ScrollController = layout_widgets.ScrollController
+local SingleChildScrollView = layout_widgets.SingleChildScrollView
+local ListView = layout_widgets.ListView
 local Icon = icon_mod.Icon
 local Text = basic_widgets.Text
 local GestureDetector = basic_widgets.GestureDetector
@@ -700,6 +705,341 @@ function ConfigShowcase:create_state()
     return ConfigShowcaseState()
 end
 
+---@class _ScrollableShowcaseOptions
+---@field on_back fun()?
+---@field key     any?
+
+---@class ScrollableShowcase: StatefulWidget
+---@field on_back fun()?
+---@overload fun(options?: _ScrollableShowcaseOptions): self
+local ScrollableShowcase = std.class.new('ScrollableShowcase', StatefulWidget)
+
+---@param options _ScrollableShowcaseOptions?
+function ScrollableShowcase:__init(options)
+    options = options or {}
+    self.key = options.key
+    self.on_back = options.on_back
+end
+
+---@class ScrollableShowcaseState: State
+---@field single_ctrl    ScrollController
+---@field nested_ctrl    ScrollController
+---@field list_ctrl      ScrollController
+---@field slider_value   number
+---@field selected_index integer
+---@field list_count     integer
+---@field nested_handoff boolean
+---@overload fun(): self
+local ScrollableShowcaseState = std.class.new('ScrollableShowcaseState', State)
+
+function ScrollableShowcaseState:__init()
+    State.__init(self)
+    self.single_ctrl = ScrollController()
+    self.nested_ctrl = ScrollController()
+    self.list_ctrl = ScrollController()
+    self.slider_value = 0.45
+    self.selected_index = 1
+    self.list_count = 1000
+    self.nested_handoff = false
+end
+
+function ScrollableShowcaseState:dispose()
+    self.single_ctrl:dispose()
+    self.nested_ctrl:dispose()
+    self.list_ctrl:dispose()
+end
+
+---@return Widget
+function ScrollableShowcaseState:build()
+    local widget = self.widget --[[@as ScrollableShowcase]]
+    local nested_rows = {}
+    for index = 1, 8 do
+        nested_rows[index] = Container({
+            padding = EdgeInsets.symmetric(8, 4),
+            color = index % 2 == 0 and Color.rgba(0x21354ACC) or Color.rgba(0x1B2B3DCC),
+            radius = 4,
+            child = Text(string.format(
+                'Nested item #%d (%s)', index,
+                self.nested_handoff and 'passes edge wheel to outer' or 'isolated at edge'
+            ), {
+                style = TextStyle({ font_size = 11, color = Color.rgba(0xC9DCF2FF) })
+            })
+        })
+    end
+
+    local single_items = {
+        Container({
+            padding = EdgeInsets.symmetric(8, 6),
+            color = Color.rgba(0x1D3044CC),
+            radius = 6,
+            child = Column({
+                main_axis_size = 'min',
+                cross_alignment = 'stretch',
+                spacing = 4,
+                children = {
+                    Text(
+                        string.format('Drag Slider (%.0f%%) — window-dragging suppressed', self.slider_value * 100),
+                        {
+                            style = TextStyle({ font_size = 11, bold = true, color = Color.rgba(0xDCEAF8FF) })
+                        }
+                    ),
+                    Slider({
+                        key = 'demo-scroll-slider',
+                        value = self.slider_value,
+                        min = 0,
+                        max = 1,
+                        on_changed = function (next_value)
+                            self:set_state(function ()
+                                self.slider_value = next_value
+                            end)
+                        end
+                    })
+                }
+            })
+        }),
+        Text(self.nested_handoff and 'Nested Scrollable (boundary handoff: ON):'
+            or 'Nested Scrollable (boundary handoff: OFF, default):', {
+            style = TextStyle({ font_size = 11, bold = true, color = Color.rgba(0x9BC4F0FF) })
+        }),
+        Container({
+            height = 96,
+            color = Color.rgba(0x121F2EE8),
+            radius = 6,
+            border_color = Color.rgba(0x5A84B466),
+            border_width = 1,
+            child = Scrollbar({
+                controller = self.nested_ctrl,
+                child = SingleChildScrollView({
+                    controller = self.nested_ctrl,
+                    propagate_boundary_wheel = self.nested_handoff,
+                    padding = EdgeInsets.all(6),
+                    child = Column({
+                        main_axis_size = 'min',
+                        cross_alignment = 'stretch',
+                        spacing = 4,
+                        children = nested_rows
+                    })
+                })
+            })
+        })
+    }
+    for index = 1, 10 do
+        single_items[#single_items + 1] = ListTile({
+            leading = Icon('tune', { size = 16, color = Color.rgba(0x88B8F0FF) }),
+            title = string.format('SingleChildScrollView Row #%d', index),
+            subtitle = 'Clipped cleanly to finite viewport bounds'
+        })
+    end
+
+    local list_widget = Scrollbar({
+        controller = self.list_ctrl,
+        child = ListView.builder({
+            key = 'demo-scroll-listview',
+            controller = self.list_ctrl,
+            item_count = self.list_count,
+            item_extent = 34,
+            cache_extent = 120,
+            padding = EdgeInsets.only({ right = 10 }),
+            item_builder = function (_ctx, index)
+                local selected = index == self.selected_index
+                return GestureDetector(
+                    Container({
+                        key = 'demo-lv-row-' .. tostring(index),
+                        height = 30,
+                        padding = EdgeInsets.symmetric(8, 4),
+                        color = selected and Color.rgba(0x2B5C96EE)
+                            or (index % 2 == 0 and Color.rgba(0x1A2838CC) or Color.rgba(0x162230CC)),
+                        radius = 4,
+                        child = Row({
+                            cross_alignment = 'center',
+                            spacing = 8,
+                            children = {
+                                Text(string.format('#%04d', index), {
+                                    style = TextStyle({
+                                        font_size = 11,
+                                        bold = true,
+                                        color = selected and Color.rgba(0xFFFFFFFF) or Color.rgba(0x7FB6E8FF)
+                                    })
+                                }),
+                                Text(string.format('Playlist Track %d — Virtualized Row', index), {
+                                    style = TextStyle({
+                                        font_size = 12,
+                                        color = selected and Color.rgba(0xFFFFFFFF) or Color.rgba(0xD8E4F2FF)
+                                    })
+                                })
+                            }
+                        })
+                    }),
+                    {
+                        on_tap = function ()
+                            self:set_state(function ()
+                                self.selected_index = index
+                            end)
+                        end
+                    }
+                )
+            end
+        })
+    })
+
+    return Container({
+        alignment = Offset(0.5, 0.5),
+        padding = EdgeInsets.all(20),
+        color = Color.rgba(0x0A1018D8),
+        child = Column({
+            main_axis_size = 'min',
+            cross_alignment = 'center',
+            children = {
+                Card({
+                    key = 'demo-scroll-card',
+                    padding = EdgeInsets.all(14),
+                    color = Color.rgba(0x14202EF2),
+                    border_color = Color.rgba(0x6BA6FF55),
+                    border_width = 1,
+                    border_radius = 10,
+                    child = SizedBox({
+                        width = 740,
+                        child = Column({
+                            main_axis_size = 'min',
+                            cross_alignment = 'stretch',
+                            spacing = 10,
+                            children = {
+                                Row({
+                                    cross_alignment = 'center',
+                                    spacing = 10,
+                                    children = {
+                                        Text('Scrollable, Scrollbar & Virtualized ListView', {
+                                            style = TextStyle({ font_size = 18, bold = true })
+                                        }),
+                                        Badge({ label = string.format('%d items', self.list_count) })
+                                    }
+                                }),
+                                Text(
+                                    string.format(
+                                        'Selected: #%d | Total: %d | Wheel edge consumed (no mpv volume leak)',
+                                        self.selected_index, self.list_count
+                                    ), { style = TextStyle({ font_size = 12, color = Color.rgba(0xA7E5C4FF) }) }
+                                ),
+                                Row({
+                                    main_axis_size = 'min',
+                                    spacing = 8,
+                                    children = {
+                                        OutlinedButton({
+                                            key = 'demo-scroll-jump-top',
+                                            label = 'Top (#1)',
+                                            on_click = function ()
+                                                self.list_ctrl:jump_to_index(1)
+                                            end
+                                        }),
+                                        OutlinedButton({
+                                            key = 'demo-scroll-jump-500',
+                                            label = 'Jump #500',
+                                            on_click = function ()
+                                                self.list_ctrl:jump_to_index(500)
+                                            end
+                                        }),
+                                        OutlinedButton({
+                                            key = 'demo-scroll-jump-end',
+                                            label = 'End',
+                                            on_click = function ()
+                                                self.list_ctrl:jump_to_index(self.list_count, 1)
+                                            end
+                                        }),
+                                        OutlinedButton({
+                                            key = 'demo-scroll-toggle-count',
+                                            label = self.list_count == 1000 and 'Switch to 20' or 'Switch to 1000',
+                                            on_click = function ()
+                                                self:set_state(function ()
+                                                    self.list_count = self.list_count == 1000 and 20 or 1000
+                                                    if self.selected_index > self.list_count then
+                                                        self.selected_index = 1
+                                                    end
+                                                end)
+                                            end
+                                        }),
+                                        OutlinedButton({
+                                            key = 'demo-scroll-toggle-handoff',
+                                            label = self.nested_handoff and 'Nested Handoff: On'
+                                                or 'Nested Handoff: Off',
+                                            on_click = function ()
+                                                self:set_state(function ()
+                                                    self.nested_handoff = not self.nested_handoff
+                                                end)
+                                            end
+                                        }),
+                                        FilledButton({
+                                            key = 'demo-scroll-back',
+                                            label = 'Back',
+                                            on_click = function ()
+                                                if widget.on_back then
+                                                    widget.on_back()
+                                                end
+                                            end
+                                        })
+                                    }
+                                }),
+                                Divider({ height = 4, thickness = 1 }),
+                                Row({
+                                    cross_alignment = 'start',
+                                    spacing = 12,
+                                    children = {
+                                        SizedBox({
+                                            width = 330,
+                                            height = 260,
+                                            child = Container({
+                                                color = Color.rgba(0x101A26EE),
+                                                radius = 6,
+                                                border_color = Color.rgba(0xFFFFFF22),
+                                                border_width = 1,
+                                                child = Scrollbar({
+                                                    controller = self.single_ctrl,
+                                                    child = SingleChildScrollView({
+                                                        key = 'demo-scroll-single',
+                                                        controller = self.single_ctrl,
+                                                        padding = EdgeInsets.only({
+                                                            left = 8,
+                                                            top = 8,
+                                                            right = 14,
+                                                            bottom = 8
+                                                        }),
+                                                        child = Column({
+                                                            main_axis_size = 'min',
+                                                            cross_alignment = 'stretch',
+                                                            spacing = 6,
+                                                            children = single_items
+                                                        })
+                                                    })
+                                                })
+                                            })
+                                        }),
+                                        SizedBox({
+                                            width = 398,
+                                            height = 260,
+                                            child = Container({
+                                                color = Color.rgba(0x101A26EE),
+                                                radius = 6,
+                                                border_color = Color.rgba(0xFFFFFF22),
+                                                border_width = 1,
+                                                padding = EdgeInsets.all(6),
+                                                child = list_widget
+                                            })
+                                        })
+                                    }
+                                })
+                            }
+                        })
+                    })
+                })
+            }
+        })
+    })
+end
+
+---@return ScrollableShowcaseState
+function ScrollableShowcase:create_state()
+    return ScrollableShowcaseState()
+end
+
 -- Replaces the old hand-built RenderObject smoke tree: a stateful widget that
 -- counts the `elxosc-demo` script messages, so `set_state` -> rebuild -> ASS
 -- output can be eyeballed in mpv.
@@ -755,6 +1095,9 @@ function DemoState:init_state()
             return
         elseif action == 'config' then
             self:_open_config_showcase()
+            return
+        elseif action == 'scroll' then
+            self:_open_scrollable_showcase()
             return
         elseif action ~= nil and action ~= '' then
             return
@@ -953,6 +1296,26 @@ function DemoState:_open_config_showcase()
     self:_watch_result(route, 'Config')
 end
 
+function DemoState:_open_scrollable_showcase()
+    local navigator = self:_ready_navigator()
+    if not navigator then
+        return
+    end
+    local route = navigator:push(Page({
+            key = 'demo-scrollable-showcase',
+            name = 'scrollable-showcase',
+            builder = function (context)
+                local current = Navigator.of(context)
+                return ScrollableShowcase({
+                    on_back = function ()
+                        current:pop('scroll-done')
+                    end
+                })
+            end
+        }))
+    self:_watch_result(route, 'Scroll')
+end
+
 ---@return Widget
 function DemoState:_navigation_panel()
     if not self.widget.navigator then
@@ -1000,6 +1363,13 @@ function DemoState:_navigation_panel()
                             label = 'Config System',
                             on_click = function ()
                                 self:_open_config_showcase()
+                            end
+                        }),
+                        FilledButton({
+                            key = 'demo-open-scroll',
+                            label = 'Scrollable & ListView',
+                            on_click = function ()
+                                self:_open_scrollable_showcase()
                             end
                         })
                     }
@@ -1487,6 +1857,7 @@ bind('player.controls.right', button)
 ]]
 M.DemoLauncher = DemoLauncher
 M.ConfigShowcase = ConfigShowcase
+M.ScrollableShowcase = ScrollableShowcase
 
 M.DemoState = DemoState
 M.Demo = Demo

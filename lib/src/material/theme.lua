@@ -695,6 +695,62 @@ local function normalize_dialog_theme(value)
     return DialogThemeData(value)
 end
 
+---@class material._ScrollbarThemeDataOptions
+---@field thumb_color         Color?
+---@field thumb_hover_color   Color?
+---@field thumb_pressed_color Color?
+---@field track_color         Color?
+---@field thickness           number?
+---@field radius              number?
+---@field min_thumb_length    number?
+---@field track_margin        number?
+---@field thumb_visibility    boolean?
+
+---@class material.ScrollbarThemeData: std.object
+---@field thumb_color         Color?
+---@field thumb_hover_color   Color?
+---@field thumb_pressed_color Color?
+---@field track_color         Color?
+---@field thickness           number?
+---@field radius              number?
+---@field min_thumb_length    number?
+---@field track_margin        number?
+---@field thumb_visibility    boolean?
+---@overload fun(options?: _ScrollbarThemeDataOptions): self
+local ScrollbarThemeData = std.class.new('ScrollbarThemeData')
+
+---@param options _ScrollbarThemeDataOptions?
+function ScrollbarThemeData:__init(options)
+    options = options or {}
+    if type(options) ~= 'table' then
+        raise(std.TypeError('ScrollbarThemeData expects an options table'))
+    end
+    self.thumb_color = optional_color('ScrollbarThemeData', 'thumb_color', options.thumb_color)
+    self.thumb_hover_color = optional_color('ScrollbarThemeData', 'thumb_hover_color', options.thumb_hover_color)
+    self.thumb_pressed_color = optional_color('ScrollbarThemeData', 'thumb_pressed_color', options.thumb_pressed_color)
+    self.track_color = optional_color('ScrollbarThemeData', 'track_color', options.track_color)
+    self.thickness = optional_positive('ScrollbarThemeData', 'thickness', options.thickness)
+    self.radius = optional_non_negative('ScrollbarThemeData', 'radius', options.radius)
+    self.min_thumb_length = optional_positive('ScrollbarThemeData', 'min_thumb_length', options.min_thumb_length)
+    self.track_margin = optional_non_negative('ScrollbarThemeData', 'track_margin', options.track_margin)
+    if options.thumb_visibility ~= nil and type(options.thumb_visibility) ~= 'boolean' then
+        raise(std.TypeError('ScrollbarThemeData.thumb_visibility must be a boolean'))
+    end
+    self.thumb_visibility = options.thumb_visibility
+end
+
+---@param value ScrollbarThemeData | _ScrollbarThemeDataOptions?
+---@return ScrollbarThemeData?
+local function normalize_scrollbar_theme(value)
+    if value == nil then
+        return nil
+    end
+    if std.isinstance(value, ScrollbarThemeData) then
+        return value --[[@as ScrollbarThemeData]]
+    end
+    return ScrollbarThemeData(value)
+end
+
 -- == Theme ==================================================================
 
 ---@class material._ThemeDataOptions
@@ -719,6 +775,7 @@ end
 ---@field checkbox_theme           CheckboxThemeData | _CheckboxThemeDataOptions | material.StyleClearSentinel?
 ---@field switch_theme             SwitchThemeData | _SwitchThemeDataOptions | material.StyleClearSentinel?
 ---@field dialog_theme             DialogThemeData | _DialogThemeDataOptions | material.StyleClearSentinel?
+---@field scrollbar_theme          ScrollbarThemeData | _ScrollbarThemeDataOptions | material.StyleClearSentinel?
 
 ---@class material.ThemeData: std.object
 ---@field scale                    number
@@ -742,6 +799,7 @@ end
 ---@field checkbox_theme           CheckboxThemeData?
 ---@field switch_theme             SwitchThemeData?
 ---@field dialog_theme             DialogThemeData?
+---@field scrollbar_theme          ScrollbarThemeData?
 ---@overload fun(options?: _ThemeDataOptions): self
 local ThemeData = std.class.new('ThemeData')
 ThemeData.CLEAR = CLEAR
@@ -762,7 +820,8 @@ local THEME_COMPONENT_FIELDS = {
     list_tile_theme = true,
     checkbox_theme = true,
     switch_theme = true,
-    dialog_theme = true
+    dialog_theme = true,
+    scrollbar_theme = true
 }
 
 ---@param options _ThemeDataOptions?
@@ -817,6 +876,9 @@ function ThemeData:__init(options)
     self.checkbox_theme = normalize_checkbox_theme(options.checkbox_theme ~= CLEAR and options.checkbox_theme or nil)
     self.switch_theme = normalize_switch_theme(options.switch_theme ~= CLEAR and options.switch_theme or nil)
     self.dialog_theme = normalize_dialog_theme(options.dialog_theme ~= CLEAR and options.dialog_theme or nil)
+    self.scrollbar_theme = normalize_scrollbar_theme(
+        options.scrollbar_theme ~= CLEAR and options.scrollbar_theme or nil
+    )
 end
 
 ---@param options _ThemeDataOptions?
@@ -846,7 +908,8 @@ function ThemeData:copy_with(options)
         list_tile_theme = self.list_tile_theme,
         checkbox_theme = self.checkbox_theme,
         switch_theme = self.switch_theme,
-        dialog_theme = self.dialog_theme
+        dialog_theme = self.dialog_theme,
+        scrollbar_theme = self.scrollbar_theme
     }
     for key, value in pairs(options or {}) do
         if value == CLEAR and THEME_COMPONENT_FIELDS[key] then
@@ -919,6 +982,7 @@ M.ListTileThemeData = ListTileThemeData
 M.CheckboxThemeData = CheckboxThemeData
 M.SwitchThemeData = SwitchThemeData
 M.DialogThemeData = DialogThemeData
+M.ScrollbarThemeData = ScrollbarThemeData
 M.CLEAR = CLEAR
 
 return M

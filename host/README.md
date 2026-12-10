@@ -102,6 +102,12 @@ request coordinates, affected by the actual viewport and font configuration.
 
 See [host design](../dev/design/HOST.md), [input](../dev/design/INPUT.md),
 [player application](../dev/design/PLAYER.md), and [testing](../dev/design/TESTING.md).
+## UI pointer guard
+
+`MpInput` suppresses mpv `window-dragging` and `cursor-autohide` while the pointer
+resides inside an interactive UI region or holds pointer capture, and restores
+the user's prior property values on leaving UI regions, window leave, or shutdown.
+
 ## Traversal caches
 
 App caches keyboard target traversal order, and PlayerHostApp caches activity

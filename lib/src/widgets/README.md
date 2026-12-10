@@ -62,6 +62,14 @@ repaint boundaries can record standard Canvas operations from custom painters.
 The direct Canvas path retains the existing conservative replay rules.
 The layout wrapper uses the same automatic boundary rules as other RenderObjects.
 
+Scrolling primitives (`ScrollMetrics`, `ScrollPosition`, `ScrollController`,
+`Viewport`, `Scrollable`, `SingleChildScrollView`, `RawScrollbar`, and lazy
+virtualized `ListView` / `ListView.builder` / `ListView.separated`) stay
+independent of Material and `mp`. `Scrollable` drives framerate-independent
+exponential ease-out wheel smoothing through `State:create_ticker`, consumes
+boundary wheel events by default (isolated nested scroll), and optionally hands
+off to same-axis ancestors when `propagate_boundary_wheel = true`.
+
 See [widgets](../../../dev/design/WIDGETS.md),
 [architecture](../../../dev/design/ARCHITECTURE.md) and
 [Material](../material/README.md).

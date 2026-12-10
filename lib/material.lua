@@ -33,6 +33,7 @@ export('material', require 'src.material.icons', true)
 export('material', require 'src.material.list_tile', true)
 export('material', require 'src.material.outlined_button', true)
 export('material', require 'src.material.progress_indicator', true).show('LinearProgressIndicator')
+export('material', require 'src.material.scrollbar', true)
 export('material', require 'src.material.slider', true).show('Slider')
 export('material', require 'src.material.switch', true)
 export('material', require 'src.material.switch_list_tile', true)
@@ -74,6 +75,7 @@ export('material', values, true)
 --- mod.src.material.icons,
 --- mod.src.material.list_tile,
 --- mod.src.material.outlined_button,
+--- mod.src.material.scrollbar,
 --- mod.src.material.switch,
 --- mod.src.material.switch_list_tile,
 --- mod.src.material.text_button,

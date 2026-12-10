@@ -312,3 +312,9 @@ retention do not prove long-term native process memory stability.
 
 Nothing here is loaded by mpv: the directory has no `main.lua`, so mpv's script
 auto-loader ignores it.
+
+Scrolling and virtualization offline suites live in `test_scroll_core.lua`,
+`test_scrollbar.lua` (including `MpInput` `window-dragging` / `cursor-autohide`
+guard), and `test_list_view.lua` (1,000-item `ListView.builder` virtualization
+and `demo.ScrollableShowcase` mount checks); `real_host/test_player_extensions.py`
+verifies `elxosc-demo scroll` in a real mpv process.

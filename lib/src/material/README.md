@@ -25,9 +25,10 @@ Slider, LinearProgressIndicator and MaterialTooltip own their existing defaults
 and subscribe to nearest `Theme` component themes (`slider_theme`,
 `progress_indicator_theme`, `tooltip_theme`).
 Divider/VerticalDivider, Card, Badge, ListTile, Checkbox, Switch and
-Dialog/AlertDialog/`show_dialog` follow the same sparse theme slots
+Dialog/AlertDialog/`show_dialog`, plus `Scrollbar`, follow the same sparse theme slots
 (`divider_theme`, `card_theme`, `badge_theme`, `list_tile_theme`,
-`checkbox_theme`, `switch_theme`, `dialog_theme`, `filled_button_theme`),
+`checkbox_theme`, `switch_theme`, `dialog_theme`, `filled_button_theme`,
+`scrollbar_theme`),
 keep layouts finite (zero-thickness dividers occupy space without drawing;
 unbounded cross axes degrade safely to zero), and keep controlled inputs
 single-commit (`CheckboxListTile`/`SwitchListTile` render non-interactive

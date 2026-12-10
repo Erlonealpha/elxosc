@@ -293,3 +293,23 @@ def test_define_extension_config_lifecycle_and_demo_showcase(real_host_factory, 
     assert "ignoring unknown config key 'bogus.conf.key'" in host_log
     assert "ignoring unknown config key 'elxosc-unknown-opt'" in host_log
     assert "ignoring unknown config key 'other-script'" not in host_log
+
+
+def test_demo_scrollable_showcase_real_host(real_host_factory):
+    script = Path(__file__).parents[2] / 'main.lua'
+    with real_host_factory(
+        f'--script={script}',
+        '--force-window=yes',
+        '--geometry=1280x720',
+    ) as (client, _, process, log):
+        wait_for_property(client, process, log, 'user-data/elxosc-demo-open', 'false')
+        client.command('script-message', 'elxosc-demo-open')
+        wait_for_property(client, process, log, 'user-data/elxosc-demo-open', 'true')
+        wait_for_property(client, process, log, 'user-data/elxosc-demo-route', 'home')
+        client.command('script-message', 'elxosc-demo', 'scroll')
+        wait_for_property(client, process, log, 'user-data/elxosc-demo-route', 'scrollable-showcase')
+        bindings = client.command('get_property', 'input-bindings')
+        assert any(
+            b.get('section', '').startswith('elxosc-wheel') and b.get('key') == 'WHEEL_DOWN'
+            for b in (bindings or [])
+        ), 'expected active elxosc-wheel binding for scrollable showcase'

@@ -24,6 +24,7 @@ export('widgets', require 'src.widgets.gesture_detector', true)
 export('widgets', require 'src.widgets.hover_text', true)
 export('widgets', require 'src.widgets.icon', true)
 export('widgets', require 'src.widgets.key', true)
+export('widgets', require 'src.widgets.list_view', true)
 export('widgets', require 'src.widgets.navigation', true)
 export('widgets', require 'src.widgets.offset_box', true)
 export('widgets', require 'src.widgets.overflow', true)
@@ -32,14 +33,19 @@ export('widgets', require 'src.widgets.overlay', true)
 export('widgets', require 'src.widgets.padding', true)
 export('widgets', require 'src.widgets.positioned', true)
 export('widgets', require 'src.widgets.provider', true)
+export('widgets', require 'src.widgets.raw_scrollbar', true)
 export('widgets', require 'src.widgets.relayout_boundary', true)
 export('widgets', require 'src.widgets.repaint_boundary', true)
+export('widgets', require 'src.widgets.scroll_controller', true)
+export('widgets', require 'src.widgets.scrollable', true)
+export('widgets', require 'src.widgets.single_child_scroll_view', true)
 export('widgets', require 'src.widgets.sized_box', true)
 export('widgets', require 'src.widgets.stack', true)
 export('widgets', require 'src.widgets.state', true)
 export('widgets', require 'src.widgets.text', true)
 export('widgets', require 'src.widgets.tooltip', true)
 export('widgets', require 'src.widgets.transform_box', true)
+export('widgets', require 'src.widgets.viewport', true)
 export('widgets', require 'src.widgets.visibility', true)
 export('widgets', require 'src.widgets.widgets_binding', true)
 
@@ -62,6 +68,7 @@ export('widgets', require 'src.widgets.widgets_binding', true)
 --- mod.src.widgets.hover_text,
 --- mod.src.widgets.icon,
 --- mod.src.widgets.key,
+--- mod.src.widgets.list_view,
 --- mod.src.widgets.navigation,
 --- mod.src.widgets.offset_box,
 --- mod.src.widgets.overflow,
@@ -70,14 +77,19 @@ export('widgets', require 'src.widgets.widgets_binding', true)
 --- mod.src.widgets.padding,
 --- mod.src.widgets.positioned,
 --- mod.src.widgets.provider,
+--- mod.src.widgets.raw_scrollbar,
 --- mod.src.widgets.relayout_boundary,
 --- mod.src.widgets.repaint_boundary,
+--- mod.src.widgets.scroll_controller,
+--- mod.src.widgets.scrollable,
+--- mod.src.widgets.single_child_scroll_view,
 --- mod.src.widgets.sized_box,
 --- mod.src.widgets.stack,
 --- mod.src.widgets.state,
 --- mod.src.widgets.text,
 --- mod.src.widgets.tooltip,
 --- mod.src.widgets.transform_box,
+--- mod.src.widgets.viewport,
 --- mod.src.widgets.visibility,
 --- mod.src.widgets.widgets_binding
 local M = exports.get('widgets')

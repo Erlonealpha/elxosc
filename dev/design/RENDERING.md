@@ -31,7 +31,9 @@ Canvas 用逻辑像素表达图元与变换。Paragraph 保存自然文本尺寸
 ## 输入和绘制的变换
 
 支持有限平移和有限正轴向缩放。OffsetBox 和 TransformBox 的变换用于绘制与输入逆映射。
-LayoutScaleBox 的缩放参与布局。裁剪、父节点边界和坐标逆变换共同决定命中。
+LayoutScaleBox 的缩放参与布局。`RenderViewport` 与 `RenderListViewport` 将有限视口与内容
+extent 分离，通过 `clip_rect` 与平移偏移协同绘制、命中和 `PointerRegion` 裁剪，滚动偏移变更
+仅标 composition/paint 与 input dirty，不触发整树重排。裁剪、父节点边界和坐标逆变换共同决定命中。
 [变换规则](details/RENDER_PIPELINE.md#输入和绘制的变换)
 
 ## 布局隔离与绘制重放
@@ -41,6 +43,6 @@ LayoutScaleBox 的缩放参与布局。裁剪、父节点边界和坐标逆变�
 
 ## 当前限制
 
-当前提供有限文本排版、单生产呈现和有界的局部渲染优化。完整文本度量、公开 Layer/Picture
-及大列表虚拟化仍属能力缺口。[文本与渲染方向](ROADMAP.md#文本布局与质量) ·
+当前提供有限文本排版、有限视口滚动与一维虚拟化列表、单生产呈现和有界的局部渲染优化。完整文本度量与公开
+Layer/Picture 仍属能力缺口。[文本与渲染方向](ROADMAP.md#文本布局与质量) ·
 [边界的保留范围](details/RENDER_PIPELINE.md#保留范围)

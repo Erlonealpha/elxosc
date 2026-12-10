@@ -102,6 +102,9 @@ local owned_sections = {}
 ---@field _cancelled_buttons    table<PointerButton, true>
 ---@field _mouse_callback       fun(name: string, mouse: table)?
 ---@field _shutdown             boolean
+---@field _ui_guard_active      boolean
+---@field _saved_window_drag    boolean?
+---@field _saved_cursor_hide    any
 ---@overload fun(options: MpInputOptions?): self
 local MpInput = std.class.new('MpInput')
 
@@ -145,6 +148,9 @@ function MpInput:__init(options)
     self._buttons = {}
     self._mouse_callback = nil
     self._shutdown = false
+    self._ui_guard_active = false
+    self._saved_window_drag = nil
+    self._saved_cursor_hide = nil
     local ok, err = pcall(function ()
         self:_clear_owned_sections()
         self:_bind_mouse()
@@ -191,6 +197,7 @@ function MpInput:_bind_mouse()
                 self:update_regions()
                 changed = true
             end
+            self:_release_ui_guard()
             self._buttons = {}
             self.notify_leave()
             if changed then
@@ -288,7 +295,87 @@ function MpInput:_dispatch(event, data, section, modifiers)
         end
         self:update_regions()
     end
+    self:_sync_ui_guard()
     self.request_frame()
+end
+
+---@return boolean
+function MpInput:_is_pointer_in_ui()
+    if self._pressed then
+        return true
+    end
+    if not self.hover or not has_position(self) then
+        return false
+    end
+    local px, py = self.x, self.y
+    for _, region in ipairs(self._regions) do
+        local rect = region.rect
+        if px >= rect.left and px < rect.right and py >= rect.top and py < rect.bottom then
+            return true
+        end
+    end
+    return false
+end
+
+function MpInput:_release_ui_guard()
+    if not self._ui_guard_active and self._saved_window_drag == nil and self._saved_cursor_hide == nil then
+        return
+    end
+    self._ui_guard_active = false
+    if self._saved_window_drag ~= nil then
+        local saved = self._saved_window_drag
+        self._saved_window_drag = nil
+        if type(mp.set_property_bool) == 'function' then
+            pcall(mp.set_property_bool, 'window-dragging', saved)
+        elseif type(mp.set_property_native) == 'function' then
+            pcall(mp.set_property_native, 'window-dragging', saved)
+        elseif type(mp.set_property) == 'function' then
+            pcall(mp.set_property, 'window-dragging', saved and 'yes' or 'no')
+        end
+    end
+    if self._saved_cursor_hide ~= nil then
+        local saved = self._saved_cursor_hide
+        self._saved_cursor_hide = nil
+        if type(mp.set_property) == 'function' then
+            pcall(mp.set_property, 'cursor-autohide', tostring(saved))
+        end
+    end
+end
+
+function MpInput:_sync_ui_guard()
+    if self._shutdown then
+        self:_release_ui_guard()
+        return
+    end
+    local should_guard = self:_is_pointer_in_ui()
+    if should_guard == self._ui_guard_active then
+        return
+    end
+    if should_guard then
+        self._ui_guard_active = true
+        if type(mp.get_property_native) == 'function' then
+            local ok_wd, wd = pcall(mp.get_property_native, 'window-dragging')
+            if ok_wd and wd == true then
+                self._saved_window_drag = true
+                if type(mp.set_property_bool) == 'function' then
+                    pcall(mp.set_property_bool, 'window-dragging', false)
+                elseif type(mp.set_property_native) == 'function' then
+                    pcall(mp.set_property_native, 'window-dragging', false)
+                elseif type(mp.set_property) == 'function' then
+                    pcall(mp.set_property, 'window-dragging', 'no')
+                end
+            end
+        end
+        if type(mp.get_property_native) == 'function' and type(mp.set_property) == 'function' then
+            local ok_ca, ca = pcall(mp.get_property_native, 'cursor-autohide')
+            if ok_ca and (type(ca) == 'number' or ca == 'always') then
+                self._saved_cursor_hide = ca
+                pcall(mp.set_property, 'cursor-autohide', 'no')
+            end
+        end
+    else
+        self:_release_ui_guard()
+    end
 end
 
 ---@param index int
@@ -593,6 +680,7 @@ function MpInput:update_regions()
     local viewport = self:_viewport_rect()
     if snapshot:same_regions(self._snapshot) and viewport == self._last_viewport
         and self._pressed == self._last_pressed and self._pressed_section == self._last_pressed_section then
+        self:_sync_ui_guard()
         return
     end
     self._snapshot = snapshot
@@ -601,6 +689,7 @@ function MpInput:update_regions()
     self._last_pressed_section = self._pressed_section
     self._regions = snapshot:regions()
     self:_apply_regions(self._regions)
+    self:_sync_ui_guard()
 end
 
 --- Cancel host-side pointer capture and restore the normal region policy.
@@ -618,6 +707,7 @@ function MpInput:shutdown()
         return
     end
     self._shutdown = true
+    self:_release_ui_guard()
     if self._mouse_callback then
         mp.unobserve_property(self._mouse_callback)
         self._mouse_callback = nil

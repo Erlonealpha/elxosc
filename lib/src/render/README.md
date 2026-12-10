@@ -107,6 +107,12 @@ the boolean compatibility wrapper. Render objects may implement
 the default adapter preserves existing `on_pointer(event, local_point, data)`
 implementations.
 
+`RenderViewport` and `RenderListViewport` separate finite viewport bounds from
+scrollable content extent, apply `clip_rect` and translation consistently across
+direct/layered paint, hit-testing and `collect_pointer_regions`, and update
+scroll offsets via composition/paint + input invalidation without full child
+relayout.
+
 See [rendering](../../../dev/design/RENDERING.md) and [architecture](../../../dev/design/ARCHITECTURE.md).
 
 The retained PipelineOwner/RenderOwner identity aliases are recorded in

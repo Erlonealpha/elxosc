@@ -28,7 +28,11 @@ section 时就决定默认绑定，框架保留收到的正常 down/up。
 
 PointerEvent 携带根坐标，分发时同时给出目标局部坐标。树内处理结果标记 handled、
 capture 和 stop_propagation。框架在捕获期间优先投递到原目标，卸载、根替换或 shutdown
-时取消旧序列。布局变动后等待真实 move 更新 hover。键盘事件使用独立 KeyEvent。
+时取消旧序列。`Scrollable` 到达边界时默认消费滚轮（不向上层滚动容器或 mpv 背景透传），
+显式开启 `propagate_boundary_wheel = true` 时内层到边才向同轴外层交接；宿主 `MpInput`
+在光标位于交互 UI 区域或持有 capture 时临时抑制 `window-dragging`
+与 `cursor-autohide`，离开 UI、失焦或 `shutdown` 时精准恢复原值。布局变动后等待真实 move 更新 hover。
+键盘事件使用独立 KeyEvent。
 [分发、capture 和 hover](details/INPUT_ROUTING.md#事件模型) ·
 [输入能力缺口](ROADMAP.md#输入与交互)
 

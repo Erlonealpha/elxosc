@@ -19,13 +19,12 @@ fallback 与复杂 script 边界。Tooltip 和播放器标题/时间/metadata �
 ## 标准控件和扩展开发
 
 共享稀疏主题、按钮 family（含 `FilledButton`）、`Divider`/`VerticalDivider`、`Card`、`Badge`、
-`ListTile`、`Checkbox`/`Switch` 及行组合、`OverflowBar` 与短内容 `Dialog`/`AlertDialog` 已提供；
+`ListTile`、`Checkbox`/`Switch` 及行组合、`OverflowBar`、短内容 `Dialog`/`AlertDialog` 及有限视口滚动体系
+（`ScrollController`、`Scrollable`、`SingleChildScrollView`、`RawScrollbar`/`Scrollbar`、`ListView.builder`）已提供；
 基础机制归 widgets/render，视觉默认和主题归 Material，媒体语义归 player。
 
 后续面向播放器演进的二期控件需先补齐对应底层合同：
 - 右键菜单 / `MenuAnchor` / 子菜单：需先建立锚点边缘 fit、嵌套弹出生命周期、输入竞争与取消合同。
-- 播放列表 / 长列表（`Scrollable`、`Scrollbar`、`ListView`）：需先建立有限 viewport 与内容 extent
-  分离、滚轮/拖动偏移、可见项裁剪命中及稳定 Key/惰性构建合同。
 - `TextField`/IME、通用 `Image`、`Radio`/分组与完整 focus/Tab 遍历留作独立后续计划。
 
 扩展应直接复用公开组件和按用途读取的主题，避免复制 Main 的布局与私有 State。

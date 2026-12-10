@@ -18,10 +18,13 @@ PipelineOwner，共用 WidgetsBinding composition。
 
 ## 控件层
 
-基础 widgets 提供布局（含 `OverflowBar`）、文本、绘制、手势和通用 Tooltip。Material 提供
+基础 widgets 提供布局（含 `OverflowBar`）、有限视口滚动与惰性虚拟化列表（`ScrollController`、
+`Scrollable`、`Viewport`、`SingleChildScrollView`、`RawScrollbar`、`ListView` / `ListView.builder` /
+`ListView.separated`）、文本、绘制、手势和通用 Tooltip。Material 提供
 共享稀疏主题、按钮 family（含 `FilledButton`）、`Divider`/`VerticalDivider`、`Card`、`Badge`、
-`ListTile`、`Checkbox`/`Switch` 及行组合、`Dialog`/`AlertDialog`/`show_dialog`，以及带样式的
-`Slider`、`LinearProgressIndicator` 和 `MaterialTooltip`。渲染层接收显式视觉配置并负责输入和
+`ListTile`、`Checkbox`/`Switch` 及行组合、`Dialog`/`AlertDialog`/`show_dialog`、`Scrollbar`
+（`ScrollbarThemeData`），以及带样式的 `Slider`、`LinearProgressIndicator` 和 `MaterialTooltip`。
+渲染层接收显式视觉配置并负责输入和
 dirty 分类。
 [控件契约](details/WIDGET_CONTROLS.md) · [文本消费者](details/TEXT_LAYOUT.md#widget-消费者与局部准备)
 
