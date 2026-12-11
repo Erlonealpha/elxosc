@@ -17,12 +17,25 @@ local raise = std.raise
 local M = {}
 
 ---@class config.ConfigSavePayload
+---@field storage_id?     string
 ---@field values          table<string, ConfigValue>
 ---@field formatted       table<string, string>
 ---@field dirty_values    table<string, ConfigValue>
 ---@field dirty_formatted table<string, string>
 ---@field removed         table<string, true>
 ---@field items           table<string, ConfigItem>
+
+---@class config.ConfigBackendLike
+---@field load fun(self: any): table<string, string>, ConfigDiagnostic[]
+---@field save fun(self: any, payload: ConfigSavePayload): boolean, string?
+
+---@alias config.ConfigBackendSpec ConfigBackend | ConfigBackendLike
+
+---@param value any
+---@return boolean
+function M.is_backend(value)
+    return type(value) == 'table' and type(value.load) == 'function' and type(value.save) == 'function'
+end
 
 ---@class config.ConfigBackend: std.object
 ---@overload fun(): self

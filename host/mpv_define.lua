@@ -21,6 +21,8 @@ local define_mod = require 'define.src.session'
 local modules_mod = require 'define.src.modules'
 local slot_mod = require 'define.src.slot'
 local config_store_mod = require 'config.src.store'
+local mpv_config_mod = require 'host.mpv_config'
+local conf_mod = require 'host.mpv_config_conf'
 local player_context = require 'player.src.context'
 local player_exports = require 'player'
 local exports_mod = require 'host.package_catalog'
@@ -37,6 +39,7 @@ local DefineSession = define_mod.DefineSession
 local ModuleRegistry = modules_mod.ModuleRegistry
 local CompositionAssembler = slot_mod.CompositionAssembler
 local ConfigStore = config_store_mod.ConfigStore
+local ConfBackend = conf_mod.ConfBackend
 local PlayerStore = player_context.PlayerStore
 
 ---@class mod.host.mpv_define
@@ -54,9 +57,22 @@ local M = {}
 
 ---@alias host.PlayerPackage mod.player.src.components & host.PlayerRuntimeExports
 
+---@class host._ConfigUseStorageOptions
+---@field id?             string
+---@field preset?         'script_opts'
+---@field path?           string
+---@field backend?        config.ConfigBackendSpec
+---@field prefixes?       string[]
+---@field key_mode?       config.ConfigKeyMode
+---@field section_mode?   host.ConfSectionMode
+---@field ignore_unknown? boolean
+---@field writable?       boolean
+---@field auto_load?      boolean
+
 ---@class host.ConfigScopeExports
 ---@field register        fun(spec: config.ConfigItemSpec): config.ConfigItem
 ---@field register_many   fun(specs: config.ConfigItemSpec[]): config.ConfigItem[]
+---@field use_storage     fun(options: host._ConfigUseStorageOptions): config.StorageMount, config.ConfigDiagnostic[]
 ---@field has             fun(key: string): boolean
 ---@field get             fun(key: string): config.ConfigValue
 ---@field get_layer       fun(key: string, layer: config.ConfigLayer): config.ConfigValue?
@@ -72,7 +88,7 @@ local M = {}
 ---@field batch           fun(callback: fun(store: config.ConfigStore))
 ---@field is_dirty        fun(): boolean
 ---@field dirty_keys      fun(): string[]
----@field save            fun(): boolean, string?
+---@field save            fun(options?: config._ConfigSaveOptions): boolean, string?, table<string, string>?
 ---@field discard_unsaved fun(options?: config._ConfigDiscardOptions): integer
 ---@field on_key          fun(key: string, callback: config.ConfigChangeListener, options?: config._ConfigListenerOptions): config.ConfigSubscription
 ---@field on_prefix       fun(prefix: string, callback: config.ConfigChangeListener, options?: config._ConfigListenerOptions): config.ConfigSubscription
@@ -276,6 +292,46 @@ local function config_package(config_store, static_exports, register_disposer)
         env.register_many = function (specs)
             return config_store.registry:register_many(specs, { owner = actor })
         end
+        env.use_storage = function (opts)
+            if type(opts) ~= 'table' then
+                raise(std.TypeError('config.use_storage expects an options table'))
+            end
+            local source_count = (opts.preset ~= nil and 1 or 0) + (opts.path ~= nil and 1 or 0)
+                + (opts.backend ~= nil and 1 or 0)
+            if source_count ~= 1 then
+                raise(std.ValueError('config.use_storage requires exactly one of preset, path, or backend'))
+            end
+            local backend
+            if opts.preset ~= nil then
+                if opts.preset ~= 'script_opts' then
+                    raise(
+                        std.ValueError(string.format("unsupported config storage preset '%s'", tostring(opts.preset)))
+                    )
+                end
+                local resolved = mpv_config_mod.resolve_path('~~/script-opts/' .. scope_id .. '.conf')
+                backend = ConfBackend({
+                    path = resolved,
+                    section_mode = opts.section_mode
+                })
+            elseif opts.path ~= nil then
+                local resolved = mpv_config_mod.resolve_path(opts.path)
+                backend = ConfBackend({
+                    path = resolved,
+                    section_mode = opts.section_mode
+                })
+            else
+                backend = opts.backend
+            end
+            return config_store:mount_storage({
+                id = opts.id or actor,
+                backend = backend,
+                prefixes = opts.prefixes or { 'ext.' .. scope_id },
+                key_mode = opts.key_mode or 'relative',
+                ignore_unknown = opts.ignore_unknown == true,
+                writable = opts.writable ~= false,
+                auto_load = opts.auto_load
+            })
+        end
         env.has = function (key)
             return config_store:has(key)
         end
@@ -331,8 +387,8 @@ local function config_package(config_store, static_exports, register_disposer)
         env.dirty_keys = function ()
             return config_store:dirty_keys()
         end
-        env.save = function ()
-            return config_store:save()
+        env.save = function (opts)
+            return config_store:save(opts)
         end
         env.discard_unsaved = function (opts)
             local merged = { actor = actor, source = 'reset' }
@@ -399,7 +455,7 @@ end
 --- the window policy.
 ---@class host.MpDefine: std.object
 ---@field session                          define.DefineSession
----@field on_sealed                        fun()?               called when the last `define_end` arrives
+---@field on_sealed                        fun()?                          called when the last `define_end` arrives
 ---@field player_store                     player.PlayerStore
 ---@field config_store                     config.ConfigStore
 ---@field protected _listening             boolean
@@ -408,7 +464,7 @@ end
 ---@field protected _shutdown              boolean
 ---@field protected _assembled             boolean
 ---@field protected _payload_disposer_mark integer?
----@field protected _payload_config_mark   integer?
+---@field protected _payload_config_mark   config._ConfigStoreTransaction?
 ---@overload fun(options: MpDefineOptions?): self
 local MpDefine = std.class.new('MpDefine')
 
@@ -447,15 +503,15 @@ function MpDefine:__init(options)
     self.session.on_payload_begin = function ()
         self._payload_disposer_mark = #self._disposers
         if not self.config_store:is_sealed() then
-            self._payload_config_mark = self.config_store.registry:begin_transaction()
+            self._payload_config_mark = self.config_store:begin_transaction()
         else
             self._payload_config_mark = nil
         end
     end
     self.session.on_payload_commit = function ()
-        local config_mark = self._payload_config_mark --[[@as integer?]]
+        local config_mark = self._payload_config_mark --[[@as config._ConfigStoreTransaction?]]
         if config_mark ~= nil and not self.config_store:is_sealed() then
-            self.config_store.registry:commit_transaction(config_mark)
+            self.config_store:commit_transaction(config_mark)
         end
         self._payload_disposer_mark = nil
         self._payload_config_mark = nil
@@ -466,9 +522,9 @@ function MpDefine:__init(options)
             self._disposers[index]()
             self._disposers[index] = nil
         end
-        local config_mark = self._payload_config_mark --[[@as integer?]]
+        local config_mark = self._payload_config_mark --[[@as config._ConfigStoreTransaction?]]
         if config_mark ~= nil and not self.config_store:is_sealed() then
-            self.config_store.registry:rollback_transaction(config_mark)
+            self.config_store:rollback_transaction(config_mark)
         end
         self._payload_disposer_mark = nil
         self._payload_config_mark = nil

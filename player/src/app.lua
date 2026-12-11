@@ -19,6 +19,9 @@ local visibility_mod = require 'player.src.auto_hide'
 local layout_widgets = require 'widgets'
 local player_context = require 'player.src.context'
 local player_theme_mod = require 'player.src.theme'
+local player_config_schema = require 'player.src.config_schema'
+local settings_panel_mod = require 'player.src.settings_panel'
+local config_scope_mod = require 'config.src.scope'
 local player_layout_mod = require 'player.src.layout'
 local visuals_mod = require 'player.src.visuals'
 local metadata_mod = require 'player.src.metadata'
@@ -40,6 +43,9 @@ local PlayerProvider = player_context.PlayerProvider
 local PlayerSelector = player_context.PlayerSelector
 local PlayerThemeData = player_theme_mod.PlayerThemeData
 local PlayerTheme = player_theme_mod.PlayerTheme
+local PlayerSettingsScope = settings_panel_mod.PlayerSettingsScope
+local ConfigScope = config_scope_mod.ConfigScope
+local ConfigWatch = config_scope_mod.ConfigWatch
 local PlayerLayout = player_layout_mod.PlayerLayout
 local idle_view = visuals_mod.idle_view
 local player_title = metadata_mod.title
@@ -52,6 +58,12 @@ local Stack = layout_widgets.Stack
 local LayoutScaleBox = layout_widgets.LayoutScaleBox
 
 local raise = std.raise
+local AUTO_HIDE_CONFIG_KEYS = {
+    'player.auto_hide.enabled', 'player.auto_hide.timeout', 'player.auto_hide.fade_duration',
+    'player.auto_hide.bottom_hover', 'player.auto_hide.hover_zone', 'player.auto_hide.top_hover',
+    'player.auto_hide.top_hover_zone', 'player.layout.scale'
+}
+
 ---@class mod.player.src.app
 local M = {}
 
@@ -193,25 +205,41 @@ end
 ---@param context BuildContext
 ---@return Widget?
 function Main:build(context)
+    local store = ConfigScope.maybe_of(context)
+    if store ~= nil and store:has('player.layout.scale') then
+        return ConfigWatch({
+            config_key = 'player.layout.scale',
+            builder = function (active_store)
+                return PlayerSelector({
+                    selector = main_fields,
+                    builder = function (_, snapshot, selected_context)
+                        return self:_build_shell(selected_context, snapshot, active_store)
+                    end
+                })
+            end
+        })
+    end
     return PlayerSelector({
         selector = main_fields,
         builder = function (_, snapshot, selected_context)
-            return self:_build_shell(selected_context, snapshot)
+            return self:_build_shell(selected_context, snapshot, nil)
         end
     })
 end
 
 ---@param context  BuildContext
 ---@param snapshot PlayerSnapshot?
+---@param store    config.ConfigStore?
 ---@return Widget
-function Main:_build_shell(context, snapshot)
+function Main:_build_shell(context, snapshot, store)
     local theme_scope = Theme.maybe_of(context)
     local theme = theme_scope and theme_scope.data or ThemeData()
     local player_theme_scope = PlayerTheme.maybe_of(context)
     local player_theme = player_theme_scope and player_theme_scope.data or PlayerThemeData()
     local actions = HostActions.maybe_of(context) or HostActions()
     local mode = self.window_top_bar or player_theme.window_top_bar
-    local scale = self.scale or theme.scale
+    local fallback_scale = self.scale or theme.scale
+    local scale = store ~= nil and player_config_schema.read_scale(store, fallback_scale) or fallback_scale
     return LayoutScaleBox(PlayerLayout({
         theme = player_theme,
         actions = actions,
@@ -341,11 +369,14 @@ function DefaultApp:child_widgets()
 end
 
 ---@class player.DefaultAppState: State
----@field main_controller AutoHideController
----@field main_entry      OverlayEntry
----@field extension_entry OverlayEntry
----@field window_entry    OverlayEntry
----@field default_main    Main
+---@field main_controller         AutoHideController
+---@field main_entry              OverlayEntry
+---@field extension_entry         OverlayEntry
+---@field window_entry            OverlayEntry
+---@field default_main            Main
+---@field private _settings_ctrl  PlayerSettingsController?
+---@field private _settings_unsub (fun(): boolean)?
+---@field private _settings_open  boolean
 ---@overload fun(): self
 local DefaultAppState = std.class.new('DefaultAppState', State)
 
@@ -356,6 +387,32 @@ function DefaultAppState:__init()
     self.extension_entry = nil
     self.window_entry = nil
     self.default_main = nil
+    self._settings_ctrl = nil
+    self._settings_unsub = nil
+    self._settings_open = false
+end
+
+---@param controller PlayerSettingsController?
+function DefaultAppState:_sync_settings_controller(controller)
+    if controller == self._settings_ctrl then
+        return
+    end
+    if self._settings_unsub ~= nil then
+        self._settings_unsub()
+        self._settings_unsub = nil
+    end
+    self._settings_ctrl = controller
+    self._settings_open = controller ~= nil and controller:is_open() or false
+    if controller ~= nil then
+        self._settings_unsub = controller:add_listener(function (opened)
+            if self._settings_open ~= opened then
+                self._settings_open = opened
+                if self.main_entry ~= nil then
+                    self.main_entry:mark_needs_build()
+                end
+            end
+        end)
+    end
 end
 
 function DefaultAppState:init_state()
@@ -377,63 +434,104 @@ function DefaultAppState:init_state()
             local theme_scope = Theme.maybe_of(context)
             local theme = theme_scope and theme_scope.data or ThemeData()
             local main_scale = std.isinstance(main, Main) and (main.scale or theme.scale) or 1
-            local hover_zone = current_app.auto_hide_hover_zone * main_scale
-            local top_hover_zone = current_app.auto_hide_top_hover_zone * main_scale
-            ---@param top_enabled boolean
+            local config_store = ConfigScope.maybe_of(context)
+            ---@type player.AutoHideConfigValues
+            local fallback_auto_hide = {
+                enabled = current_app.auto_hide_enabled,
+                timeout = current_app.auto_hide_timeout,
+                fade_duration = current_app.auto_hide_fade_duration,
+                bottom_hover = current_app.auto_hide_bottom_hover,
+                hover_zone = current_app.auto_hide_hover_zone,
+                top_hover = current_app.auto_hide_top_hover,
+                top_hover_zone = current_app.auto_hide_top_hover_zone
+            }
+            ---@param top_enabled  boolean
+            ---@param active_store config.ConfigStore?
             ---@return AutoHide
-            local function build_auto_hide(top_enabled)
+            local function build_auto_hide(top_enabled, active_store)
+                local values = active_store ~= nil
+                    and player_config_schema.read_auto_hide(active_store, fallback_auto_hide)
+                    or fallback_auto_hide
+                local active_scale = active_store ~= nil and player_config_schema.read_scale(active_store, main_scale)
+                    or main_scale
                 return AutoHide({
                     controller = self.main_controller,
-                    timeout = current_app.auto_hide_timeout,
-                    enabled = current_app.auto_hide_enabled,
-                    fade_duration = current_app.auto_hide_fade_duration,
-                    bottom_hover = current_app.auto_hide_bottom_hover,
-                    hover_zone = hover_zone,
-                    top_hover = current_app.auto_hide_top_hover,
+                    timeout = values.timeout,
+                    enabled = values.enabled and not self._settings_open,
+                    fade_duration = values.fade_duration,
+                    bottom_hover = values.bottom_hover,
+                    hover_zone = values.hover_zone * active_scale,
+                    top_hover = values.top_hover,
                     top_hover_enabled = top_enabled,
-                    top_hover_zone = top_hover_zone,
+                    top_hover_zone = values.top_hover_zone * active_scale,
                     child = main
                 })
             end
-            local idle_layer = PlayerSelector({
-                selector = is_idle_active,
-                builder = function (idle, _, selected_context)
-                    if idle ~= true then
-                        return SizedBox.shrink()
+            ---@param active_store config.ConfigStore?
+            ---@return Widget
+            local function build_idle(active_store)
+                return PlayerSelector({
+                    selector = is_idle_active,
+                    builder = function (idle, _, selected_context)
+                        if idle ~= true then
+                            return SizedBox.shrink()
+                        end
+                        local active_theme_scope = Theme.maybe_of(selected_context)
+                        local active_theme = active_theme_scope and active_theme_scope.data or ThemeData()
+                        local active_player_theme_scope = PlayerTheme.maybe_of(selected_context)
+                        local active_player_theme = active_player_theme_scope and active_player_theme_scope.data
+                            or PlayerThemeData()
+                        local fallback_idle_scale = std.isinstance(main, Main) and (main.scale or active_theme.scale)
+                            or active_theme.scale
+                        local idle_scale = active_store ~= nil
+                            and player_config_schema.read_scale(active_store, fallback_idle_scale)
+                            or fallback_idle_scale
+                        return LayoutScaleBox(idle_view(active_player_theme), {
+                            scale = Size(idle_scale, idle_scale),
+                            alignment = Offset(0.5, 0.5),
+                            clip = true
+                        })
                     end
-                    local active_theme_scope = Theme.maybe_of(selected_context)
-                    local active_theme = active_theme_scope and active_theme_scope.data or ThemeData()
-                    local active_player_theme_scope = PlayerTheme.maybe_of(selected_context)
-                    local active_player_theme = active_player_theme_scope and active_player_theme_scope.data
-                        or PlayerThemeData()
-                    local idle_scale = std.isinstance(main, Main) and (main.scale or active_theme.scale)
-                        or active_theme.scale
-                    return LayoutScaleBox(idle_view(active_player_theme), {
-                        scale = Size(idle_scale, idle_scale),
-                        alignment = Offset(0.5, 0.5),
-                        clip = true
-                    })
-                end
-            })
+                })
+            end
+            local idle_layer = config_store ~= nil and config_store:has('player.layout.scale') and ConfigWatch({
+                    config_key = 'player.layout.scale',
+                    builder = function (active_store)
+                        return build_idle(active_store)
+                    end
+                }) or build_idle(nil)
             local explicit_top = current_app.auto_hide_top_hover_enabled
-            local auto_hide_layer
-            if explicit_top ~= nil then
-                auto_hide_layer = build_auto_hide(explicit_top)
-            else
-                local player_theme_scope = PlayerTheme.maybe_of(context)
+            ---@param active_store   config.ConfigStore?
+            ---@param active_context BuildContext
+            ---@return Widget
+            local function build_auto_hide_layer(active_store, active_context)
+                if explicit_top ~= nil then
+                    return build_auto_hide(explicit_top, active_store)
+                end
+                local player_theme_scope = PlayerTheme.maybe_of(active_context)
                 local player_theme = player_theme_scope and player_theme_scope.data or PlayerThemeData()
                 local mode = std.isinstance(main, Main) and main.window_top_bar or player_theme.window_top_bar
                 mode = mode or 'auto'
                 if mode == 'yes' or mode == 'no' then
-                    auto_hide_layer = build_auto_hide(mode == 'yes')
-                else
-                    auto_hide_layer = PlayerSelector({
-                        selector = top_hover_enabled,
-                        builder = function (visible)
-                            return build_auto_hide(visible ~= false)
-                        end
-                    })
+                    return build_auto_hide(mode == 'yes', active_store)
                 end
+                return PlayerSelector({
+                    selector = top_hover_enabled,
+                    builder = function (visible)
+                        return build_auto_hide(visible ~= false, active_store)
+                    end
+                })
+            end
+            local auto_hide_layer
+            if config_store ~= nil and config_store:has('player.auto_hide.enabled') then
+                auto_hide_layer = ConfigWatch({
+                    keys = AUTO_HIDE_CONFIG_KEYS,
+                    builder = function (active_store, _, watch_context)
+                        return build_auto_hide_layer(active_store, watch_context)
+                    end
+                })
+            else
+                auto_hide_layer = build_auto_hide_layer(nil, context)
             end
             return Stack({
                 children = {
@@ -470,8 +568,18 @@ function DefaultAppState:did_update_widget(old_widget)
     end
 end
 
+function DefaultAppState:dispose()
+    if self._settings_unsub ~= nil then
+        self._settings_unsub()
+        self._settings_unsub = nil
+    end
+    self._settings_ctrl = nil
+end
+
+---@param context BuildContext
 ---@return Widget?
-function DefaultAppState:build()
+function DefaultAppState:build(context)
+    self:_sync_settings_controller(PlayerSettingsScope.maybe_of(context))
     return Theatre({
         initial_entries = {
             self.extension_entry,

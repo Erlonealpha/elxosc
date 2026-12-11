@@ -142,6 +142,7 @@ function PlayerLayout:build(context)
         info_button = self.theme.info_button,
         screenshot_button = self.theme.screenshot_button,
         download_button = self.theme.download_button,
+        settings_button = self.theme.settings_button and self.actions:has('open_settings'),
         volume_control = self.theme.volume_control,
         show_title = self.theme.show_title,
         show_description = self.theme.show_description,

@@ -45,8 +45,13 @@ local function submit_playback_command(command)
     end)
 end
 
+---@class host._MpvActionsDefaultOptions
+---@field player_context?      MpPlayerContext
+---@field timeline_async_seek? boolean
+---@field open_settings?       fun()
+
+---@param options? _MpvActionsDefaultOptions
 ---@return player.HostActions
----@param options? { player_context: MpPlayerContext?, timeline_async_seek: boolean? }
 function M.default(options)
     options = options or {}
     local player_context = options.player_context
@@ -206,6 +211,7 @@ function M.default(options)
         show_stats = function ()
             mp.commandv('script-binding', 'stats/display-stats-toggle')
         end,
+        open_settings = options.open_settings,
         show_message = function (message, duration)
             if duration == nil then
                 mp.commandv('show-text', message)

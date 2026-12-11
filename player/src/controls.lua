@@ -1198,6 +1198,14 @@ local function default_controller(theme, actions, snapshot, title, layout_geomet
             enabled = actions:has('download') and is_url and download_available,
             tooltip = download_tooltip,
             disabled_tooltip = download_tooltip
+        },
+        {
+            name = 'settings',
+            action = 'open_settings',
+            icon = 'settings',
+            enabled = actions:has('open_settings'),
+            tooltip = 'Settings',
+            disabled_tooltip = 'Settings unavailable'
         }
     }
     for _, item in ipairs(right_icons) do

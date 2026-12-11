@@ -417,3 +417,224 @@ F.test('listener re-entrancy drains iteratively and catches infinite loops', fun
     end, 're-entrancy', 'infinite re-entrant loop caught')
     loop_sub:dispose()
 end)
+
+F.section('config core: namespace/name/alias separation and storage routing')
+
+F.test('ConfigItem separates namespace, name, key, aliases, and optional storage cleanly', function ()
+    local from_ns = ConfigItem({
+        namespace = 'player.layout',
+        name = 'scale',
+        type = 'number',
+        default = 1.0,
+        aliases = { 'old-scale', 'elxosc-scale' },
+        storage = 'custom_slot'
+    })
+    F.eq(from_ns.key, 'player.layout.scale', 'canonical key derived from namespace + name')
+    F.eq(from_ns.namespace, 'player.layout', 'namespace preserved')
+    F.eq(from_ns.name, 'scale', 'name preserved')
+    F.eq(#from_ns.aliases, 2, 'aliases field exposed')
+    F.eq(from_ns.aliases[1], 'old-scale', 'first alias preserved')
+    F.eq(from_ns.storage, 'custom_slot', 'explicit storage preserved')
+
+    local matching_key = ConfigItem({
+        namespace = 'mpv',
+        name = 'volume',
+        key = 'mpv.volume',
+        type = 'number',
+        default = 100
+    })
+    F.eq(matching_key.key, 'mpv.volume', 'explicit matching key accepted')
+
+    local from_key = ConfigItem({ key = 'player.audio.mute', type = 'boolean', default = false })
+    F.eq(from_key.namespace, 'player.audio', 'key-only registration splits namespace at last dot')
+    F.eq(from_key.name, 'mute', 'key-only registration splits local name')
+
+    local root_key = ConfigItem({ key = 'volume', type = 'number', default = 80 })
+    F.eq(root_key.namespace, '', 'single-segment key has empty namespace')
+    F.eq(root_key.name, 'volume', 'single-segment key name equals key')
+
+    F.raises(function ()
+        ConfigItem({ namespace = 'mpv', name = 'volume', key = 'other.volume', type = 'number', default = 100 })
+    end, 'does not match', 'mismatched key vs namespace+name rejected')
+    F.raises(function ()
+        ConfigItem({ namespace = 'mpv', name = 'bad.name', type = 'number', default = 100 })
+    end, 'invalid config name', 'dotted name rejected')
+    F.raises(function ()
+        ConfigItem({ namespace = 'mpv', type = 'number', default = 100 })
+    end, 'invalid config name', 'namespace without name rejected')
+    F.raises(function ()
+        ConfigItem({ key = 'player.x', type = 'number', default = 1, storage = '' })
+    end, 'storage', 'empty storage rejected')
+end)
+
+F.test('ConfigStore routes by longest prefix, explicit storage, key_mode, and per-slot pending_raw', function ()
+    local default_backend = MemoryBackend({ initial = { ['player.scale'] = '1.25', ['unknown.default'] = '1' } })
+    local mpv_backend = MemoryBackend({ initial = { volume = '75', hwdec = 'auto', ['unregistered-mpv'] = 'yes' } })
+    local ext_backend = MemoryBackend({ initial = { ['ui.zoom'] = '1.5', enabled = 'yes' } })
+    local nested_backend = MemoryBackend({ initial = { accent = '#00FF88' } })
+
+    local diagnostics = {}
+    local store = ConfigStore({
+        backend = default_backend,
+        on_diagnostic = function (diag)
+            diagnostics[#diagnostics + 1] = diag
+        end
+    })
+    store:load_backend({ silent = true })
+
+    store:mount_storage({
+        id = 'mpv',
+        backend = mpv_backend,
+        prefixes = { 'mpv' },
+        key_mode = 'relative',
+        ignore_unknown = true
+    })
+    store:mount_storage({
+        id = 'ext:foo',
+        backend = ext_backend,
+        prefixes = { 'ext.foo' },
+        key_mode = 'relative'
+    })
+    store:mount_storage({
+        id = 'ext:foo:theme',
+        backend = nested_backend,
+        prefixes = { 'ext.foo.theme' },
+        key_mode = 'relative'
+    })
+
+    store.registry:register({ key = 'player.scale', type = 'number', default = 1.0 })
+    store.registry:register({ namespace = 'mpv', name = 'volume', type = 'number', default = 100 })
+    store.registry:register({ namespace = 'ext.foo', name = 'enabled', type = 'boolean', default = false })
+    store.registry:register({ namespace = 'ext.foo.ui', name = 'zoom', type = 'number', default = 1.0 })
+    store.registry:register({ namespace = 'ext.foo.theme', name = 'accent', type = 'color', default = '#FFFFFF' })
+    store.registry:register({ key = 'ext.foobar.flag', type = 'boolean', default = false })
+    store.registry:register({
+        namespace = 'player',
+        name = 'pinned_hwdec',
+        type = 'string',
+        default = 'no',
+        storage = 'mpv',
+        alias = 'hwdec'
+    })
+
+    store:seal({ silent = true })
+
+    F.eq(store:get('player.scale'), 1.25, 'default slot resolved')
+    F.eq(store:get('mpv.volume'), 75, 'mpv relative slot resolved pending key')
+    F.eq(store:get('ext.foo.enabled'), true, 'ext.foo relative single-segment resolved')
+    F.eq(store:get('ext.foo.ui.zoom'), 1.5, 'ext.foo relative nested path resolved')
+    F.eq(store:get('ext.foo.theme.accent'), '#00FF88', 'longest prefix ext.foo.theme beats ext.foo')
+    F.eq(store:get('player.pinned_hwdec'), 'auto', 'explicit storage override resolves alias in mpv slot')
+
+    local foobar_mount = store:resolve_storage('ext.foobar.flag')
+    F.eq(foobar_mount and foobar_mount.id, 'default', 'ext.foo prefix does not match ext.foobar')
+    F.eq(store:inspect('ext.foo.theme.accent').storage_id, 'ext:foo:theme', 'inspect exposes storage_id')
+
+    -- Only unknown.default should warn; unregistered-mpv is ignored because mpv has ignore_unknown = true.
+    F.eq(#diagnostics, 1, 'only non-ignored storage emits unknown_key warning')
+    F.eq(diagnostics[1].code, 'unknown_key', 'unknown_key code')
+    F.eq(diagnostics[1].key, 'unknown.default', 'unknown key from default slot')
+    F.eq(diagnostics[1].storage_id, 'default', 'diagnostic carries storage_id')
+
+    -- On-demand save only touches dirty backends
+    store:set('mpv.volume', 60, { actor = 'user_ui', source = 'user_ui' })
+    local ok, err = store:save()
+    F.eq(ok, true, 'save succeeds: ' .. tostring(err))
+    F.eq(mpv_backend.save_count, 1, 'dirty mpv backend saved')
+    F.eq(default_backend.save_count, 0, 'clean default backend not touched')
+    F.eq(ext_backend.save_count, 0, 'clean ext backend not touched')
+    F.eq(mpv_backend:snapshot().volume, '60', 'mpv relative key written without prefix')
+
+    -- Targeted save by storage and prefix
+    store:set('player.scale', 1.5, { actor = 'user_ui', source = 'user_ui' })
+    store:set('ext.foo.ui.zoom', 2.0, { actor = 'user_ui', source = 'user_ui' })
+    ok = store:save({ storage = 'ext:foo' })
+    F.eq(ok, true, 'targeted storage save succeeds')
+    F.eq(ext_backend:snapshot()['ui.zoom'], '2', 'ext.foo nested relative key saved')
+    F.eq(store:is_key_dirty('ext.foo.ui.zoom'), false, 'ext.foo key clean after targeted save')
+    F.eq(store:is_key_dirty('player.scale'), true, 'untargeted default key remains dirty')
+
+    ok = store:save({ prefix = 'player' })
+    F.eq(ok, true, 'targeted prefix save succeeds')
+    F.eq(default_backend:snapshot()['player.scale'], '1.5', 'prefix save persisted default key')
+    F.eq(store:is_dirty(), false, 'all keys clean')
+end)
+
+F.test('ConfigStore handles name collisions, partial failures, readonly mounts, and rollback', function ()
+    -- Name-mode collision detection at seal
+    local name_store = ConfigStore()
+    name_store:mount_storage({
+        id = 'flat_names',
+        backend = MemoryBackend(),
+        prefixes = { 'ext.a', 'ext.b' },
+        key_mode = 'name'
+    })
+    name_store.registry:register({ namespace = 'ext.a', name = 'scale', type = 'number', default = 1 })
+    name_store.registry:register({ namespace = 'ext.b', name = 'scale', type = 'number', default = 2 })
+    F.raises(function ()
+        name_store:seal()
+    end, 'collision', 'key_mode=name collision raises on seal')
+
+    -- Partial failure atomicity & readonly mount & custom plain-table backend
+    local good_backend = MemoryBackend()
+    local bad_backend = MemoryBackend({ fail_save = 'disk full' })
+    local custom_saved = {}
+    local custom_backend = {
+        load = function ()
+            return { custom_flag = 'yes' }, {}
+        end,
+        save = function (_, payload)
+            for key, val in pairs(payload.dirty_formatted) do
+                custom_saved[key] = val
+            end
+            return true, nil
+        end
+    }
+
+    local store = ConfigStore({ backend = good_backend })
+    store:mount_storage({ id = 'bad', backend = bad_backend, prefixes = { 'bad' }, key_mode = 'relative' })
+    store:mount_storage({ id = 'ro', backend = MemoryBackend(), prefixes = { 'ro' }, writable = false })
+    store:mount_storage({ id = 'custom', backend = custom_backend, prefixes = { 'custom' }, key_mode = 'name' })
+
+    store.registry:register({ key = 'core.a', type = 'number', default = 1 })
+    store.registry:register({ namespace = 'bad', name = 'x', type = 'number', default = 1 })
+    store.registry:register({ namespace = 'ro', name = 'y', type = 'number', default = 1 })
+    store.registry:register({ namespace = 'custom', name = 'custom_flag', type = 'boolean', default = false })
+    store:seal({ silent = true })
+
+    F.eq(store:get('custom.custom_flag'), true, 'plain-table custom backend loaded')
+    store:set('core.a', 2, { actor = 'user_ui' })
+    store:set('bad.x', 9, { actor = 'user_ui' })
+    store:set('custom.custom_flag', false, { actor = 'user_ui' })
+
+    local ok, err, errors = store:save()
+    F.eq(ok, false, 'partial save returns ok = false')
+    F.ok(tostring(err):find('disk full', 1, true) ~= nil, 'first error surfaced')
+    F.eq(errors and errors.bad, 'disk full', 'per-storage error map reports failed backend')
+    F.eq(store:is_key_dirty('core.a'), false, 'successful default backend committed cleanly')
+    F.eq(store:is_key_dirty('custom.custom_flag'), false, 'successful custom backend committed cleanly')
+    F.eq(custom_saved.custom_flag, 'no', 'custom backend received name-mode key')
+    F.eq(store:is_key_dirty('bad.x'), true, 'failed backend key remains dirty')
+
+    store:set('ro.y', 5, { actor = 'user_ui' })
+    local ro_ok, ro_err = store:save({ storage = 'ro' })
+    F.eq(ro_ok, false, 'explicit save to read-only mount fails')
+    F.ok(tostring(ro_err):find('read-only', 1, true) ~= nil, 'read-only error message')
+    F.eq(store:is_key_dirty('ro.y'), true, 'read-only key remains dirty')
+
+    -- Transaction rollback unmounts storage + clears pending_raw + restores file layer
+    local tx_store = ConfigStore()
+    tx_store.registry:register({ key = 'core.keep', type = 'number', default = 1 })
+    local tx = tx_store:begin_transaction()
+    tx_store:mount_storage({
+        id = 'temp_slot',
+        backend = MemoryBackend({ initial = { v = '42' } }),
+        prefixes = { 'ext.temp' },
+        key_mode = 'relative'
+    })
+    tx_store.registry:register({ namespace = 'ext.temp', name = 'v', type = 'number', default = 0 })
+    tx_store:rollback_transaction(tx)
+    F.eq(tx_store:get_storage('temp_slot'), nil, 'rolled back storage unmounted')
+    F.eq(tx_store:has('ext.temp.v'), false, 'rolled back item removed')
+    F.eq(tx_store.registry:pending_count('temp_slot'), 0, 'rolled back pending_raw cleared')
+end)

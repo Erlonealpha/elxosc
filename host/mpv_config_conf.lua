@@ -26,6 +26,29 @@ local M = {}
 
 local UTF8_BOM = '\239\187\191'
 
+---@alias host.ConfSectionMode 'flat' | 'top_level'
+
+---@class host._ConfParseOptions
+---@field section_mode? ConfSectionMode
+
+---@param section_mode any
+---@return ConfSectionMode
+local function validate_section_mode(section_mode)
+    if section_mode == nil then
+        return 'flat'
+    end
+    if section_mode ~= 'flat' and section_mode ~= 'top_level' then
+        raise(std.ValueError(format("unsupported .conf section_mode '%s'", tostring(section_mode))))
+    end
+    return section_mode
+end
+
+---@param trimmed_line string
+---@return boolean
+local function is_section_header(trimmed_line)
+    return trimmed_line:match('^%[.+%]$') ~= nil
+end
+
 ---@param text string
 ---@return string
 local function trim(text)
@@ -108,12 +131,14 @@ local function split_lines(content)
 end
 
 ---@param content string
+---@param options _ConfParseOptions?
 ---@return table<string, string> raw_map
 ---@return ConfigDiagnostic[] diagnostics
-function M.parse_conf(content)
+function M.parse_conf(content, options)
     if type(content) ~= 'string' then
         raise(std.TypeError('parse_conf expects a string'))
     end
+    local section_mode = validate_section_mode(options and options.section_mode or nil)
     if content:sub(1, 3) == UTF8_BOM then
         content = content:sub(4)
     end
@@ -123,14 +148,19 @@ function M.parse_conf(content)
     for line_index, line in ipairs(lines) do
         local trimmed_line = trim(line)
         if trimmed_line ~= '' and trimmed_line:sub(1, 1) ~= '#' then
+            if section_mode == 'top_level' and is_section_header(trimmed_line) then
+                break
+            end
             local eq_pos = line:find('=', 1, true)
             if eq_pos == nil then
-                diagnostics[#diagnostics + 1] = {
-                    level = 'warn',
-                    code = 'malformed_line',
-                    line = line_index,
-                    message = format('ignoring malformed .conf line %d (missing "=")', line_index)
-                }
+                if section_mode == 'flat' then
+                    diagnostics[#diagnostics + 1] = {
+                        level = 'warn',
+                        code = 'malformed_line',
+                        line = line_index,
+                        message = format('ignoring malformed .conf line %d (missing "=")', line_index)
+                    }
+                end
             else
                 local key = trim(line:sub(1, eq_pos - 1))
                 if key == '' then
@@ -152,8 +182,10 @@ end
 
 ---@param original_content string?
 ---@param payload          ConfigSavePayload
+---@param options          _ConfParseOptions?
 ---@return string
-function M.update_conf(original_content, payload)
+function M.update_conf(original_content, payload, options)
+    local section_mode = validate_section_mode(options and options.section_mode or nil)
     local content = original_content or ''
     local has_bom = content:sub(1, 3) == UTF8_BOM
     if has_bom then
@@ -194,43 +226,68 @@ function M.update_conf(original_content, payload)
 
     local written_canonical = {}
     local output_lines = {}
+    local in_section = false
+    local appended = false
+
+    local function flush_pending_append()
+        if appended then
+            return
+        end
+        appended = true
+        local append_keys = {}
+        for canonical in pairs(pending_append) do
+            append_keys[#append_keys + 1] = canonical
+        end
+        table.sort(append_keys)
+        for _, canonical in ipairs(append_keys) do
+            output_lines[#output_lines + 1] = canonical .. '=' .. pending_append[canonical]
+        end
+    end
 
     for _, line in ipairs(lines) do
-        local trimmed_line = trim(line)
-        if trimmed_line == '' or trimmed_line:sub(1, 1) == '#' then
+        if in_section then
             output_lines[#output_lines + 1] = line
         else
-            local eq_pos = line:find('=', 1, true)
-            if eq_pos == nil then
+            local trimmed_line = trim(line)
+            if section_mode == 'top_level' and is_section_header(trimmed_line) then
+                local trailing_blanks = {}
+                while #output_lines > 0 and trim(output_lines[#output_lines]) == '' do
+                    trailing_blanks[#trailing_blanks + 1] = table.remove(output_lines)
+                end
+                flush_pending_append()
+                for index = #trailing_blanks, 1, -1 do
+                    output_lines[#output_lines + 1] = trailing_blanks[index]
+                end
+                output_lines[#output_lines + 1] = line
+                in_section = true
+            elseif trimmed_line == '' or trimmed_line:sub(1, 1) == '#' then
                 output_lines[#output_lines + 1] = line
             else
-                local lhs = line:sub(1, eq_pos - 1)
-                local key = trim(lhs)
-                local action = key_actions[key]
-                if action == nil then
+                local eq_pos = line:find('=', 1, true)
+                if eq_pos == nil then
                     output_lines[#output_lines + 1] = line
-                elseif action.action == 'remove' then
-                    -- drop removed key line
-                elseif action.action == 'set' then
-                    if not written_canonical[action.canonical] then
-                        local indent = lhs:match('^(%s*)') or ''
-                        output_lines[#output_lines + 1] = indent .. key .. '=' .. action.formatted
-                        written_canonical[action.canonical] = true
-                        pending_append[action.canonical] = nil
+                else
+                    local lhs = line:sub(1, eq_pos - 1)
+                    local key = trim(lhs)
+                    local action = key_actions[key]
+                    if action == nil then
+                        output_lines[#output_lines + 1] = line
+                    elseif action.action == 'remove' then
+                        -- drop removed key line
+                    elseif action.action == 'set' then
+                        if not written_canonical[action.canonical] then
+                            local indent = lhs:match('^(%s*)') or ''
+                            output_lines[#output_lines + 1] = indent .. key .. '=' .. action.formatted
+                            written_canonical[action.canonical] = true
+                            pending_append[action.canonical] = nil
+                        end
                     end
                 end
             end
         end
     end
 
-    local append_keys = {}
-    for canonical in pairs(pending_append) do
-        append_keys[#append_keys + 1] = canonical
-    end
-    table.sort(append_keys)
-    for _, canonical in ipairs(append_keys) do
-        output_lines[#output_lines + 1] = canonical .. '=' .. pending_append[canonical]
-    end
+    flush_pending_append()
 
     if #output_lines == 0 then
         return ''
@@ -243,10 +300,12 @@ function M.update_conf(original_content, payload)
 end
 
 ---@class host._ConfBackendOptions
----@field path string
+---@field path          string
+---@field section_mode? ConfSectionMode
 
 ---@class host.ConfBackend: ConfigBackend
----@field path string
+---@field path         string
+---@field section_mode ConfSectionMode
 ---@overload fun(options: _ConfBackendOptions): self
 local ConfBackend = std.class.new('ConfBackend', ConfigBackend)
 
@@ -256,6 +315,7 @@ function ConfBackend:__init(options)
         raise(std.ValueError('ConfBackend expects options.path as a non-empty string'))
     end
     self.path = options.path
+    self.section_mode = validate_section_mode(options.section_mode)
 end
 
 ---@return table<string, string> raw_map
@@ -276,7 +336,7 @@ function ConfBackend:load()
                 }
             }
     end
-    return M.parse_conf(content)
+    return M.parse_conf(content, { section_mode = self.section_mode })
 end
 
 ---@param payload ConfigSavePayload
@@ -296,7 +356,7 @@ function ConfBackend:save(payload)
         end
     end
 
-    local rendered = M.update_conf(existing, payload)
+    local rendered = M.update_conf(existing, payload, { section_mode = self.section_mode })
     local tmp_path = self.path .. '.tmp'
     local write_handle, open_err = io.open(tmp_path, 'wb')
     if write_handle == nil then

@@ -24,6 +24,16 @@ local M = {}
 ---@class config._ConfigRegisterOptions
 ---@field owner? string
 
+---@alias config.ConfigRawResolver fun(raw_key: string): ConfigItem?, string?, boolean
+
+---@class config._StorageSealSpec
+---@field id              string
+---@field resolve         ConfigRawResolver
+---@field ignore_unknown? boolean
+
+---@class config._RegistrySealOptions
+---@field storage_specs? _StorageSealSpec[]
+
 ---@alias config.ConfigItemSpec _ConfigItemOptions | ConfigItem
 
 ---@param key    string
@@ -51,12 +61,13 @@ local function sorted_keys(map)
 end
 
 ---@class config.ConfigRegistry: std.object
----@field private _sealed      boolean
----@field private _items       table<string, ConfigItem>
----@field private _aliases     table<string, string>
----@field private _order       string[]
----@field private _order_index table<string, integer>
----@field private _pending_raw table<ConfigLayer, table<string, string>>
+---@field private _sealed              boolean
+---@field private _items               table<string, ConfigItem>
+---@field private _aliases             table<string, string>
+---@field private _order               string[]
+---@field private _order_index         table<string, integer>
+---@field private _pending_file_slots  table<string, table<string, string>>
+---@field private _pending_script_opts table<string, string>
 ---@overload fun(): self
 local ConfigRegistry = std.class.new('ConfigRegistry')
 
@@ -66,7 +77,8 @@ function ConfigRegistry:__init()
     self._aliases = {}
     self._order = {}
     self._order_index = {}
-    self._pending_raw = { file = {}, script_opts = {} }
+    self._pending_file_slots = {}
+    self._pending_script_opts = {}
 end
 
 ---@return boolean
@@ -87,6 +99,7 @@ function ConfigRegistry:_build_item(spec, options)
                 owner = options.owner,
                 access = spec.access,
                 aliases = spec:get_aliases(),
+                storage = spec.storage,
                 integer = spec.integer,
                 min = spec.min,
                 max = spec.max,
@@ -283,22 +296,57 @@ function ConfigRegistry:list(prefix)
     return result
 end
 
+---@param storage_id string?
 ---@return integer
-function ConfigRegistry:pending_count()
+function ConfigRegistry:pending_count(storage_id)
+    if storage_id ~= nil then
+        local bucket = self._pending_file_slots[storage_id]
+        if bucket == nil then
+            return 0
+        end
+        local slot_total = 0
+        for _ in pairs(bucket) do
+            slot_total = slot_total + 1
+        end
+        return slot_total
+    end
     local total = 0
-    for _, bucket in pairs(self._pending_raw) do
+    for _, bucket in pairs(self._pending_file_slots) do
         for _ in pairs(bucket) do
             total = total + 1
         end
     end
+    for _ in pairs(self._pending_script_opts) do
+        total = total + 1
+    end
     return total
 end
 
----@param layer   ConfigLayer
----@param raw_map table<string, string>
+---@param storage_id string
+function ConfigRegistry:clear_storage_pending(storage_id)
+    self._pending_file_slots[storage_id] = nil
+end
+
+---@param raw_key string
+---@return ConfigItem? item
+---@return string? canonical_key
+---@return boolean is_canonical
+function ConfigRegistry:_default_resolver(raw_key)
+    local item, canonical = self:resolve(raw_key)
+    if item == nil or canonical == nil then
+        return nil, nil, false
+    end
+    return item, canonical, raw_key == canonical
+end
+
+---@param layer          ConfigLayer
+---@param raw_map        table<string, string>
+---@param storage_id     string?
+---@param resolver       ConfigRawResolver?
+---@param ignore_unknown boolean?
 ---@return table<string, ConfigValue> matched
 ---@return ConfigDiagnostic[] diagnostics
-function ConfigRegistry:_resolve_raw_bucket(layer, raw_map)
+function ConfigRegistry:_resolve_raw_bucket(layer, raw_map, storage_id, resolver, ignore_unknown)
     local matched = {}
     local matched_source = {}
     local diagnostics = {}
@@ -306,9 +354,13 @@ function ConfigRegistry:_resolve_raw_bucket(layer, raw_map)
 
     for _, raw_key in ipairs(raw_keys) do
         local raw_value = raw_map[raw_key]
-        local item, canonical = self:resolve(raw_key)
+        local item, canonical, is_canonical
+        if resolver ~= nil then
+            item, canonical, is_canonical = resolver(raw_key)
+        else
+            item, canonical, is_canonical = self:_default_resolver(raw_key)
+        end
         if item ~= nil and canonical ~= nil then
-            local is_canonical = raw_key == canonical
             local existing_source = matched_source[canonical]
             local should_apply = true
             if existing_source ~= nil then
@@ -320,6 +372,7 @@ function ConfigRegistry:_resolve_raw_bucket(layer, raw_map)
                         key = canonical,
                         raw_key = raw_key,
                         layer = layer,
+                        storage_id = storage_id,
                         message = format(
                             "config alias '%s' ignored because canonical key '%s' is also set in %s", raw_key, canonical,
                             layer
@@ -332,6 +385,7 @@ function ConfigRegistry:_resolve_raw_bucket(layer, raw_map)
                         key = canonical,
                         raw_key = raw_key,
                         layer = layer,
+                        storage_id = storage_id,
                         message = format("canonical key '%s' overrides alias entry in %s", canonical, layer)
                     }
                 end
@@ -348,6 +402,7 @@ function ConfigRegistry:_resolve_raw_bucket(layer, raw_map)
                         key = canonical,
                         raw_key = raw_key,
                         layer = layer,
+                        storage_id = storage_id,
                         message = format(
                             "ignoring invalid %s value for '%s' (%s): %s", layer, canonical, raw_key,
                             tostring(normalized)
@@ -356,16 +411,29 @@ function ConfigRegistry:_resolve_raw_bucket(layer, raw_map)
                 end
             end
         elseif self._sealed then
-            diagnostics[#diagnostics + 1] = {
-                level = 'warn',
-                code = 'unknown_key',
-                key = raw_key,
-                raw_key = raw_key,
-                layer = layer,
-                message = format("ignoring unknown config key '%s' in %s", raw_key, layer)
-            }
+            if not ignore_unknown then
+                diagnostics[#diagnostics + 1] = {
+                    level = 'warn',
+                    code = 'unknown_key',
+                    key = raw_key,
+                    raw_key = raw_key,
+                    layer = layer,
+                    storage_id = storage_id,
+                    message = format("ignoring unknown config key '%s' in %s", raw_key, layer)
+                }
+            end
         else
-            self._pending_raw[layer][raw_key] = tostring(raw_value)
+            if layer == 'file' then
+                local slot = storage_id or 'default'
+                local bucket = self._pending_file_slots[slot]
+                if bucket == nil then
+                    bucket = {}
+                    self._pending_file_slots[slot] = bucket
+                end
+                bucket[raw_key] = tostring(raw_value)
+            else
+                self._pending_script_opts[raw_key] = tostring(raw_value)
+            end
         end
     end
 
@@ -383,26 +451,80 @@ function ConfigRegistry:ingest_raw(layer, raw_map)
     if type(raw_map) ~= 'table' then
         raise(std.TypeError('ConfigRegistry:ingest_raw expects a raw key-value table'))
     end
-    return self:_resolve_raw_bucket(layer, raw_map)
+    local slot = layer == 'file' and 'default' or nil
+    return self:_resolve_raw_bucket(layer, raw_map, slot, nil, false)
 end
 
+---@param storage_id     string
+---@param raw_map        table<string, any>
+---@param resolver       ConfigRawResolver?
+---@param ignore_unknown boolean?
+---@return table<string, ConfigValue> matched
+---@return ConfigDiagnostic[] diagnostics
+function ConfigRegistry:ingest_storage_raw(storage_id, raw_map, resolver, ignore_unknown)
+    if type(storage_id) ~= 'string' or storage_id == '' then
+        raise(std.ValueError('ConfigRegistry:ingest_storage_raw expects a non-empty storage_id'))
+    end
+    if type(raw_map) ~= 'table' then
+        raise(std.TypeError('ConfigRegistry:ingest_storage_raw expects a raw key-value table'))
+    end
+    return self:_resolve_raw_bucket('file', raw_map, storage_id, resolver, ignore_unknown == true)
+end
+
+---@param options _RegistrySealOptions?
 ---@return table<ConfigLayer, table<string, ConfigValue>> resolved
 ---@return ConfigDiagnostic[] diagnostics
-function ConfigRegistry:seal()
+function ConfigRegistry:seal(options)
     if self._sealed then
         return { file = {}, script_opts = {} }, {}
     end
     self._sealed = true
-    local pending_file = self._pending_raw.file
-    local pending_script_opts = self._pending_raw.script_opts
-    self._pending_raw = { file = {}, script_opts = {} }
+    local pending_slots = self._pending_file_slots
+    local pending_script_opts = self._pending_script_opts
+    self._pending_file_slots = {}
+    self._pending_script_opts = {}
 
+    local file_matched = {}
     local diagnostics = {}
-    local file_matched, file_diags = self:_resolve_raw_bucket('file', pending_file)
-    for _, diag in ipairs(file_diags) do
-        diagnostics[#diagnostics + 1] = diag
+    local consumed_slots = {}
+    local storage_specs = options and options.storage_specs or nil
+
+    if storage_specs ~= nil then
+        for _, spec in ipairs(storage_specs) do
+            local bucket = pending_slots[spec.id]
+            consumed_slots[spec.id] = true
+            if bucket ~= nil then
+                local slot_matched, slot_diags = self:_resolve_raw_bucket(
+                    'file', bucket, spec.id, spec.resolve, spec.ignore_unknown == true
+                )
+                for key, value in pairs(slot_matched) do
+                    file_matched[key] = value
+                end
+                for _, diag in ipairs(slot_diags) do
+                    diagnostics[#diagnostics + 1] = diag
+                end
+            end
+        end
     end
-    local opts_matched, opts_diags = self:_resolve_raw_bucket('script_opts', pending_script_opts)
+
+    local remaining_slots = {}
+    for slot_id in pairs(pending_slots) do
+        if not consumed_slots[slot_id] then
+            remaining_slots[#remaining_slots + 1] = slot_id
+        end
+    end
+    table.sort(remaining_slots)
+    for _, slot_id in ipairs(remaining_slots) do
+        local slot_matched, slot_diags = self:_resolve_raw_bucket('file', pending_slots[slot_id], slot_id, nil, false)
+        for key, value in pairs(slot_matched) do
+            file_matched[key] = value
+        end
+        for _, diag in ipairs(slot_diags) do
+            diagnostics[#diagnostics + 1] = diag
+        end
+    end
+
+    local opts_matched, opts_diags = self:_resolve_raw_bucket('script_opts', pending_script_opts, nil, nil, false)
     for _, diag in ipairs(opts_diags) do
         diagnostics[#diagnostics + 1] = diag
     end

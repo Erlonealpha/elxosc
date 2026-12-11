@@ -44,12 +44,23 @@ App 为文本服务持有隐藏测量实例，字体或 viewport 变化时替换
 [宿主 facade](details/DEFINE.md#宿主包与订阅)
 
 `host/mpv_config.lua` 与 `host/mpv_config_conf.lua` 协调三层配置系统的宿主生命周期：
-Define 窗口开启前加载 `script-opts/elxosc.conf`（`file` 层）与仅限 `elxosc.`/`elxosc-`
-前缀或已注册 `alias` 的 `options/script-opts`（`script_opts` 层），暂存未匹配原始键值；
-Define 窗口内扩展通过 scoped `config` facade 注册 Schema（失败随 payload 事务回滚，
-订阅纳入 `MpDefine` disposer）；封存点同步封存 `ConfigRegistry`（之后禁止动态注册），
-解析暂存项并对残留未知键输出警告日志。持久化仅由显式 `save()` 写回 `.conf` 并保留注释、
-空行与原有顺序。
+启动入口先注册内置 `core.*`/`player.*` Schema，随后在 Define 窗口开启前加载默认
+`script-opts/elxosc.conf`（`file` 层）与仅限 `elxosc.`/`elxosc-` 前缀或已注册 `alias`
+（如 `elxosc-timeline-async-seek`）的 `options/script-opts`（`script_opts` 层），按存储槽
+隔离暂存未匹配原始键值。`ConfigStore` 支持零路径范围级多后端挂载（最长前缀匹配、
+`key_mode = 'full' | 'relative' | 'name'`、`ignore_unknown`、`writable` 与单项 `storage`
+覆盖）；`ConfBackend` 的 `section_mode = 'top_level'` 保证安全双向读写 `mpv.conf` /
+`mpvnet.conf` 顶层键值而不破坏 `[profile]` 段落与未触碰行。
+Define 窗口内扩展可通过 scoped `config` facade 调用 `register` / `use_storage`（支持
+`preset = 'script_opts'`、任意 `path` 与自定义后端；失败随 payload 事务一并回滚，订阅纳入
+`MpDefine` disposer）；封存点同步封存挂载表与 `ConfigRegistry`（之后禁止动态注册与新挂载），
+解析各槽暂存项并对非忽略槽的残留未知键输出警告。持久化仅由显式 `save(options?)` 按需或按
+范围分发写回，多后端部分失败时仅提交成功槽位并保留失败槽脏态。
+
+`host/mpv_player_app.lua` 监听 `player.timeline.async_seek` 热更新 `HostActions`，并在存在
+`config_store` 时自动注册 `elxosc-settings` / `elxosc-settings-open` /
+`elxosc-settings-close` / `elxosc-settings-toggle` 脚本消息、同步
+`user-data/elxosc-settings-open` 状态并在退出时清理全部消息与订阅。
 
 ## 多层 overlay
 

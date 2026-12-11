@@ -21,7 +21,6 @@ local type = type
 local format = string.format
 local raise = std.raise
 local ConfigRegistry = registry_mod.ConfigRegistry
-local ConfigBackend = backend_mod.ConfigBackend
 local matches_prefix = registry_mod.matches_prefix
 local can_write = schema_mod.can_write
 
@@ -29,6 +28,39 @@ local can_write = schema_mod.can_write
 local M = {}
 
 local MAX_DISPATCH_PASSES = 64
+
+---@alias config.ConfigKeyMode 'full' | 'relative' | 'name'
+
+---@type table<ConfigKeyMode, true>
+local KEY_MODES = { full = true, relative = true, name = true }
+
+---@class config._StorageMountOptions
+---@field id              string
+---@field backend         ConfigBackendSpec
+---@field prefixes?       string[]
+---@field key_mode?       ConfigKeyMode
+---@field ignore_unknown? boolean
+---@field writable?       boolean
+---@field auto_load?      boolean
+
+---@class config.StorageMount
+---@field id             string
+---@field backend        ConfigBackendSpec
+---@field prefixes       string[]
+---@field key_mode       ConfigKeyMode
+---@field ignore_unknown boolean
+---@field writable       boolean
+---@field loaded         boolean
+
+---@class config._ConfigSaveOptions
+---@field storage? string
+---@field prefix?  string
+
+---@class config._ConfigStoreTransaction
+---@field registry_mark  integer
+---@field storage_mark   integer
+---@field file_layer     table<string, ConfigValue>
+---@field persisted_file table<string, ConfigValue>
 
 ---@class config.ConfigChangeEvent
 ---@field key               string
@@ -53,11 +85,12 @@ local MAX_DISPATCH_PASSES = 64
 ---@field default         ConfigValue
 ---@field layers          table<ConfigLayer, ConfigValue?>
 ---@field dirty           boolean
+---@field storage_id?     string
 ---@field item            ConfigItem
 
 ---@class config._ConfigStoreOptions
 ---@field registry?      ConfigRegistry
----@field backend?       ConfigBackend
+---@field backend?       ConfigBackendSpec
 ---@field on_diagnostic? fun(diagnostic: ConfigDiagnostic)
 
 ---@class config._ConfigWriteOptions
@@ -79,9 +112,11 @@ local MAX_DISPATCH_PASSES = 64
 ---@field only_effective? boolean
 
 ---@class config._ConfigApplyOptions
----@field source? string
----@field actor?  string
----@field silent? boolean
+---@field source?  string
+---@field actor?   string
+---@field silent?  boolean
+---@field storage? string
+---@field reload?  boolean
 
 ---@class config._ConfigDiscardOptions
 ---@field actor?           string
@@ -213,8 +248,10 @@ end
 
 ---@class config.ConfigStore: std.object
 ---@field registry                ConfigRegistry
----@field backend                 ConfigBackend?
+---@field backend                 ConfigBackendSpec?
 ---@field on_diagnostic           (fun(diagnostic: ConfigDiagnostic))?
+---@field private _storages       table<string, StorageMount>
+---@field private _storage_order  string[]
 ---@field private _layers         table<ConfigLayer, table<string, ConfigValue>>
 ---@field private _persisted_file table<string, ConfigValue>
 ---@field private _subscriptions  ConfigSubscription[]
@@ -234,7 +271,7 @@ function ConfigStore:__init(options)
     if options.registry ~= nil and not std.isinstance(options.registry, ConfigRegistry) then
         raise(std.TypeError('ConfigStore.registry must be a ConfigRegistry'))
     end
-    if options.backend ~= nil and not std.isinstance(options.backend, ConfigBackend) then
+    if options.backend ~= nil and not backend_mod.is_backend(options.backend) then
         raise(std.TypeError('ConfigStore.backend must be a ConfigBackend'))
     end
     if options.on_diagnostic ~= nil and type(options.on_diagnostic) ~= 'function' then
@@ -243,6 +280,8 @@ function ConfigStore:__init(options)
     self.registry = options.registry or ConfigRegistry()
     self.backend = options.backend
     self.on_diagnostic = options.on_diagnostic
+    self._storages = {}
+    self._storage_order = {}
     self._layers = { file = {}, script_opts = {}, user = {}, transient = {} }
     self._persisted_file = {}
     self._subscriptions = {}
@@ -250,6 +289,18 @@ function ConfigStore:__init(options)
     self._batch_events = {}
     self._dispatching = false
     self._pending_events = {}
+    if options.backend ~= nil then
+        self._storages.default = {
+            id = 'default',
+            backend = options.backend,
+            prefixes = {},
+            key_mode = 'full',
+            ignore_unknown = false,
+            writable = true,
+            loaded = false
+        }
+        self._storage_order[1] = 'default'
+    end
 end
 
 ---@param diagnostics ConfigDiagnostic[]
@@ -261,6 +312,321 @@ function ConfigStore:_emit_diagnostics(diagnostics)
     for _, diagnostic in ipairs(diagnostics) do
         handler(diagnostic)
     end
+end
+
+---@param prefixes string[]?
+---@return string[]
+local function normalize_prefixes(prefixes)
+    if prefixes == nil then
+        return {}
+    end
+    if type(prefixes) ~= 'table' then
+        raise(std.TypeError('storage prefixes must be an array of strings'))
+    end
+    local normalized = {}
+    local seen = {}
+    for _, raw_prefix in ipairs(prefixes) do
+        if type(raw_prefix) ~= 'string' or raw_prefix == '' then
+            raise(std.ValueError('storage prefix must be a non-empty string'))
+        end
+        local cleaned = raw_prefix:gsub('%.+$', '')
+        if not schema_mod.is_valid_key(cleaned) then
+            raise(std.ValueError(format("invalid storage prefix '%s'", raw_prefix)))
+        end
+        if not seen[cleaned] then
+            seen[cleaned] = true
+            normalized[#normalized + 1] = cleaned
+        end
+    end
+    return normalized
+end
+
+---@param mount StorageMount
+---@param item  ConfigItem
+---@return string
+local function compute_persisted_key(mount, item)
+    if mount.key_mode == 'full' then
+        return item.key
+    end
+    if mount.key_mode == 'name' then
+        return item.name
+    end
+    local best_prefix = nil
+    for _, prefix in ipairs(mount.prefixes) do
+        if matches_prefix(item.key, prefix) then
+            if best_prefix == nil or #prefix > #best_prefix then
+                best_prefix = prefix
+            end
+        end
+    end
+    if best_prefix ~= nil and item.key:sub(1, #best_prefix + 1) == best_prefix .. '.' then
+        return item.key:sub(#best_prefix + 2)
+    end
+    return item.key
+end
+
+---@param id string
+---@return StorageMount?
+function ConfigStore:get_storage(id)
+    if type(id) ~= 'string' then
+        return nil
+    end
+    return self._storages[id]
+end
+
+---@return StorageMount[]
+function ConfigStore:list_storages()
+    local list = {}
+    for index, storage_id in ipairs(self._storage_order) do
+        list[index] = self._storages[storage_id]
+    end
+    return list
+end
+
+---@param key_or_item string | ConfigItem
+---@return StorageMount? mount
+---@return string? persisted_key
+function ConfigStore:resolve_storage(key_or_item)
+    local item
+    if type(key_or_item) == 'string' then
+        item = self:_require_item(key_or_item)
+    else
+        item = key_or_item
+    end
+    local mount
+    if item.storage ~= nil then
+        mount = self._storages[item.storage]
+    else
+        local best_len = -1
+        for _, storage_id in ipairs(self._storage_order) do
+            local candidate = self._storages[storage_id]
+            for _, prefix in ipairs(candidate.prefixes) do
+                if matches_prefix(item.key, prefix) and #prefix > best_len then
+                    best_len = #prefix
+                    mount = candidate
+                end
+            end
+        end
+        if mount == nil then
+            mount = self._storages.default
+        end
+    end
+    if mount == nil then
+        return nil, nil
+    end
+    return mount, compute_persisted_key(mount, item)
+end
+
+function ConfigStore:_validate_storage_routing()
+    ---@type table<string, table<string, string>>
+    local seen_by_mount = {}
+    for _, item in ipairs(self.registry:list()) do
+        if item.storage ~= nil and self._storages[item.storage] == nil then
+            raise(std.ValueError(format("config item '%s' references unknown storage '%s'", item.key, item.storage)))
+        end
+        local mount, persisted_key = self:resolve_storage(item)
+        if mount ~= nil and persisted_key ~= nil then
+            local seen = seen_by_mount[mount.id]
+            if seen == nil then
+                seen = {}
+                seen_by_mount[mount.id] = seen
+            end
+            local existing = seen[persisted_key]
+            if existing ~= nil and existing ~= item.key then
+                raise(
+                    std.ValueError(
+                        format(
+                            "config storage '%s' key_mode '%s' collision on '%s' between '%s' and '%s'", mount.id,
+                            mount.key_mode, persisted_key, existing, item.key
+                        )
+                    )
+                )
+            end
+            seen[persisted_key] = item.key
+        end
+    end
+end
+
+---@param mount StorageMount
+---@return ConfigRawResolver
+function ConfigStore:_build_storage_resolver(mount)
+    ---@type table<string, ConfigItem>
+    local canonical_map = {}
+    ---@type table<string, ConfigItem>
+    local alias_map = {}
+    for _, item in ipairs(self.registry:list()) do
+        local owner_mount, persisted_key = self:resolve_storage(item)
+        if owner_mount == mount and persisted_key ~= nil then
+            canonical_map[persisted_key] = item
+            for _, alias in ipairs(item:get_aliases()) do
+                alias_map[alias] = item
+            end
+        end
+    end
+    return function (raw_key)
+        local direct = canonical_map[raw_key]
+        if direct ~= nil then
+            return direct, direct.key, true
+        end
+        local aliased = alias_map[raw_key]
+        if aliased ~= nil then
+            return aliased, aliased.key, false
+        end
+        return nil, nil, false
+    end
+end
+
+---@param mount   StorageMount
+---@param options _ConfigApplyOptions?
+---@return boolean ok
+---@return ConfigDiagnostic[] diagnostics
+function ConfigStore:_load_storage_mount(mount, options)
+    options = options or {}
+    local raw_map, load_diags = mount.backend:load()
+    local diagnostics = {}
+    local has_error = false
+    for _, diag in ipairs(load_diags or {}) do
+        if diag.storage_id == nil then
+            diag.storage_id = mount.id
+        end
+        diagnostics[#diagnostics + 1] = diag
+        if diag.level == 'error' then
+            has_error = true
+        end
+    end
+    self:_emit_diagnostics(load_diags or {})
+    if has_error then
+        return false, diagnostics
+    end
+    mount.loaded = true
+    local resolver = self:_build_storage_resolver(mount)
+    local matched, ingest_diags = self.registry:ingest_storage_raw(
+        mount.id, raw_map or {}, resolver, mount.ignore_unknown
+    )
+    local source = options.source or 'file'
+    local actor = options.actor or 'host'
+    local silent = options.silent == true
+    local keys = {}
+    for key in pairs(matched) do
+        keys[#keys + 1] = key
+    end
+    table.sort(keys)
+    self:batch(function ()
+        for _, key in ipairs(keys) do
+            local value = matched[key]
+            self._persisted_file[key] = value
+            self:_write_layer_value('file', key, value, source, actor, silent)
+        end
+    end)
+    self:_emit_diagnostics(ingest_diags)
+    for _, diag in ipairs(ingest_diags) do
+        diagnostics[#diagnostics + 1] = diag
+    end
+    return true, diagnostics
+end
+
+---@param spec _StorageMountOptions
+---@return StorageMount mount
+---@return ConfigDiagnostic[] diagnostics
+function ConfigStore:mount_storage(spec)
+    if self:is_sealed() then
+        raise(std.RuntimeError('ConfigStore is sealed; mounting new storage is not allowed'))
+    end
+    if type(spec) ~= 'table' then
+        raise(std.TypeError('ConfigStore:mount_storage expects a spec table'))
+    end
+    if type(spec.id) ~= 'string' or spec.id == '' then
+        raise(std.ValueError('storage id must be a non-empty string'))
+    end
+    if self._storages[spec.id] ~= nil then
+        raise(std.ValueError(format("duplicate config storage id '%s'", spec.id)))
+    end
+    if not backend_mod.is_backend(spec.backend) then
+        raise(std.TypeError('storage backend must implement load() and save(payload)'))
+    end
+    local key_mode = spec.key_mode ~= nil and spec.key_mode or 'full'
+    if not KEY_MODES[key_mode] then
+        raise(std.ValueError(format("unsupported storage key_mode '%s'", tostring(key_mode))))
+    end
+    local prefixes = normalize_prefixes(spec.prefixes)
+    for _, existing_id in ipairs(self._storage_order) do
+        local existing = self._storages[existing_id]
+        for _, existing_prefix in ipairs(existing.prefixes) do
+            for _, new_prefix in ipairs(prefixes) do
+                if existing_prefix == new_prefix then
+                    raise(
+                        std.ValueError(
+                            format("storage prefix '%s' is already mounted by '%s'", new_prefix, existing_id)
+                        )
+                    )
+                end
+            end
+        end
+    end
+
+    ---@type StorageMount
+    local mount = {
+        id = spec.id,
+        backend = spec.backend,
+        prefixes = prefixes,
+        key_mode = key_mode,
+        ignore_unknown = spec.ignore_unknown == true,
+        writable = spec.writable ~= false,
+        loaded = false
+    }
+    self._storages[mount.id] = mount
+    self._storage_order[#self._storage_order + 1] = mount.id
+    if mount.id == 'default' then
+        self.backend = mount.backend
+    end
+
+    local diagnostics = {}
+    if spec.auto_load ~= false then
+        local _, load_diags = self:_load_storage_mount(mount, { silent = true })
+        diagnostics = load_diags
+    end
+    return mount, diagnostics
+end
+
+---@return _ConfigStoreTransaction
+function ConfigStore:begin_transaction()
+    if self:is_sealed() then
+        raise(std.RuntimeError('ConfigStore is sealed; cannot begin transaction'))
+    end
+    return {
+        registry_mark = self.registry:begin_transaction(),
+        storage_mark = #self._storage_order,
+        file_layer = shallow_copy(self._layers.file),
+        persisted_file = shallow_copy(self._persisted_file)
+    }
+end
+
+---@param transaction _ConfigStoreTransaction
+function ConfigStore:commit_transaction(transaction)
+    if type(transaction) ~= 'table' then
+        raise(std.TypeError('ConfigStore:commit_transaction expects a transaction token'))
+    end
+    self.registry:commit_transaction(transaction.registry_mark)
+end
+
+---@param transaction _ConfigStoreTransaction
+function ConfigStore:rollback_transaction(transaction)
+    if self:is_sealed() then
+        raise(std.RuntimeError('ConfigStore is sealed; cannot rollback transaction'))
+    end
+    if type(transaction) ~= 'table' then
+        raise(std.TypeError('ConfigStore:rollback_transaction expects a transaction token'))
+    end
+    self.registry:rollback_transaction(transaction.registry_mark)
+    for index = #self._storage_order, transaction.storage_mark + 1, -1 do
+        local storage_id = self._storage_order[index]
+        self._storages[storage_id] = nil
+        self._storage_order[index] = nil
+        self.registry:clear_storage_pending(storage_id)
+    end
+    self.backend = self._storages.default and self._storages.default.backend or nil
+    self._layers.file = transaction.file_layer
+    self._persisted_file = transaction.persisted_file
 end
 
 ---@param key string
@@ -384,6 +750,7 @@ end
 function ConfigStore:inspect(key)
     local item = self:_require_item(key)
     local value, active_layer = self:_resolve_effective(item)
+    local mount = self:resolve_storage(item)
     return {
         key = item.key,
         type = item.type,
@@ -400,6 +767,7 @@ function ConfigStore:inspect(key)
             transient = self._layers.transient[key]
         },
         dirty = self:_persisted_target(key) ~= self._persisted_file[key],
+        storage_id = mount and mount.id or nil,
         item = item
     }
 end
@@ -718,7 +1086,19 @@ function ConfigStore:apply_raw(layer, raw_map, options)
         raise(std.TypeError('ConfigStore:apply_raw expects an optional options table'))
     end
     options = options or {}
-    local matched, diagnostics = self.registry:ingest_raw(layer, raw_map)
+    local matched, diagnostics
+    if layer == 'file' and (options.storage ~= nil or self._storages.default ~= nil) then
+        local storage_id = options.storage or 'default'
+        local mount = self._storages[storage_id]
+        if mount ~= nil then
+            local resolver = self:_build_storage_resolver(mount)
+            matched, diagnostics = self.registry:ingest_storage_raw(mount.id, raw_map, resolver, mount.ignore_unknown)
+        else
+            matched, diagnostics = self.registry:ingest_storage_raw(storage_id, raw_map, nil, false)
+        end
+    else
+        matched, diagnostics = self.registry:ingest_raw(layer, raw_map)
+    end
     local source = options.source or tostring(layer)
     local actor = options.actor or 'host'
     local silent = options.silent == true
@@ -746,7 +1126,11 @@ end
 ---@return boolean ok
 ---@return ConfigDiagnostic[] diagnostics
 function ConfigStore:load_backend(options)
-    if self.backend == nil then
+    if options ~= nil and type(options) ~= 'table' then
+        raise(std.TypeError('ConfigStore:load_backend expects an optional options table'))
+    end
+    options = options or {}
+    if #self._storage_order == 0 then
         return false, {
                 {
                     level = 'error',
@@ -755,24 +1139,36 @@ function ConfigStore:load_backend(options)
                 }
             }
     end
-    local raw_map, load_diags = self.backend:load()
+    if options.storage ~= nil then
+        local mount = self._storages[options.storage]
+        if mount == nil then
+            return false, {
+                    {
+                        level = 'error',
+                        code = 'unknown_storage',
+                        storage_id = tostring(options.storage),
+                        message = format("unknown config storage '%s'", tostring(options.storage))
+                    }
+                }
+        end
+        return self:_load_storage_mount(mount, options)
+    end
+    local all_ok = true
     local diagnostics = {}
-    local has_error = false
-    for _, diag in ipairs(load_diags or {}) do
-        diagnostics[#diagnostics + 1] = diag
-        if diag.level == 'error' then
-            has_error = true
+    for _, storage_id in ipairs(self._storage_order) do
+        local mount = self._storages[storage_id]
+        local should_load = options.reload == true or not mount.loaded or storage_id == 'default'
+        if should_load then
+            local mount_ok, mount_diags = self:_load_storage_mount(mount, options)
+            if not mount_ok then
+                all_ok = false
+            end
+            for _, diag in ipairs(mount_diags) do
+                diagnostics[#diagnostics + 1] = diag
+            end
         end
     end
-    self:_emit_diagnostics(load_diags or {})
-    if has_error then
-        return false, diagnostics
-    end
-    local _, apply_diags = self:apply_raw('file', raw_map or {}, options)
-    for _, diag in ipairs(apply_diags) do
-        diagnostics[#diagnostics + 1] = diag
-    end
-    return true, diagnostics
+    return all_ok, diagnostics
 end
 
 ---@param options _ConfigApplyOptions?
@@ -782,7 +1178,18 @@ function ConfigStore:seal(options)
         raise(std.TypeError('ConfigStore:seal expects an optional options table'))
     end
     options = options or {}
-    local resolved, diagnostics = self.registry:seal()
+    self:_validate_storage_routing()
+    ---@type _StorageSealSpec[]
+    local storage_specs = {}
+    for index, storage_id in ipairs(self._storage_order) do
+        local mount = self._storages[storage_id]
+        storage_specs[index] = {
+            id = mount.id,
+            resolve = self:_build_storage_resolver(mount),
+            ignore_unknown = mount.ignore_unknown
+        }
+    end
+    local resolved, diagnostics = self.registry:seal({ storage_specs = storage_specs })
     local actor = options.actor or 'host'
     local silent = options.silent == true
     self:batch(function ()
@@ -811,79 +1218,155 @@ function ConfigStore:seal(options)
     return diagnostics
 end
 
+---@param options _ConfigSaveOptions?
 ---@return boolean ok
 ---@return string? err
-function ConfigStore:save()
-    if self.backend == nil then
-        return false, 'no persistence backend configured'
+---@return table<string, string>? errors
+function ConfigStore:save(options)
+    if options ~= nil and type(options) ~= 'table' then
+        raise(std.TypeError('ConfigStore:save expects an optional options table'))
     end
-    local values = {}
-    local formatted = {}
-    local dirty_values = {}
-    local dirty_formatted = {}
-    local removed = {}
-    local items = {}
-
-    for _, item in ipairs(self.registry:list()) do
-        local key = item.key
-        local target = self:_persisted_target(key)
-        local persisted = self._persisted_file[key]
-        if target ~= nil then
-            values[key] = target
-            formatted[key] = item:format_value(target)
-            items[key] = item
-            if target ~= persisted then
-                dirty_values[key] = target
-                dirty_formatted[key] = formatted[key]
-            end
-        elseif persisted ~= nil then
-            removed[key] = true
-            items[key] = item
+    options = options or {}
+    if #self._storage_order == 0 then
+        return false, 'no persistence backend configured', nil
+    end
+    local target_storage = options.storage
+    local target_prefix = options.prefix
+    if target_storage ~= nil then
+        if type(target_storage) ~= 'string' or self._storages[target_storage] == nil then
+            return false, format("unknown config storage '%s'", tostring(target_storage)), nil
+        end
+        local explicit_mount = self._storages[target_storage]
+        if not explicit_mount.writable then
+            local ro_err = format("config storage '%s' is read-only", explicit_mount.id)
+            return false, ro_err, { [explicit_mount.id] = ro_err }
         end
     end
+    if target_prefix ~= nil and type(target_prefix) ~= 'string' then
+        raise(std.TypeError('ConfigStore:save prefix must be a string'))
+    end
+    self:_validate_storage_routing()
 
-    local ok, err = self.backend:save({
-        values = values,
-        formatted = formatted,
-        dirty_values = dirty_values,
-        dirty_formatted = dirty_formatted,
-        removed = removed,
-        items = items
-    })
-    if not ok then
-        return false, err ~= nil and tostring(err) or 'backend save failed'
+    ---@type table<string, ConfigItem[]>
+    local items_by_storage = {}
+    ---@type table<string, table<string, string>>
+    local persisted_key_by_storage = {}
+    for _, item in ipairs(self.registry:list()) do
+        local matches_filter = target_prefix == nil or matches_prefix(item.key, target_prefix)
+        if matches_filter then
+            local mount, persisted_key = self:resolve_storage(item)
+            if mount ~= nil and persisted_key ~= nil and (target_storage == nil or mount.id == target_storage) then
+                local bucket = items_by_storage[mount.id]
+                if bucket == nil then
+                    bucket = {}
+                    items_by_storage[mount.id] = bucket
+                    persisted_key_by_storage[mount.id] = {}
+                end
+                bucket[#bucket + 1] = item
+                persisted_key_by_storage[mount.id][item.key] = persisted_key
+            end
+        end
     end
 
     local saved_events = {}
-    for _, item in ipairs(self.registry:list()) do
-        local key = item.key
-        local target = self:_persisted_target(key)
-        local was_dirty = target ~= self._persisted_file[key]
-        local old_value, old_layer = self:_resolve_effective(item)
-        self._persisted_file[key] = target
-        self._layers.file[key] = target
-        if self._layers.script_opts[key] == nil then
-            self._layers.user[key] = nil
-        end
-        if was_dirty then
-            local new_value, new_layer = self:_resolve_effective(item)
-            saved_events[#saved_events + 1] = {
-                key = key,
-                old_value = old_value,
-                new_value = new_value,
-                old_layer = old_layer,
-                new_layer = new_layer,
-                layer = 'file',
-                source = 'save',
-                actor = 'host',
-                effective_changed = old_value ~= new_value
-            }
+    ---@type table<string, string>
+    local errors = {}
+    local first_err = nil
+    local has_error = false
+
+    for _, storage_id in ipairs(self._storage_order) do
+        local bucket = items_by_storage[storage_id]
+        if bucket ~= nil and #bucket > 0 then
+            local mount = self._storages[storage_id]
+            local key_map = persisted_key_by_storage[storage_id]
+            local values = {}
+            local formatted = {}
+            local dirty_values = {}
+            local dirty_formatted = {}
+            local removed = {}
+            local items = {}
+            local has_changes = false
+
+            for _, item in ipairs(bucket) do
+                local canonical = item.key
+                local persisted_key = key_map[canonical]
+                local target = self:_persisted_target(canonical)
+                local persisted = self._persisted_file[canonical]
+                if target ~= nil then
+                    values[persisted_key] = target
+                    formatted[persisted_key] = item:format_value(target)
+                    items[persisted_key] = item
+                    if target ~= persisted then
+                        dirty_values[persisted_key] = target
+                        dirty_formatted[persisted_key] = formatted[persisted_key]
+                        has_changes = true
+                    end
+                elseif persisted ~= nil then
+                    removed[persisted_key] = true
+                    items[persisted_key] = item
+                    has_changes = true
+                end
+            end
+
+            if has_changes then
+                if not mount.writable then
+                    local ro_err = format("config storage '%s' is read-only", mount.id)
+                    errors[mount.id] = ro_err
+                    first_err = first_err or ro_err
+                    has_error = true
+                else
+                    local ok, err = mount.backend:save({
+                        storage_id = mount.id,
+                        values = values,
+                        formatted = formatted,
+                        dirty_values = dirty_values,
+                        dirty_formatted = dirty_formatted,
+                        removed = removed,
+                        items = items
+                    })
+                    if not ok then
+                        local msg = err ~= nil and tostring(err) or 'backend save failed'
+                        errors[mount.id] = msg
+                        first_err = first_err or msg
+                        has_error = true
+                    else
+                        for _, item in ipairs(bucket) do
+                            local canonical = item.key
+                            local target = self:_persisted_target(canonical)
+                            local was_dirty = target ~= self._persisted_file[canonical]
+                            local old_value, old_layer = self:_resolve_effective(item)
+                            self._persisted_file[canonical] = target
+                            self._layers.file[canonical] = target
+                            if self._layers.script_opts[canonical] == nil then
+                                self._layers.user[canonical] = nil
+                            end
+                            if was_dirty then
+                                local new_value, new_layer = self:_resolve_effective(item)
+                                saved_events[#saved_events + 1] = {
+                                    key = canonical,
+                                    old_value = old_value,
+                                    new_value = new_value,
+                                    old_layer = old_layer,
+                                    new_layer = new_layer,
+                                    layer = 'file',
+                                    source = 'save',
+                                    actor = 'host',
+                                    effective_changed = old_value ~= new_value
+                                }
+                            end
+                        end
+                    end
+                end
+            end
         end
     end
     if #saved_events > 0 then
         self:_dispatch(saved_events)
     end
-    return true, nil
+    if has_error then
+        return false, first_err, errors
+    end
+    return true, nil, nil
 end
 
 ---@param options _ConfigDiscardOptions?

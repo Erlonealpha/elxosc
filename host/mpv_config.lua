@@ -29,6 +29,39 @@ local M = {}
 local PREFIX_DOT = 'elxosc.'
 local PREFIX_DASH = 'elxosc-'
 
+---@param path string
+---@return string
+function M.resolve_path(path)
+    if type(path) ~= 'string' or path == '' then
+        raise(std.ValueError('config path must be a non-empty string'))
+    end
+    if path:sub(1, 2) == '~~' then
+        if mp.command_native then
+            local ok, expanded = pcall(mp.command_native, { 'expand-path', path })
+            if ok and type(expanded) == 'string' and expanded ~= '' then
+                return expanded
+            end
+        end
+        if path:sub(1, 3) == '~~/' then
+            local rel = path:sub(4)
+            if mp.find_config_file then
+                local found = mp.find_config_file(rel)
+                if type(found) == 'string' and found ~= '' then
+                    return found
+                end
+            end
+            if mp.get_script_directory then
+                local dir = mp.get_script_directory()
+                if type(dir) == 'string' and dir ~= '' then
+                    return dir .. '/../../' .. rel
+                end
+            end
+            return rel
+        end
+    end
+    return path
+end
+
 ---@return string
 function M.default_conf_path()
     if mp.find_config_file then
@@ -104,6 +137,16 @@ end
 ---@field script_opts?   table<string, any>
 ---@field on_diagnostic? fun(diagnostic: ConfigDiagnostic)
 
+---@class host._MpConfigMountConfOptions
+---@field id              string
+---@field path            string
+---@field prefixes?       string[]
+---@field key_mode?       ConfigKeyMode
+---@field section_mode?   ConfSectionMode
+---@field ignore_unknown? boolean
+---@field writable?       boolean
+---@field auto_load?      boolean
+
 ---@class host.MpConfig: std.object
 ---@field conf_path            string
 ---@field registry             ConfigRegistry
@@ -172,10 +215,42 @@ function MpConfig:seal()
     return self.store:seal({ silent = false })
 end
 
+---@param spec _StorageMountOptions
+---@return StorageMount mount
+---@return ConfigDiagnostic[] diagnostics
+function MpConfig:mount_storage(spec)
+    return self.store:mount_storage(spec)
+end
+
+---@param options _MpConfigMountConfOptions
+---@return StorageMount mount
+---@return ConfigDiagnostic[] diagnostics
+function MpConfig:mount_conf(options)
+    if type(options) ~= 'table' then
+        raise(std.TypeError('MpConfig:mount_conf expects an options table'))
+    end
+    local resolved_path = M.resolve_path(options.path)
+    local backend = ConfBackend({
+        path = resolved_path,
+        section_mode = options.section_mode
+    })
+    return self.store:mount_storage({
+        id = options.id,
+        backend = backend,
+        prefixes = options.prefixes,
+        key_mode = options.key_mode,
+        ignore_unknown = options.ignore_unknown,
+        writable = options.writable,
+        auto_load = options.auto_load
+    })
+end
+
+---@param options _ConfigSaveOptions?
 ---@return boolean ok
 ---@return string? err
-function MpConfig:save()
-    return self.store:save()
+---@return table<string, string>? errors
+function MpConfig:save(options)
+    return self.store:save(options)
 end
 
 M.MpConfig = MpConfig

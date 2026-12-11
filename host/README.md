@@ -18,10 +18,14 @@ outside the reusable layers.
   explicit default builtins, and host module facades.
 - `mpv_config_conf.lua` — mpv-style `.conf` `ConfigBackend` preserving `#`
   comments, blank lines, order, unknown entries, `#RRGGBB` color values, and
-  alias spellings on in-place write-back.
+  alias spellings on in-place write-back, plus `section_mode = 'top_level'` to
+  safely read/write top-level keys in `mpv.conf` / `mpvnet.conf` without
+  disturbing `[profile]` blocks or bare flags.
 - `mpv_config.lua` — `MpConfig` two-phase host coordinator resolving
-  `script-opts/elxosc.conf`, filtering elxosc-scoped `options/script-opts`, and
-  sealing after the Define window with warning diagnostics for unknown keys.
+  `script-opts/elxosc.conf`, expanding arbitrary `~~/` or filesystem paths via
+  `resolve_path`, mounting multiple `.conf` or custom backends (`mount_conf` /
+  `mount_storage`), filtering elxosc-scoped `options/script-opts`, and sealing
+  after the Define window with warning diagnostics for unknown keys.
 - `mpv_player_context.lua` — mpv property observers bridged to `PlayerStore`.
 - `ass_measure.lua` — explicitly invoked general ASS `compute_bounds` utility,
   with fixed instance resolution and a reusable hidden overlay; App uses owned

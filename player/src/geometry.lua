@@ -221,6 +221,7 @@ local function geometry_for(layout_option, viewport_width, viewport_height, opti
     right_control('info', options.info_button == true, 500)
     right_control('screenshot', options.screenshot_button == true, 300)
     right_control('download', options.download_button == true and options.is_url == true, 400)
+    right_control('settings', options.settings_button == true, 450)
 
     result.visibility.audio = viewport_width >= 500 - outeroffset
     result.visibility.subtitle = viewport_width >= 600 - outeroffset

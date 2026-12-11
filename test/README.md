@@ -7,11 +7,16 @@ load from `lib/*.lua`, and config/player/Define/host modules load from the repos
 The sibling `elxlib` supplies `elxlibs.*`, without its native `init.lua` setup.
 
 Configuration system regressions live in `test_config_core.lua` (zero-`mp`/zero-UI
-data and management layers), `test_config_host.lua` (`.conf` parser/writer,
-`script-opts` filtering, two-phase seal and Define `config` facade), and
+data and management layers, `namespace`/`name`/`alias` separation and multi-backend
+storage routing), `test_config_host.lua` (`.conf` parser/writer including
+`section_mode = 'top_level'`, `script-opts` filtering, two-phase seal, Define
+`config.use_storage` rollback and `PlayerHostApp` settings wiring),
 `test_config_ui.lua` (`ConfigScope`/`ConfigWatch` rebuild isolation, detachable
-semi-embedded metadata and Demo `ConfigShowcase`); real-host persistence and
-unknown-key warning checks are covered in `real_host/test_player_extensions.py`.
+semi-embedded metadata and Demo `ConfigShowcase`), and `test_player_config.lua`
+(built-in `core.*`/`player.*` schema default parity, targeted hot-update isolation,
+and two-column scrollable `PlayerSettingsPanel` interactions); real-host storage
+routing, settings save/cold-restart restore, and unknown-key warning checks are
+covered in `real_host/test_player_extensions.py`.
 
 The isolated `real_host/test_ass_text_probe.py` captures ASS alignment spans with
 production encoding, real viewport resize, font changes and virtual resolution.

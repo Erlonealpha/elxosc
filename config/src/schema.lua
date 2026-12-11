@@ -49,13 +49,14 @@ local M = {}
 ---@alias config.ConfigValue boolean | number | string
 
 ---@class config.ConfigDiagnostic
----@field level    'info' | 'warn' | 'error'
----@field code     string
----@field key?     string
----@field raw_key? string
----@field layer?   ConfigLayer
----@field line?    integer
----@field message  string
+---@field level       'info' | 'warn' | 'error'
+---@field code        string
+---@field key?        string
+---@field raw_key?    string
+---@field layer?      ConfigLayer
+---@field storage_id? string
+---@field line?       integer
+---@field message     string
 
 ---@type table<ConfigValueType, true>
 M.VALUE_TYPES = { boolean = true, number = true, string = true, enum = true, color = true }
@@ -111,6 +112,38 @@ function M.is_valid_key(key)
         end
     end
     return true
+end
+
+---@param name any
+---@return boolean
+function M.is_valid_name(name)
+    if type(name) ~= 'string' or name == '' then
+        return false
+    end
+    return name:match('^[a-z0-9][a-z0-9_%-]*$') ~= nil
+end
+
+---@param namespace any
+---@return boolean
+function M.is_valid_namespace(namespace)
+    if type(namespace) ~= 'string' then
+        return false
+    end
+    if namespace == '' then
+        return true
+    end
+    return M.is_valid_key(namespace)
+end
+
+---@param key string
+---@return string namespace
+---@return string name
+function M.split_key(key)
+    local dot_pos = key:match('^.*()%.') --[[@as integer?]]
+    if dot_pos == nil then
+        return '', key
+    end
+    return key:sub(1, dot_pos - 1), key:sub(dot_pos + 1)
 end
 
 ---@param alias any
@@ -275,13 +308,16 @@ local function parse_boolean_string(raw)
 end
 
 ---@class config._ConfigItemOptions
----@field key          string
+---@field key?         string
+---@field namespace?   string
+---@field name?        string
 ---@field type         ConfigValueType
 ---@field default      any
 ---@field owner?       string
 ---@field access?      ConfigAccess
 ---@field alias?       string
 ---@field aliases?     string[]
+---@field storage?     string
 ---@field integer?     boolean
 ---@field min?         number
 ---@field max?         number
@@ -296,11 +332,15 @@ end
 
 ---@class config.ConfigItem: std.object
 ---@field key                 string
+---@field namespace           string
+---@field name                string
 ---@field type                ConfigValueType
 ---@field default             ConfigValue
 ---@field owner               string
 ---@field access              ConfigAccess
 ---@field alias               string?
+---@field aliases             string[]
+---@field storage             string?
 ---@field integer             boolean
 ---@field min                 number?
 ---@field max                 number?
@@ -322,8 +362,41 @@ function ConfigItem:__init(options)
     if type(options) ~= 'table' then
         raise(std.TypeError('ConfigItem expects an options table'))
     end
-    if not M.is_valid_key(options.key) then
-        raise(std.ValueError(format("invalid config key '%s'", tostring(options.key))))
+    ---@type string
+    local canonical_key
+    ---@type string
+    local namespace
+    ---@type string
+    local name
+    if options.namespace ~= nil or options.name ~= nil then
+        if not M.is_valid_name(options.name) then
+            raise(std.ValueError(format("invalid config name '%s'", tostring(options.name))))
+        end
+        local ns = options.namespace ~= nil and options.namespace or ''
+        if not M.is_valid_namespace(ns) then
+            raise(std.ValueError(format("invalid config namespace '%s'", tostring(ns))))
+        end
+        local derived = ns == '' and options.name or (ns .. '.' .. options.name)
+        if options.key ~= nil and options.key ~= derived then
+            raise(
+                std.ValueError(
+                    format(
+                        "config key '%s' does not match namespace '%s' and name '%s'", tostring(options.key), ns,
+                        options.name
+                    )
+                )
+            )
+        end
+        canonical_key = derived
+        namespace = ns
+        name = options.name
+    else
+        if not M.is_valid_key(options.key) then
+            raise(std.ValueError(format("invalid config key '%s'", tostring(options.key))))
+        end
+        local raw_key = options.key --[[@as string]]
+        canonical_key = raw_key
+        namespace, name = M.split_key(raw_key)
     end
     if not M.VALUE_TYPES[options.type] then
         raise(std.ValueError(format("unsupported config type '%s'", tostring(options.type))))
@@ -336,6 +409,12 @@ function ConfigItem:__init(options)
     if not M.ACCESS_MODES[access] then
         raise(std.ValueError(format("unsupported config access mode '%s'", tostring(access))))
     end
+    local storage = options.storage
+    if storage ~= nil then
+        if type(storage) ~= 'string' or storage == '' then
+            raise(std.ValueError('config item storage must be a non-empty string'))
+        end
+    end
 
     local aliases = {}
     local seen_aliases = {}
@@ -343,7 +422,7 @@ function ConfigItem:__init(options)
         if not M.is_valid_alias(options.alias) then
             raise(std.ValueError(format("invalid config alias '%s'", tostring(options.alias))))
         end
-        if options.alias == options.key then
+        if options.alias == canonical_key then
             raise(std.ValueError(format("config alias '%s' cannot equal canonical key", options.alias)))
         end
         aliases[#aliases + 1] = options.alias
@@ -357,7 +436,7 @@ function ConfigItem:__init(options)
             if not M.is_valid_alias(entry) then
                 raise(std.ValueError(format("invalid config alias '%s'", tostring(entry))))
             end
-            if entry == options.key then
+            if entry == canonical_key then
                 raise(std.ValueError(format("config alias '%s' cannot equal canonical key", entry)))
             end
             if not seen_aliases[entry] then
@@ -374,12 +453,16 @@ function ConfigItem:__init(options)
         raise(std.TypeError('config item coerce must be a function'))
     end
 
-    self.key = options.key
+    self.key = canonical_key
+    self.namespace = namespace
+    self.name = name
     self.type = options.type
     self.owner = owner
     self.access = access
     self.alias = aliases[1]
+    self.aliases = aliases
     self._aliases = aliases
+    self.storage = storage
     self.validate_fn = options.validate
     self.coerce_fn = options.coerce
     self.integer = options.integer == true

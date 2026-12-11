@@ -53,6 +53,7 @@ local M = {}
 --- | 'download_done'
 --- | 'info'
 --- | 'screenshot'
+--- | 'settings'
 --- | 'minimize'
 --- | 'maximize'
 --- | 'close'
@@ -115,6 +116,7 @@ local specs = {
     download_done = { glyph = 'download_done', size = 24 },
     info = { glyph = 'info', size = 24 },
     screenshot = { glyph = 'screenshot', size = 24 },
+    settings = { glyph = 'settings', size = 24 },
     minimize = { glyph = 'minimize', size = 18 },
     maximize = { glyph = 'maximize', size = 18 },
     close = { glyph = 'close', size = 18 }

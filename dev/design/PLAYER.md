@@ -6,14 +6,18 @@
 ## 应用构成
 
 ```text
-PlayerApp
-└── Theme → PlayerTheme → HostActionsScope
-    └── WidgetsApp
-        └── PlayerScope（宿主提供 Store 时）
-            └── DefaultApp → Theatre
-                ├── ExtensionEntry
-                ├── MainEntry → AutoHide → Main
-                └── WindowLayer
+ConfigScope（宿主提供 ConfigStore 时）
+└── PlayerApp
+    └── Theme → PlayerThemeConfigBridge → PlayerTheme → HostActionsScope
+        └── WidgetsApp
+            └── PlayerSettingsScope（启用设置面板时）
+                └── Stack
+                    ├── PlayerScope（宿主提供 Store 时）
+                    │   └── DefaultApp → Theatre
+                    │       ├── ExtensionEntry
+                    │       ├── MainEntry → AutoHide → Main
+                    │       └── WindowLayer
+                    └── PlayerSettingsOverlay（按需挂载独立 Navigator + 设置面板）
 ```
 
 Main 拥有标题、窗口控制、媒体信息、时间线和播放按钮。扩展提供 Extension 和 WindowLayer
@@ -41,8 +45,16 @@ Main 拥有标题、窗口控制、媒体信息、时间线和播放按钮。扩
 
 ## 配置和对外接口热更新
 
-配置和外部事件经校验后更新快照，再通过 Provider、State 或 render setter 传播。扩展 Lua
-保持初始化生命周期，订阅由创建它的所有者释放。统一配置 schema 见路线图。
+内置 `core.*` 与 `player.*` 全量 Schema 由 `player/src/config_schema.lua` 注册，默认值与
+现有播放器基线等价。`PlayerThemeConfigBridge` 仅响应喂入 `PlayerThemeData` 的配置键变更并
+派生新不可变主题实例；`Main` 与 `DefaultApp` 分别通过 `ConfigWatch` 精准监听
+`player.layout.scale` 与 `player.auto_hide.*`，不重建无关子树也不重跑 Define。
+
+完整设置面板由 `player/src/settings_panel.lua` 承载：左侧分类导航涵盖内置分类及动态
+`Extensions` 扩展分区，右侧基于 `Scrollbar` + `SingleChildScrollView` 复用统一设置行壳层；
+默认采用显式“保存并应用”工作流（含未保存关闭确认、`Discard`、`Reset Category`、`Reset All`
+确认、`restart_required` 提示与 `ESC` 处理），可通过右侧设置按钮或 `elxosc-settings`
+脚本消息打开，打开期间暂停 `AutoHide` 便于实时预览，关闭后完整释放订阅与滚动状态。
 [数据更新规则](details/PLAYER_STATE.md#配置和对外接口热更新)
 
 ### 当前状态传播

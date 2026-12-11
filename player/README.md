@@ -8,10 +8,22 @@ the same classes as `player.src.*`; internal State and assembly helpers stay in 
   PlayerProvider/Scope and capability consumers. Retained readonly views own their
   data; discarded views use weak caches and can be collected.
 - `src/actions.lua`: injected playback/window/preview actions and HostActionsScope.
-- `src/ambients.lua`: PlayerApp explicitly wraps Theme, PlayerTheme, HostActionsScope
-  and the framework WidgetsApp. Host assembly adds PlayerScope when a store exists.
+- `src/ambients.lua`: PlayerApp explicitly wraps Theme, `PlayerThemeConfigBridge`
+  (hot-deriving `PlayerTheme` from `ConfigScope` when mounted), HostActionsScope
+  and the framework WidgetsApp. Host assembly wraps `ConfigScope` outside
+  `PlayerApp` and adds `PlayerScope` / `PlayerSettingsScope` when stores exist.
 - `src/app.lua`: Main, DefaultApp and WindowLayer on a single logical Theatre.
-  Main and PlayerMain are the same public class.
+  Main and PlayerMain are the same public class; `Main` and `DefaultApp` watch
+  `player.layout.scale` and `player.auto_hide.*` via `ConfigWatch` when mounted
+  under `ConfigScope` and pause `AutoHide` while the settings panel is open.
+- `src/config_schema.lua`: built-in `core.*` and `player.*` schema inventory
+  (`register_defaults`), category metadata, `derive_player_theme`, and
+  `read_auto_hide` / `read_scale` projection helpers (zero `mp`).
+- `src/settings_panel.lua`: `PlayerSettingsController`, `PlayerSettingsScope`,
+  two-column scrollable `PlayerSettingsPanel` (built-in categories + dynamic
+  `Extensions` partition, unified settings rows, explicit Save & Apply /
+  Discard / Reset Category / Reset All confirmation, unsaved close guard,
+  `restart_required` tracking, and `ESC` handling) and `PlayerSettingsOverlay`.
 - `src/composition.lua`: the four initialization Slot IDs and append ordering.
   Only initialization composition depends on Define's Slot primitives.
 - `src/timeline.lua`, `src/render/timeline.lua`: media Slider/RenderSlider

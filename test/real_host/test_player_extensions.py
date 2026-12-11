@@ -313,3 +313,191 @@ def test_demo_scrollable_showcase_real_host(real_host_factory):
             b.get('section', '').startswith('elxosc-wheel') and b.get('key') == 'WHEEL_DOWN'
             for b in (bindings or [])
         ), 'expected active elxosc-wheel binding for scrollable showcase'
+
+
+def test_define_extension_config_storage_routing_real_host(real_host_factory, tmp_path):
+    script = Path(__file__).parents[2] / 'main.lua'
+    config_dir = tmp_path / 'config'
+    script_opts = config_dir / 'script-opts'
+    script_opts.mkdir(parents=True, exist_ok=True)
+
+    elxosc_conf = script_opts / 'elxosc.conf'
+    elxosc_conf.write_text('# default elxosc conf\n', encoding='utf-8')
+
+    mpv_conf = config_dir / 'mpv.conf'
+    mpv_conf.write_text(
+        '# user mpv conf\nfullscreen\nvolume=72\nhwdec=auto\n\n[profile-demo]\nvolume=40\n',
+        encoding='utf-8',
+    )
+
+    ext_conf = script_opts / 'routep.conf'
+    ext_conf.write_text('accent=#112233\n', encoding='utf-8')
+
+    peer = tmp_path / 'peer_config_routing.lua'
+    peer.write_text(
+        """
+local mp = require 'mp'
+
+local PAYLOAD = [[
+local cfg = import_as('config')
+local host = import_as('mp')
+cfg.use_storage({
+    id = 'mpv_top',
+    path = '~~/mpv.conf',
+    prefixes = { 'mpv' },
+    key_mode = 'relative',
+    section_mode = 'top_level',
+    ignore_unknown = true
+})
+cfg.use_storage({
+    id = 'ext:routep',
+    preset = 'script_opts'
+})
+cfg.register_many({
+    { namespace = 'mpv', name = 'volume', type = 'number', default = 100 },
+    { namespace = 'ext.routep', name = 'accent', type = 'color', default = '#FFFFFF' }
+})
+host.on_message(function (cmd)
+    if cmd == 'inspect' then
+        host.set_prop('user-data/routep-volume', tostring(cfg.get('mpv.volume')))
+        host.set_prop('user-data/routep-accent', tostring(cfg.get('ext.routep.accent')))
+    elseif cmd == 'save' then
+        cfg.set('mpv.volume', 88)
+        cfg.set('ext.routep.accent', '#445566')
+        local ok = cfg.save()
+        host.set_prop('user-data/routep-saved', ok and 'true' or 'false')
+    end
+end)
+]]
+
+mp.commandv('script-message-to', 'elxosc', 'define_start')
+mp.commandv('script-message-to', 'elxosc', 'define', 'routep', PAYLOAD)
+mp.commandv('script-message-to', 'elxosc', 'define_end')
+""",
+        encoding='utf-8',
+    )
+
+    with real_host_factory(
+        f'--config-dir={config_dir}',
+        f'--script={script}',
+        f'--scripts-append={peer}',
+        '--force-window=yes',
+        '--geometry=1280x720',
+    ) as (client, _, process, log):
+        wait_for_property(client, process, log, 'user-data/elxosc-demo-open', 'false')
+        client.command('script-message-to', 'elxosc', 'routep', 'inspect')
+        wait_for_property(client, process, log, 'user-data/routep-volume', '72')
+        wait_for_property(client, process, log, 'user-data/routep-accent', '#112233')
+
+        client.command('script-message-to', 'elxosc', 'routep', 'save')
+        wait_for_property(client, process, log, 'user-data/routep-saved', 'true')
+
+    mpv_text = mpv_conf.read_text(encoding='utf-8')
+    ext_text = ext_conf.read_text(encoding='utf-8')
+    elxosc_text = elxosc_conf.read_text(encoding='utf-8')
+    host_log = log.read_text(encoding='utf-8', errors='replace')
+
+    assert 'volume=88\n' in mpv_text
+    assert '[profile-demo]\nvolume=40\n' in mpv_text
+    assert 'hwdec=auto\n' in mpv_text
+    assert 'accent=#445566\n' in ext_text
+    assert 'volume' not in elxosc_text
+    assert 'accent' not in elxosc_text
+    assert "ignoring unknown config key 'hwdec'" not in host_log
+
+
+def test_player_settings_panel_save_and_restart_restore_real_host(real_host_factory, tmp_path):
+    script = Path(__file__).parents[2] / 'main.lua'
+    config_dir = tmp_path / 'config'
+    script_opts = config_dir / 'script-opts'
+    script_opts.mkdir(parents=True, exist_ok=True)
+
+    elxosc_conf = script_opts / 'elxosc.conf'
+    elxosc_conf.write_text('# keep player settings comment\n', encoding='utf-8')
+
+    peer = tmp_path / 'peer_settings_probe.lua'
+    peer.write_text(
+        """
+local mp = require 'mp'
+
+local PAYLOAD = [[
+local cfg = import_as('config')
+local host = import_as('mp')
+cfg.register({
+    namespace = 'ext.sprobe',
+    name = 'badge_enabled',
+    type = 'boolean',
+    default = false,
+    access = 'public',
+    meta = { label = 'Probe Badge', group = 'Settings Probe' }
+})
+host.on_message(function (cmd)
+    if cmd == 'read' then
+        host.set_prop('user-data/sprobe-scale', tostring(cfg.get('player.layout.scale')))
+        host.set_prop('user-data/sprobe-accent', tostring(cfg.get('player.appearance.seekbar_progress_color')))
+        host.set_prop('user-data/sprobe-ext', tostring(cfg.get('ext.sprobe.badge_enabled')))
+    elseif cmd == 'modify-and-save' then
+        cfg.set('player.layout.scale', 1.75)
+        cfg.set('player.appearance.seekbar_progress_color', '#4CAF50')
+        cfg.set('ext.sprobe.badge_enabled', true)
+        local ok = cfg.save()
+        host.set_prop('user-data/sprobe-saved', ok and 'true' or 'false')
+    end
+end)
+]]
+
+mp.commandv('script-message-to', 'elxosc', 'define_start')
+mp.commandv('script-message-to', 'elxosc', 'define', 'sprobe', PAYLOAD)
+mp.commandv('script-message-to', 'elxosc', 'define_end')
+""",
+        encoding='utf-8',
+    )
+
+    # Session 1: open settings panel, verify wheel binding + category open/close, save changes to elxosc.conf
+    with real_host_factory(
+        f'--config-dir={config_dir}',
+        f'--script={script}',
+        f'--scripts-append={peer}',
+        '--force-window=yes',
+        '--geometry=1280x720',
+    ) as (client, _, process, log):
+        wait_for_property(client, process, log, 'user-data/elxosc-demo-open', 'false')
+        wait_for_property(client, process, log, 'user-data/elxosc-settings-open', 'false')
+        client.command('script-message', 'elxosc-settings', 'timeline')
+        wait_for_property(client, process, log, 'user-data/elxosc-settings-open', 'true')
+
+        bindings = client.command('get_property', 'input-bindings')
+        assert any(
+            b.get('section', '').startswith('elxosc-wheel') and b.get('key') == 'WHEEL_DOWN'
+            for b in (bindings or [])
+        ), 'expected active elxosc-wheel binding while settings panel is open'
+
+        client.command('script-message', 'elxosc-settings', 'extensions')
+        wait_for_property(client, process, log, 'user-data/elxosc-settings-open', 'true')
+
+        client.command('script-message-to', 'elxosc', 'sprobe', 'modify-and-save')
+        wait_for_property(client, process, log, 'user-data/sprobe-saved', 'true')
+
+        client.command('script-message', 'elxosc-settings-close')
+        wait_for_property(client, process, log, 'user-data/elxosc-settings-open', 'false')
+
+    saved_text = elxosc_conf.read_text(encoding='utf-8')
+    assert '# keep player settings comment' in saved_text
+    assert 'player.layout.scale=1.75' in saved_text
+    assert 'player.appearance.seekbar_progress_color=#4CAF50' in saved_text
+    assert 'ext.sprobe.badge_enabled=yes' in saved_text
+
+    # Session 2: cold restart mpv.net against the same config_dir and verify persisted settings restore
+    with real_host_factory(
+        f'--config-dir={config_dir}',
+        f'--script={script}',
+        f'--scripts-append={peer}',
+        '--force-window=yes',
+        '--geometry=1280x720',
+    ) as (client, _, process, log):
+        wait_for_property(client, process, log, 'user-data/elxosc-demo-open', 'false')
+        wait_for_property(client, process, log, 'user-data/elxosc-settings-open', 'false')
+        client.command('script-message-to', 'elxosc', 'sprobe', 'read')
+        wait_for_property(client, process, log, 'user-data/sprobe-scale', '1.75')
+        wait_for_property(client, process, log, 'user-data/sprobe-accent', '#4CAF50')
+        wait_for_property(client, process, log, 'user-data/sprobe-ext', 'true')

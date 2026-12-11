@@ -202,6 +202,7 @@ end
 ---@field screenshot_button            boolean?
 ---@field download_button              boolean?
 ---@field loop_button                  boolean?
+---@field settings_button              boolean?
 ---@field persistent_progress          boolean?
 ---@field persistent_buffer            boolean?
 ---@field window_title                 boolean?
@@ -298,6 +299,7 @@ end
 ---@field screenshot_button            boolean
 ---@field download_button              boolean
 ---@field loop_button                  boolean
+---@field settings_button              boolean
 ---@field persistent_progress          boolean
 ---@field persistent_buffer            boolean
 ---@field window_title                 boolean
@@ -430,6 +432,7 @@ function PlayerThemeData:__init(options)
     self.screenshot_button = boolean('screenshot_button', pick(options.screenshot_button, false))
     self.download_button = boolean('download_button', pick(options.download_button, true))
     self.loop_button = boolean('loop_button', pick(options.loop_button, false))
+    self.settings_button = boolean('settings_button', pick(options.settings_button, true))
     self.persistent_progress = boolean('persistent_progress', pick(options.persistent_progress, false))
     self.persistent_buffer = boolean('persistent_buffer', pick(options.persistent_buffer, false))
     self.seekbar_keyframes = boolean('seekbar_keyframes', pick(options.seekbar_keyframes, true))

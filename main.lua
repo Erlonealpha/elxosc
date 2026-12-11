@@ -11,8 +11,6 @@
 -- Binding only owns mount/update/dispose and never applies contributions.
 
 local enable = true
--- Temporary development switch; replace with the future configuration system.
-local demo_enabled = true
 if not enable then
     return
 end
@@ -27,6 +25,7 @@ local mpv_config = require 'host.mpv_config'
 local mpv_define = require 'host.mpv_define'
 local mpv_player_context = require 'host.mpv_player_context'
 local player_context = require 'player.src.context'
+local player_config_schema = require 'player.src.config_schema'
 local main_layout = require 'player.src.composition'
 
 local tonumber = tonumber
@@ -35,16 +34,22 @@ local MpDefine = mpv_define.MpDefine
 local MpPlayerContext = mpv_player_context.MpPlayerContext
 local PlayerStore = player_context.PlayerStore
 
--- Seconds the define window stays open. Long enough for every script to have
--- sent its payload, short enough not to be noticed; `define_end` from all
--- starters closes it early.
-local define_window = 0.5
+local player_store = PlayerStore()
+local config_host = MpConfig()
+player_config_schema.register_defaults(config_host.registry)
+config_host:load_initial()
+
+local demo_enabled = config_host.store:get('core.demo.enabled') == true
+local define_window = config_host.store:get('core.define.window') --[[@as number]]
+local debug_enabled = config_host.store:get('core.debug.enabled') == true
+local debug_config_sub = config_host.store:on_key('core.debug.enabled', function (event)
+    debug_enabled = event.new_value == true
+end, { phase = 'internal' }
+)
 
 -- == debug =================================================================
 
 -- The entry supplies diagnostic globals used by `host/mpv_input.lua`.
-local debug_enabled = true
-
 function debug_msg(arg0, ...)
     if debug_enabled then
         if type(arg0) == 'function' then
@@ -63,9 +68,6 @@ end
 
 -- == start =================================================================
 
-local player_store = PlayerStore()
-local config_host = MpConfig()
-config_host:load_initial()
 local player_updates = MpPlayerContext(player_store)
 player_updates:observe('user-data/elxosc-demo-count', function (value, current)
     return current:copy({ demo_count = tonumber(value) or 0 })
@@ -90,12 +92,10 @@ local function build_app()
     return main_layout.build_app()
 end
 
-local script_options = mp.get_property_native('options/script-opts')
 local app = mpv_app.start(build_app, {
     player_store = player_store,
     player_context = player_updates,
-    config_store = config_host.store,
-    timeline_async_seek = type(script_options) ~= 'table' or script_options['elxosc-timeline-async-seek'] ~= 'no'
+    config_store = config_host.store
 })
 
 --- Assemble the sealed contributions into a fresh application description and
@@ -132,6 +132,10 @@ function shutdown_callback(_event)
     shutting_down = true
     if define_timer and define_timer.kill then
         define_timer:kill()
+    end
+    if debug_config_sub ~= nil then
+        debug_config_sub:dispose()
+        debug_config_sub = nil
     end
     if mp.unregister_event then
         mp.unregister_event(shutdown_callback)

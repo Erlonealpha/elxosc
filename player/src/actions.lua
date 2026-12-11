@@ -60,6 +60,7 @@ local M = {}
 ---@field toggle_loop              fun()?
 ---@field screenshot               fun(flag: string?)?
 ---@field show_stats               fun()?
+---@field open_settings            fun()?
 ---@field download                 fun(url: string)?
 ---@field show_message             fun(message: string, duration: number?)?
 ---@field close                    fun()?
@@ -79,7 +80,7 @@ local ACTIONS = {
     'clear_secondary_subtitle', 'select_subtitle', 'cycle_audio', 'cycle_audio_reverse', 'cycle_subtitle',
     'cycle_subtitle_reverse', 'toggle_mute', 'set_volume', 'select_audio_device', 'frame_step', 'frame_back_step',
     'toggle_fullscreen', 'toggle_maximized', 'minimize', 'toggle_ontop', 'toggle_loop', 'screenshot', 'show_stats',
-    'download', 'show_message', 'close', 'playlist_shuffle', 'playlist_first', 'playlist_last'
+    'open_settings', 'download', 'show_message', 'close', 'playlist_shuffle', 'playlist_first', 'playlist_last'
 }
 
 ---@param name  string
@@ -364,6 +365,11 @@ end
 ---@return any callback result
 function HostActions:show_stats()
     return self:call('show_stats')
+end
+
+---@return any callback result
+function HostActions:open_settings()
+    return self:call('open_settings')
 end
 
 ---@param url string

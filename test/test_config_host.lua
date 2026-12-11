@@ -24,6 +24,7 @@ local MpConfig = mpv_config.MpConfig
 local MpDefine = mpv_define.MpDefine
 local MemoryBackend = config_mod.MemoryBackend
 local ConfigStore = config_mod.ConfigStore
+local ConfigItem = config_mod.ConfigItem
 
 F.section('config host: .conf parser and comment-preserving writer')
 
@@ -253,4 +254,262 @@ F.test('extract_script_opts filters out unrelated mpv scripts while keeping elxo
 
     define:shutdown()
     F.eq(config_host.store:subscription_count(), 0, 'MpDefine:shutdown disposed extension config subscriptions')
+end)
+
+F.section('config host: top_level .conf protection, multi-storage routing, and Define use_storage')
+
+F.test('ConfBackend section_mode=top_level preserves [profile] blocks and bare flags safely', function ()
+    local sample = table.concat({
+        '# mpv top-level settings',
+        'fullscreen',
+        'volume=80',
+        'osc=no',
+        '',
+        '[extension.mp4]',
+        'volume=50',
+        'hwdec=nvdec',
+        '',
+        '[low-latency]',
+        'profile=fast',
+        ''
+    }, '\n')
+
+    local parsed, diags = conf_mod.parse_conf(sample, { section_mode = 'top_level' })
+    F.eq(#diags, 0, 'top_level ignores bare flags without malformed_line warnings')
+    F.eq(parsed.volume, '80', 'top-level volume parsed')
+    F.eq(parsed.osc, 'no', 'top-level osc parsed')
+    F.eq(parsed.hwdec, nil, 'profile hwdec NOT leaked into top-level')
+    F.eq(parsed.profile, nil, 'second profile NOT leaked into top-level')
+
+    local volume_item = ConfigItem({ namespace = 'mpv', name = 'volume', type = 'number', default = 100 })
+    local hwdec_item = ConfigItem({ namespace = 'mpv', name = 'hwdec', type = 'string', default = 'auto' })
+    local updated = conf_mod.update_conf(sample, {
+        values = { volume = 65, hwdec = 'auto-safe' },
+        formatted = { volume = '65', hwdec = 'auto-safe' },
+        dirty_values = { volume = 65, hwdec = 'auto-safe' },
+        dirty_formatted = { volume = '65', hwdec = 'auto-safe' },
+        removed = { osc = true },
+        items = { volume = volume_item, hwdec = hwdec_item }
+    }, { section_mode = 'top_level' }
+    )
+
+    local expected_prefix = '# mpv top-level settings\nfullscreen\nvolume=65\nhwdec=auto-safe\n\n'
+        .. '[extension.mp4]\nvolume=50\nhwdec=nvdec\n'
+    F.ok(updated:find(expected_prefix, 1, true) ~= nil, 'new key inserted before [profile] and [profile] untouched')
+    F.ok(updated:find('%[low%-latency%]\nprofile=fast\n', 1) ~= nil, 'subsequent profile block untouched')
+end)
+
+F.test('MpConfig mount_conf splits persistence across elxosc.conf and mpv.conf', function ()
+    reset_fake()
+    local base_dir = os.getenv('TEMP') or os.getenv('TMP') or '.'
+    local elxosc_path = base_dir .. '/elxosc_split_default_' .. tostring(os.time()) .. '.conf'
+    local mpv_path = base_dir .. '/elxosc_split_mpv_' .. tostring(os.time()) .. '.conf'
+    os.remove(elxosc_path)
+    os.remove(mpv_path)
+
+    local mpv_handle = assert(io.open(mpv_path, 'wb'))
+    mpv_handle:write('# user mpv.conf\nvolume=70\n\n[anime]\nvolume=100\n')
+    mpv_handle:close()
+
+    local config_host = MpConfig({ conf_path = elxosc_path, script_opts = {} })
+    config_host:load_initial()
+    config_host:mount_conf({
+        id = 'mpv',
+        path = mpv_path,
+        prefixes = { 'mpv' },
+        key_mode = 'relative',
+        section_mode = 'top_level',
+        ignore_unknown = true
+    })
+    config_host.registry:register({ key = 'player.scale', type = 'number', default = 1.0 })
+    config_host.registry:register({ namespace = 'mpv', name = 'volume', type = 'number', default = 100 })
+    config_host:seal()
+
+    F.eq(config_host.store:get('mpv.volume'), 70, 'mpv.conf loaded into mpv.volume')
+    config_host.store:set('player.scale', 1.4, { actor = 'user_ui' })
+    config_host.store:set('mpv.volume', 85, { actor = 'user_ui' })
+    local ok, err = config_host:save()
+    F.eq(ok, true, 'multi-file save succeeds: ' .. tostring(err))
+
+    local f1 = assert(io.open(elxosc_path, 'rb'))
+    local elxosc_text = f1:read('*a')
+    f1:close()
+    local f2 = assert(io.open(mpv_path, 'rb'))
+    local mpv_text = f2:read('*a')
+    f2:close()
+
+    F.ok(elxosc_text:find('player.scale=1.4', 1, true) ~= nil, 'elxosc.conf has player.scale')
+    F.eq(elxosc_text:find('volume', 1, true), nil, 'elxosc.conf does not contain mpv.volume')
+    F.ok(
+        mpv_text:find('volume=85\n\n%[anime%]\nvolume=100\n', 1) ~= nil,
+        'mpv.conf updated top-level and preserved [anime]'
+    )
+
+    os.remove(elxosc_path)
+    os.remove(elxosc_path .. '.tmp')
+    os.remove(mpv_path)
+    os.remove(mpv_path .. '.tmp')
+end)
+
+F.test('Define config.use_storage supports preset, path, custom backend, and payload rollback', function ()
+    reset_fake()
+    local base_dir = os.getenv('TEMP') or os.getenv('TMP') or '.'
+    local default_path = base_dir .. '/elxosc_def_default_' .. tostring(os.time()) .. '.conf'
+    local ext_path = base_dir .. '/elxosc_def_ext_' .. tostring(os.time()) .. '.conf'
+    os.remove(default_path)
+    os.remove(ext_path)
+
+    local ext_seed = assert(io.open(ext_path, 'wb'))
+    ext_seed:write('accent=#112233\n')
+    ext_seed:close()
+
+    local config_host = MpConfig({ conf_path = default_path, script_opts = {} })
+    config_host:load_initial()
+    local define = MpDefine({ config = config_host })
+    define.session:define_start()
+
+    -- Failing payload mounts a storage then throws -> must roll back both storage and items!
+    define.session:define(
+        'broken_ext',
+        [[
+        local cfg = import_as('config')
+        cfg.use_storage({
+            backend = {
+                load = function() return { k = '9' }, {} end,
+                save = function() return true, nil end
+            }
+        })
+        cfg.register({ namespace = 'ext.broken_ext', name = 'k', type = 'number', default = 0 })
+        error('boom after use_storage')
+    ]]
+    )
+    F.eq(config_host.store:get_storage('ext:broken_ext'), nil, 'rolled back use_storage mount')
+    F.eq(config_host.store:has('ext.broken_ext.k'), false, 'rolled back item registration')
+
+    -- Path storage payload
+    local path_code = string.format(
+        [[
+        local cfg = import_as('config')
+        local mount = cfg.use_storage({ path = %q })
+        _mount_id = mount.id
+        cfg.register({ namespace = 'ext.path_ext', name = 'accent', type = 'color', default = '#FFFFFF' })
+        _save_fn = function()
+            cfg.set('ext.path_ext.accent', '#445566')
+            return cfg.save({ storage = mount.id })
+        end
+    ]], ext_path
+    )
+    local path_ok = define.session:define('path_ext', path_code)
+    F.ok(path_ok ~= nil and define.session:env_for('path_ext') ~= nil, 'path_ext payload committed')
+
+    -- Custom backend payload
+    define.session:define(
+        'custom_ext',
+        [[
+        local cfg = import_as('config')
+        _saved = {}
+        cfg.use_storage({
+            backend = {
+                load = function() return { enabled = 'yes' }, {} end,
+                save = function(_, payload)
+                    for k, v in pairs(payload.dirty_formatted) do
+                        _saved[k] = v
+                    end
+                    return true, nil
+                end
+            }
+        })
+        cfg.register({ namespace = 'ext.custom_ext', name = 'enabled', type = 'boolean', default = false })
+        _post_seal_storage = function()
+            cfg.use_storage({ preset = 'script_opts' })
+        end
+    ]]
+    )
+    F.ok(define.session:env_for('custom_ext') ~= nil, 'custom_ext payload committed')
+
+    -- Preset script_opts payload
+    define.session:define(
+        'preset_ext',
+        [[
+        local cfg = import_as('config')
+        local mount = cfg.use_storage({ preset = 'script_opts' })
+        _preset_path = mount.backend.path
+        cfg.register({ namespace = 'ext.preset_ext', name = 'mode', type = 'string', default = 'auto' })
+    ]]
+    )
+    F.ok(define.session:env_for('preset_ext') ~= nil, 'preset_ext payload committed')
+    define.session:define_end()
+
+    config_host:seal()
+
+    F.eq(config_host.store:get('ext.path_ext.accent'), '#112233', 'path_ext loaded from dedicated file')
+    F.eq(config_host.store:get('ext.custom_ext.enabled'), true, 'custom_ext loaded from custom backend')
+    local preset_env = define.session:env_for('preset_ext')
+    F.ok(
+        tostring(preset_env._preset_path):find('script-opts/preset_ext.conf', 1, true) ~= nil,
+        'preset=script_opts resolves script-opts/<scope_id>.conf'
+    )
+
+    local path_env = define.session:env_for('path_ext')
+    local save_ok, save_err = path_env._save_fn()
+    F.eq(save_ok, true, 'extension targeted save succeeds: ' .. tostring(save_err))
+    local verify = assert(io.open(ext_path, 'rb'))
+    local ext_content = verify:read('*a')
+    verify:close()
+    F.ok(ext_content:find('accent=#445566', 1, true) ~= nil, 'extension dedicated file updated')
+
+    local custom_env = define.session:env_for('custom_ext')
+    F.raises(custom_env._post_seal_storage, 'sealed', 'use_storage after seal throws')
+
+    define:shutdown()
+    os.remove(default_path)
+    os.remove(default_path .. '.tmp')
+    os.remove(ext_path)
+    os.remove(ext_path .. '.tmp')
+end)
+
+F.test('PlayerHostApp hot-updates timeline_async_seek and wires elxosc-settings script messages', function ()
+    reset_fake()
+    local mp = require 'mp'
+    local prev_async = mp.command_native_async
+    rawset(mp, 'command_native_async', function (_, done)
+        if type(done) == 'function' then
+            done(true, {}, nil)
+        end
+        return {}
+    end)
+    local mpv_player_app = require 'host.mpv_player_app'
+    local player_config_schema = require 'player.src.config_schema'
+    local widgets_mod = require 'widgets'
+
+    local store = ConfigStore({ backend = MemoryBackend() })
+    player_config_schema.register_defaults(store.registry)
+    store:apply_raw('script_opts', { ['elxosc-timeline-async-seek'] = 'no' }, { silent = true })
+    store:seal({ silent = true })
+
+    local app = mpv_player_app.PlayerHostApp(widgets_mod.SizedBox.shrink(), {
+        config_store = store
+    })
+    F.eq(app.actions:has('seek_to_async'), false, 'initial async seek disabled via elxosc-timeline-async-seek=no')
+    F.eq(app.actions:has('open_settings'), true, 'open_settings action wired when config_store present')
+    F.eq(fake.props['user-data/elxosc-settings-open'], 'false', 'settings-open property initialized false')
+
+    store:set('player.timeline.async_seek', true, { actor = 'user_ui', source = 'user_ui' })
+    F.eq(app.actions:has('seek_to_async'), true, 'timeline_async_seek hot-updated actions live')
+
+    local msg = fake.log['elxosc-settings']
+    F.ok(type(msg) == 'function', 'elxosc-settings script message registered')
+    msg('appearance')
+    F.eq(app.settings_controller:is_open(), true, 'elxosc-settings opens panel')
+    F.eq(app.settings_controller.active_category, 'appearance', 'elxosc-settings selects category')
+    F.eq(fake.props['user-data/elxosc-settings-open'], 'true', 'settings-open property updated true')
+
+    msg('close')
+    F.eq(app.settings_controller:is_open(), false, 'elxosc-settings close closes panel')
+    F.eq(fake.props['user-data/elxosc-settings-open'], 'false', 'settings-open property updated false')
+
+    app:shutdown()
+    rawset(mp, 'command_native_async', prev_async)
+    F.eq(fake.log['elxosc-settings'], nil, 'shutdown unregisters elxosc-settings script message')
+    F.eq(store:subscription_count(), 0, 'shutdown disposes PlayerHostApp config subscriptions')
 end)

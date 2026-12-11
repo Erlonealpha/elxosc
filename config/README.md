@@ -5,18 +5,24 @@
 with zero `mp` and zero UI/Widget dependencies.
 
 - `src/schema.lua`: `ConfigItem` scalar schemas (`boolean`, `number`, `string`,
-  `enum`, `color`), value validation/normalization, transparent pure-data `meta`
-  slot, and `can_write(item, actor, layer)` access policy guard (`public`,
-  `owner`, `readonly`).
-- `src/backend.lua`: pluggable `ConfigBackend` persistence interface and
-  in-memory `MemoryBackend`.
-- `src/registry.lua`: `ConfigRegistry` with two-phase raw ingestion, Define
-  registration rollback marks, irreversible `seal()`, and unknown-key warning
-  diagnostics.
+  `enum`, `color`), explicit `namespace` / `name` / `key` / `aliases` separation
+  (with backward-compatible single-`key` splitting), optional per-item `storage`
+  override, value validation/normalization, transparent pure-data `meta` slot,
+  and `can_write(item, actor, layer)` access policy guard (`public`, `owner`,
+  `readonly`).
+- `src/backend.lua`: pluggable `ConfigBackend` persistence interface
+  (`is_backend` duck-type support for custom `load`/`save` tables) and in-memory
+  `MemoryBackend`.
+- `src/registry.lua`: `ConfigRegistry` with two-phase per-storage-slot
+  `pending_raw` ingestion, Define registration rollback marks, irreversible
+  `seal()`, and unknown-key warning diagnostics.
 - `src/store.lua`: `ConfigStore` with 5-layer precedence (`default < file <
-  script_opts < user < transient`), transactional `batch()`, tiered and
-  source-filtered listeners (`internal -> ui -> extension`), `reset` /
-  `reset_namespace` / `reset_all`, dirty tracking, and explicit `save()` /
+  script_opts < user < transient`), path-free scope-level storage routing
+  (`mount_storage`, longest-prefix matching, `key_mode = 'full' | 'relative' | 'name'`,
+  `ignore_unknown`, `writable`), transactional `batch()` and Define rollback
+  transactions, tiered and source-filtered listeners (`internal -> ui -> extension`),
+  `reset` / `reset_namespace` / `reset_all`, dirty tracking, and on-demand or
+  targeted `save(options?)` (with per-backend partial-failure isolation) /
   `discard_unsaved()`.
 - `src/scope.lua`: user-layer `ConfigScope`, `ConfigProvider`, and `ConfigWatch`
   (targeted key/prefix UI rebuilds with automatic dispose cleanup; depends on
