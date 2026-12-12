@@ -22,6 +22,7 @@ require 'elxlib_load' -- sets up elxlibs.*
 local std = require 'elxlibs.std'
 local mpv_app = require 'host.mpv_player_app'
 local mpv_config = require 'host.mpv_config'
+local mpv_config_bridge = require 'host.mpv_config_bridge'
 local mpv_define = require 'host.mpv_define'
 local mpv_player_context = require 'host.mpv_player_context'
 local player_context = require 'player.src.context'
@@ -38,6 +39,7 @@ local player_store = PlayerStore()
 local config_host = MpConfig()
 player_config_schema.register_defaults(config_host.registry)
 config_host:load_initial()
+local host_config_wiring = mpv_config_bridge.setup_host_configs(config_host)
 
 local demo_enabled = config_host.store:get('core.demo.enabled') == true
 local define_window = config_host.store:get('core.define.window') --[[@as number]]
@@ -136,6 +138,10 @@ function shutdown_callback(_event)
     if debug_config_sub ~= nil then
         debug_config_sub:dispose()
         debug_config_sub = nil
+    end
+    if host_config_wiring ~= nil and host_config_wiring.bridge ~= nil then
+        host_config_wiring.bridge:dispose()
+        host_config_wiring.bridge = nil
     end
     if mp.unregister_event then
         mp.unregister_event(shutdown_callback)

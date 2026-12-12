@@ -202,15 +202,38 @@ function ModalBarrier:__init(options)
     end
 end
 
+---@param hit    RenderObject?
+---@param target RenderObject
+---@return boolean
+local function is_hit_within_target(hit, target)
+    local node = hit
+    while node ~= nil do
+        if node == target then
+            return true
+        end
+        node = node.parent
+    end
+    return false
+end
+
 ---@return Widget?
 function ModalBarrier:build()
     local handlers = { on_down = function () end, on_up = function () end }
     if self.dismissible then
         local on_dismiss = self.on_dismiss
-        handlers.on_click = function ()
-            if on_dismiss then
-                on_dismiss()
+        handlers.on_click = function (gesture, _point, pointer)
+            if on_dismiss == nil then
+                return
             end
+            if pointer ~= nil and pointer.position ~= nil
+                and gesture ~= nil and gesture.owner ~= nil
+                and gesture.owner.root ~= nil then
+                local hit = gesture.owner.root:hit_test(pointer.position)
+                if not is_hit_within_target(hit, gesture) then
+                    return
+                end
+            end
+            on_dismiss()
         end
     end
     return GestureDetector(Container({ color = self.color }), handlers)

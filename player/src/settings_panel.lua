@@ -10,6 +10,8 @@
 local std = require 'elxlibs.std'
 local geometry = require 'src.foundation.geometry'
 local color_mod = require 'src.foundation.color'
+local animation_mod = require 'src.animation.controller'
+local curve_mod = require 'src.animation.curve'
 local text_style_mod = require 'src.text.text_style'
 local widget_mod = require 'src.widgets.framework'
 local state_mod = require 'src.widgets.state'
@@ -37,6 +39,8 @@ local EdgeInsets = geometry.EdgeInsets
 local Offset = geometry.Offset
 local Size = geometry.Size
 local Color = color_mod.Color
+local AnimationController = animation_mod.AnimationController
+local ease_out_curve = curve_mod.ease_out
 local TextStyle = text_style_mod.TextStyle
 local InheritedWidget = widget_mod.InheritedWidget
 local StatefulWidget = widget_mod.StatefulWidget
@@ -47,6 +51,11 @@ local Navigator = navigation_mod.Navigator
 local NavigatorScopeClass = navigation_mod.NavigatorScope --[[@as std.class]]
 local Icon = icon_mod.Icon
 local Container = widgets_mod.Container
+local Center = widgets_mod.Center
+local Padding = widgets_mod.Padding
+local Stack = widgets_mod.Stack
+local Opacity = widgets_mod.Opacity
+local TransformBox = widgets_mod.TransformBox
 local SizedBox = widgets_mod.SizedBox
 local Row = widgets_mod.Row
 local Column = widgets_mod.Column
@@ -80,6 +89,7 @@ local CARD_BORDER = Color.rgba(0x3B537266)
 local PANEL_BORDER = Color.rgba(0x6BA6FF55)
 local ACCENT_COLOR = Color.rgba(0x4FC3F7FF)
 local ACCENT_TINT = Color.rgba(0x1D96F538)
+local NAV_HOVER_TINT = Color.rgba(0x28405E55)
 local TEXT_PRIMARY = Color.rgba(0xEEF4FCFF)
 local TEXT_MUTED = Color.rgba(0x98ACC4FF)
 local WARN_COLOR = Color.rgba(0xFFB74DFF)
@@ -89,8 +99,41 @@ local BACKDROP_COLOR = Color.rgba(0x00000088)
 
 ---@type table<string, true>
 local BUILTIN_CATEGORY_SET = {}
+---@type table<string, player.ConfigCategoryInfo>
+local CATEGORY_BY_ID = {}
+---@type table<string, string>
+local CATEGORY_PARENT = {}
 for _, category in ipairs(player_config_schema.CATEGORIES) do
     BUILTIN_CATEGORY_SET[category.id] = true
+    CATEGORY_BY_ID[category.id] = category
+    if type(category.parent) == 'string' and category.parent ~= '' then
+        CATEGORY_PARENT[category.id] = category.parent
+    end
+end
+
+local DEFAULT_CATEGORY = 'appearance'
+
+---@param hit    RenderObject?
+---@param target RenderObject
+---@return boolean
+local function is_hit_within_target(hit, target)
+    local node = hit
+    while node ~= nil do
+        if node == target then
+            return true
+        end
+        node = node.parent
+    end
+    return false
+end
+
+---@param context BuildContext?
+---@return Scheduler?
+local function scheduler_from_context(context)
+    if context == nil or context.owner == nil then
+        return nil
+    end
+    return context.owner.scheduler
 end
 
 -- == PlayerSettingsController ===============================================
@@ -100,6 +143,7 @@ end
 ---@class player.PlayerSettingsController: std.object
 ---@field opened             boolean
 ---@field active_category    string?
+---@field expanded_groups    table<string, boolean>
 ---@field private _listeners table<player.SettingsControllerListener, true>
 ---@overload fun(): self
 local PlayerSettingsController = std.class.new('PlayerSettingsController')
@@ -107,6 +151,7 @@ local PlayerSettingsController = std.class.new('PlayerSettingsController')
 function PlayerSettingsController:__init()
     self.opened = false
     self.active_category = nil
+    self.expanded_groups = {}
     self._listeners = {}
 end
 
@@ -147,6 +192,9 @@ end
 ---@return boolean changed
 function PlayerSettingsController:open(category)
     local next_cat = type(category) == 'string' and category ~= '' and category or self.active_category
+    if type(next_cat) == 'string' and CATEGORY_PARENT[next_cat] ~= nil then
+        self.expanded_groups[CATEGORY_PARENT[next_cat]] = true
+    end
     if self.opened and next_cat == self.active_category then
         return false
     end
@@ -154,6 +202,37 @@ function PlayerSettingsController:open(category)
     self.active_category = next_cat
     self:_notify()
     return true
+end
+
+---@param category string
+function PlayerSettingsController:set_active_category(category)
+    if type(category) ~= 'string' or category == '' then
+        return
+    end
+    self.active_category = category
+    if CATEGORY_PARENT[category] ~= nil then
+        self.expanded_groups[CATEGORY_PARENT[category]] = true
+    end
+end
+
+---@param group_id string
+---@return boolean
+function PlayerSettingsController:is_group_expanded(group_id)
+    return self.expanded_groups[group_id] == true
+end
+
+---@param group_id string
+---@param expanded boolean
+function PlayerSettingsController:set_group_expanded(group_id, expanded)
+    self.expanded_groups[group_id] = expanded == true
+end
+
+---@param group_id string
+---@return boolean
+function PlayerSettingsController:toggle_group(group_id)
+    local next_state = not self:is_group_expanded(group_id)
+    self.expanded_groups[group_id] = next_state
+    return next_state
 end
 
 ---@return boolean changed
@@ -413,6 +492,286 @@ local function group_category_items(store, items, options)
     return result
 end
 
+---@param color  Color
+---@param factor number
+---@return Color
+local function scale_alpha(color, factor)
+    local clamped = math.max(0, math.min(1, factor))
+    return Color(color.r, color.g, color.b, color.a * clamped)
+end
+
+---@class player._SettingsNavItemOptions
+---@field key?         any
+---@field label        string
+---@field icon         string
+---@field selected?    boolean
+---@field indent?      number
+---@field dirty_count? integer
+---@field collapsible? boolean
+---@field expanded?    boolean
+---@field on_click     fun()
+
+---@class player.SettingsNavItem: StatefulWidget
+---@field label       string
+---@field icon        string
+---@field selected    boolean
+---@field indent      number
+---@field dirty_count integer
+---@field collapsible boolean
+---@field expanded    boolean
+---@field on_click    fun()
+---@overload fun(options: _SettingsNavItemOptions): self
+local SettingsNavItem = std.class.new('SettingsNavItem', StatefulWidget)
+
+---@param options _SettingsNavItemOptions
+function SettingsNavItem:__init(options)
+    self.key = options.key
+    self.label = options.label
+    self.icon = options.icon
+    self.selected = options.selected == true
+    self.indent = options.indent or 0
+    self.dirty_count = options.dirty_count or 0
+    self.collapsible = options.collapsible == true
+    self.expanded = options.expanded == true
+    self.on_click = options.on_click
+end
+
+---@class player.SettingsNavItemState: State
+---@field widget         player.SettingsNavItem
+---@field hovered        boolean
+---@field hover_progress number
+---@field private _anim  AnimationController?
+---@overload fun(): self
+local SettingsNavItemState = std.class.new('SettingsNavItemState', State)
+
+function SettingsNavItemState:__init()
+    std.super(SettingsNavItemState, self, State).__init(self)
+    self.hovered = false
+    self.hover_progress = 0
+    self._anim = nil
+end
+
+function SettingsNavItemState:_ensure_anim()
+    if self._anim ~= nil then
+        return self._anim
+    end
+    local scheduler = scheduler_from_context(self.context)
+    if scheduler == nil then
+        return nil
+    end
+    local anim = AnimationController(scheduler, {
+        duration = 0.12,
+        value = self.hovered and 1 or 0,
+        curve = ease_out_curve
+    })
+    anim:add_listener(function (controller)
+        if self:is_mounted() then
+            self:set_state(function ()
+                self.hover_progress = controller.value
+            end)
+        end
+    end)
+    self._anim = anim
+    return anim
+end
+
+---@param next_hovered boolean
+function SettingsNavItemState:_set_hovered(next_hovered)
+    if self.hovered == next_hovered then
+        return
+    end
+    self.hovered = next_hovered
+    local anim = self:_ensure_anim()
+    if anim ~= nil then
+        if next_hovered then
+            anim:forward()
+        else
+            anim:reverse()
+        end
+    elseif self:is_mounted() then
+        self:set_state(function ()
+            self.hover_progress = next_hovered and 1 or 0
+        end)
+    end
+end
+
+function SettingsNavItemState:dispose()
+    if self._anim ~= nil then
+        self._anim:dispose()
+        self._anim = nil
+    end
+end
+
+---@return Widget
+function SettingsNavItemState:build()
+    local widget = self.widget --[[@as player.SettingsNavItem]]
+    local selected = widget.selected
+    local t = self.hover_progress
+    local bg_color = selected and ACCENT_TINT or scale_alpha(NAV_HOVER_TINT, t)
+    local icon_color = selected and ACCENT_COLOR or (self.hovered and TEXT_PRIMARY or TEXT_MUTED)
+    local text_color = (selected or self.hovered) and TEXT_PRIMARY or TEXT_MUTED
+
+    local row_children = {
+        Icon(widget.icon, { size = widget.indent > 0 and 15 or 17, color = icon_color }),
+        Expanded(Text(widget.label, {
+                max_lines = 1,
+                overflow = 'ellipsis',
+                style = TextStyle({
+                    font_size = widget.indent > 0 and 12 or 13,
+                    bold = false,
+                    color = text_color
+                })
+            }))
+    }
+    if widget.dirty_count > 0 then
+        row_children[#row_children + 1] = Badge({ count = widget.dirty_count })
+    end
+    if widget.collapsible then
+        row_children[#row_children + 1] = Icon(
+            widget.expanded and 'expand_more' or 'chevron_right', { size = 16, color = text_color }
+        )
+    end
+
+    return GestureDetector(Container({
+        padding = EdgeInsets.only({
+            left = 12 + widget.indent,
+            right = 10,
+            top = widget.indent > 0 and 7 or 9,
+            bottom = widget.indent > 0 and 7 or 9
+        }),
+        color = bg_color,
+        radius = 6,
+        child = Row({
+            cross_alignment = 'center',
+            spacing = 8,
+            children = row_children
+        })
+    }), {
+        on_enter = function ()
+            self:_set_hovered(true)
+        end,
+        on_leave = function ()
+            self:_set_hovered(false)
+        end,
+        on_click = widget.on_click
+    })
+end
+
+---@return player.SettingsNavItemState
+function SettingsNavItem:create_state()
+    return SettingsNavItemState()
+end
+
+---@class player._CollapsibleNavSectionOptions
+---@field key?     any
+---@field expanded boolean
+---@field children Widget[]
+
+---@class player.CollapsibleNavSection: StatefulWidget
+---@field expanded boolean
+---@field children Widget[]
+---@overload fun(options: _CollapsibleNavSectionOptions): self
+local CollapsibleNavSection = std.class.new('CollapsibleNavSection', StatefulWidget)
+
+---@param options _CollapsibleNavSectionOptions
+function CollapsibleNavSection:__init(options)
+    self.key = options.key
+    self.expanded = options.expanded == true
+    self.children = options.children or {}
+end
+
+---@class player.CollapsibleNavSectionState: State
+---@field widget        player.CollapsibleNavSection
+---@field progress      number
+---@field private _anim AnimationController?
+---@overload fun(): self
+local CollapsibleNavSectionState = std.class.new('CollapsibleNavSectionState', State)
+
+function CollapsibleNavSectionState:__init()
+    std.super(CollapsibleNavSectionState, self, State).__init(self)
+    self.progress = 0
+    self._anim = nil
+end
+
+function CollapsibleNavSectionState:init_state()
+    local widget = self.widget --[[@as player.CollapsibleNavSection]]
+    self.progress = widget.expanded and 1 or 0
+end
+
+---@param old_widget player.CollapsibleNavSection
+function CollapsibleNavSectionState:did_update_widget(old_widget)
+    local widget = self.widget --[[@as player.CollapsibleNavSection]]
+    if widget.expanded == old_widget.expanded then
+        return
+    end
+    local scheduler = scheduler_from_context(self.context)
+    if scheduler == nil then
+        self.progress = widget.expanded and 1 or 0
+        return
+    end
+    if self._anim == nil then
+        local anim = AnimationController(scheduler, {
+            duration = 0.15,
+            value = self.progress,
+            curve = ease_out_curve
+        })
+        anim:add_listener(function (controller)
+            if self:is_mounted() then
+                self:set_state(function ()
+                    self.progress = controller.value
+                end)
+            end
+        end)
+        self._anim = anim
+    end
+    if widget.expanded then
+        self._anim:forward()
+    else
+        self._anim:reverse()
+    end
+end
+
+function CollapsibleNavSectionState:dispose()
+    if self._anim ~= nil then
+        self._anim:dispose()
+        self._anim = nil
+    end
+end
+
+---@return Widget
+function CollapsibleNavSectionState:build()
+    local widget = self.widget --[[@as player.CollapsibleNavSection]]
+    if self.progress <= 0.01 and not widget.expanded then
+        return SizedBox.shrink()
+    end
+    local content = Column({
+        main_axis_size = 'min',
+        cross_alignment = 'stretch',
+        spacing = 2,
+        children = widget.children
+    })
+    if self.progress >= 0.999 and widget.expanded then
+        return content
+    end
+    local p = math.max(0, math.min(1, self.progress))
+    local estimated_h = math.max(1, #widget.children * 34 - 2)
+    return Container({
+        height = estimated_h * p,
+        clip = true,
+        child = Opacity({
+            opacity = p,
+            child = TransformBox(content, {
+                translation = Offset(0, -(1 - p) * 10)
+            })
+        })
+    })
+end
+
+---@return player.CollapsibleNavSectionState
+function CollapsibleNavSection:create_state()
+    return CollapsibleNavSectionState()
+end
+
 -- == PlayerSettingsPanel ====================================================
 
 ---@class player._PlayerSettingsPanelOptions
@@ -455,6 +814,8 @@ end
 ---@class player.PlayerSettingsPanelState: State
 ---@field widget              PlayerSettingsPanel
 ---@field active_category     string
+---@field expanded_groups     table<string, boolean>
+---@field entry_progress      number
 ---@field scroll_controller   ScrollController
 ---@field sidebar_scroll      ScrollController
 ---@field feedback_text       string?
@@ -462,12 +823,15 @@ end
 ---@field restart_keys        table<string, true>
 ---@field private _store      ConfigStore?
 ---@field private _config_sub ConfigSubscription?
+---@field private _entry_anim AnimationController?
 ---@overload fun(): self
 local PlayerSettingsPanelState = std.class.new('PlayerSettingsPanelState', State)
 
 function PlayerSettingsPanelState:__init()
     std.super(PlayerSettingsPanelState, self, State).__init(self)
-    self.active_category = 'layout'
+    self.active_category = DEFAULT_CATEGORY
+    self.expanded_groups = {}
+    self.entry_progress = 1
     self.scroll_controller = ScrollController()
     self.sidebar_scroll = ScrollController()
     self.feedback_text = nil
@@ -475,12 +839,35 @@ function PlayerSettingsPanelState:__init()
     self.restart_keys = {}
     self._store = nil
     self._config_sub = nil
+    self._entry_anim = nil
 end
 
 function PlayerSettingsPanelState:init_state()
     local widget = self.widget --[[@as PlayerSettingsPanel]]
     if type(widget.initial_category) == 'string' and widget.initial_category ~= '' then
         self.active_category = widget.initial_category
+    end
+    local init_parent = CATEGORY_PARENT[self.active_category]
+    if init_parent ~= nil then
+        self.expanded_groups[init_parent] = true
+    end
+    local scheduler = scheduler_from_context(self.context)
+    if scheduler ~= nil then
+        self.entry_progress = 0
+        local anim = AnimationController(scheduler, {
+            duration = 0.16,
+            value = 0,
+            curve = ease_out_curve
+        })
+        anim:add_listener(function (controller)
+            if self:is_mounted() then
+                self:set_state(function ()
+                    self.entry_progress = controller.value
+                end)
+            end
+        end)
+        self._entry_anim = anim
+        anim:forward()
     end
 end
 
@@ -489,6 +876,10 @@ function PlayerSettingsPanelState:did_update_widget(old_widget)
     local widget = self.widget --[[@as PlayerSettingsPanel]]
     if widget.initial_category ~= nil and widget.initial_category ~= old_widget.initial_category then
         self.active_category = widget.initial_category
+        local next_parent = CATEGORY_PARENT[self.active_category]
+        if next_parent ~= nil then
+            self.expanded_groups[next_parent] = true
+        end
         self.scroll_controller:jump_to(0)
     end
 end
@@ -561,6 +952,10 @@ end
 
 function PlayerSettingsPanelState:dispose()
     self:_unsubscribe()
+    if self._entry_anim ~= nil then
+        self._entry_anim:dispose()
+        self._entry_anim = nil
+    end
     self.scroll_controller:dispose()
     self.sidebar_scroll:dispose()
 end
@@ -579,10 +974,51 @@ function PlayerSettingsPanelState:select_category(category_id)
     if self.active_category == category_id then
         return
     end
+    local scope = self.context
+        and self.context:get_inherited_widget_of_exact_type(PlayerSettingsScope --[[@as std.class]]) --[[@as player.PlayerSettingsScope?]]
+        or nil
+    local controller = scope and scope.controller or nil
+    if controller ~= nil then
+        controller:set_active_category(category_id)
+    end
     self:set_state(function ()
         self.active_category = category_id
+        if CATEGORY_PARENT[category_id] ~= nil then
+            self.expanded_groups[CATEGORY_PARENT[category_id]] = true
+        end
     end)
     self.scroll_controller:jump_to(0)
+end
+
+---@param group_id string
+---@return boolean
+function PlayerSettingsPanelState:_is_group_expanded(group_id)
+    local scope = self.context
+        and self.context:get_inherited_widget_of_exact_type(PlayerSettingsScope --[[@as std.class]]) --[[@as player.PlayerSettingsScope?]]
+        or nil
+    local controller = scope and scope.controller or nil
+    if controller ~= nil then
+        return controller:is_group_expanded(group_id)
+    end
+    return self.expanded_groups[group_id] == true
+end
+
+---@param group_id string
+function PlayerSettingsPanelState:toggle_group(group_id)
+    local scope = self.context
+        and self.context:get_inherited_widget_of_exact_type(PlayerSettingsScope --[[@as std.class]]) --[[@as player.PlayerSettingsScope?]]
+        or nil
+    local controller = scope and scope.controller or nil
+    local next_state
+    if controller ~= nil then
+        next_state = controller:toggle_group(group_id)
+    else
+        next_state = not (self.expanded_groups[group_id] == true)
+        self.expanded_groups[group_id] = next_state
+    end
+    self:set_state(function ()
+        self.expanded_groups[group_id] = next_state
+    end)
 end
 
 ---@param context BuildContext
@@ -781,7 +1217,7 @@ function PlayerSettingsPanelState:build(context)
 
     local header_left = {
         Icon('settings', { size = 20, color = ACCENT_COLOR }),
-        Text('elxosc Settings', {
+        Text('Settings', {
             style = TextStyle({ font_size = 16, bold = true, color = TEXT_PRIMARY })
         })
     }
@@ -816,41 +1252,89 @@ function PlayerSettingsPanelState:build(context)
     })
 
     local sidebar_items = {}
+    ---@type table<string, player._CategoryItemsBucket[]>
+    local children_by_parent = {}
+    ---@type table<string, integer>
+    local parent_dirty_sum = {}
+    for _, bucket in ipairs(buckets) do
+        local parent_id = bucket.category.parent
+        if type(parent_id) == 'string' and parent_id ~= '' then
+            local list = children_by_parent[parent_id]
+            if list == nil then
+                list = {}
+                children_by_parent[parent_id] = list
+            end
+            list[#list + 1] = bucket
+            parent_dirty_sum[parent_id] = (parent_dirty_sum[parent_id] or 0) + bucket.dirty_count
+        end
+    end
+
+    ---@type table<string, boolean>
+    local emitted_parents = {}
     for _, bucket in ipairs(buckets) do
         local cat = bucket.category
-        local selected = active_bucket ~= nil and cat.id == active_bucket.category.id
-        local row_children = {
-            Icon(cat.icon, { size = 17, color = selected and ACCENT_COLOR or TEXT_MUTED }),
-            Expanded(Text(cat.label, {
-                    max_lines = 1,
-                    overflow = 'ellipsis',
-                    style = TextStyle({
-                        font_size = 13,
-                        bold = selected,
-                        color = selected and TEXT_PRIMARY or TEXT_MUTED
+        local parent_id = cat.parent
+        if type(parent_id) == 'string' and parent_id ~= '' then
+            if not emitted_parents[parent_id] then
+                emitted_parents[parent_id] = true
+                local parent_info = CATEGORY_BY_ID[parent_id]
+                local child_buckets = children_by_parent[parent_id] or {}
+                local expanded = self:_is_group_expanded(parent_id)
+                local has_selected_child = false
+                for _, child_bucket in ipairs(child_buckets) do
+                    if active_bucket ~= nil and child_bucket.category.id == active_bucket.category.id then
+                        has_selected_child = true
+                        break
+                    end
+                end
+                local parent_dirty = expanded and 0 or (parent_dirty_sum[parent_id] or 0)
+                sidebar_items[#sidebar_items + 1] = SettingsNavItem({
+                    key = 'player-settings-group-toggle-' .. parent_id,
+                    label = parent_info and parent_info.label or parent_id,
+                    icon = parent_info and parent_info.icon or 'tune',
+                    selected = (not expanded) and has_selected_child,
+                    dirty_count = parent_dirty,
+                    collapsible = true,
+                    expanded = expanded,
+                    on_click = function ()
+                        self:toggle_group(parent_id)
+                    end
+                })
+                local child_widgets = {}
+                for _, child_bucket in ipairs(child_buckets) do
+                    local child_cat = child_bucket.category
+                    local child_selected = active_bucket ~= nil and child_cat.id == active_bucket.category.id
+                    child_widgets[#child_widgets + 1] = SettingsNavItem({
+                        key = 'player-settings-cat-' .. child_cat.id,
+                        label = child_cat.label,
+                        icon = child_cat.icon,
+                        selected = child_selected,
+                        indent = 14,
+                        dirty_count = child_bucket.dirty_count,
+                        on_click = function ()
+                            self:select_category(child_cat.id)
+                        end
                     })
-                }))
-        }
-        if bucket.dirty_count > 0 then
-            row_children[#row_children + 1] = Badge({ count = bucket.dirty_count })
-        end
-        sidebar_items[#sidebar_items + 1] = GestureDetector(Container({
-            key = 'player-settings-cat-' .. cat.id,
-            padding = EdgeInsets.symmetric(12, 9),
-            color = selected and ACCENT_TINT or Color.rgba(0x00000000),
-            radius = 6,
-            border_color = selected and Color.rgba(0x4FC3F788) or nil,
-            border_width = selected and 1 or 0,
-            child = Row({
-                cross_alignment = 'center',
-                spacing = 8,
-                children = row_children
-            })
-        }), {
-            on_click = function ()
-                self:select_category(cat.id)
+                end
+                sidebar_items[#sidebar_items + 1] = CollapsibleNavSection({
+                    key = 'player-settings-group-children-' .. parent_id,
+                    expanded = expanded,
+                    children = child_widgets
+                })
             end
-        })
+        else
+            local selected = active_bucket ~= nil and cat.id == active_bucket.category.id
+            sidebar_items[#sidebar_items + 1] = SettingsNavItem({
+                key = 'player-settings-cat-' .. cat.id,
+                label = cat.label,
+                icon = cat.icon,
+                selected = selected,
+                dirty_count = bucket.dirty_count,
+                on_click = function ()
+                    self:select_category(cat.id)
+                end
+            })
+        end
     end
 
     local sidebar = Container({
@@ -1058,16 +1542,43 @@ function PlayerSettingsPanelState:build(context)
         end
     })
 
-    return GestureDetector(Container({
+    local progress = math.max(0, math.min(1, self.entry_progress))
+    local animated_backdrop = scale_alpha(BACKDROP_COLOR, progress)
+    local panel_scale = 0.97 + 0.03 * progress
+    local animated_panel = Opacity({
+        opacity = progress,
+        child = TransformBox(panel_card, {
+            scale = Size(panel_scale, panel_scale),
+            origin = Offset(0.5, 0.5)
+        })
+    })
+
+    local scrim = GestureDetector(Container({
         key = 'player-settings-backdrop',
-        color = BACKDROP_COLOR,
-        alignment = Offset(0.5, 0.5),
-        padding = EdgeInsets.all(20),
-        child = panel_card
+        color = animated_backdrop
     }), {
-        on_click = function ()
+        on_down = function ()
+        end,
+        on_up = function ()
+        end,
+        on_click = function (gesture, _point, pointer)
+            if pointer ~= nil and pointer.position ~= nil
+                and gesture ~= nil and gesture.owner ~= nil
+                and gesture.owner.root ~= nil then
+                local hit = gesture.owner.root:hit_test(pointer.position)
+                if not is_hit_within_target(hit, gesture) then
+                    return
+                end
+            end
             self:request_close(context)
         end
+    })
+
+    return Stack({
+        children = {
+            scrim,
+            Center(Padding(animated_panel, { padding = EdgeInsets.all(20) }))
+        }
     })
 end
 
@@ -1165,7 +1676,8 @@ function PlayerSettingsOverlayState:build(context)
     end
     local display_scope = DisplayScope.maybe_of(context)
     local avail_h = display_scope and display_scope.snapshot.height > 0 and display_scope.snapshot.height or 640
-    local panel_scale = avail_h >= 900 and 1.25 or (avail_h >= 680 and 1.1 or 1.0)
+    local store = widget.store or ConfigScope.maybe_of(context)
+    local panel_scale = player_config_schema.resolve_overlay_scale(store, avail_h)
     local nav = Navigator({
         key = 'player-settings-navigator',
         pages = {

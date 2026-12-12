@@ -18,55 +18,126 @@ local PlayerThemeData = player_theme_mod.PlayerThemeData
 local M = {}
 
 ---@class player.ConfigCategoryInfo
----@field id          string
----@field label       string
----@field description string
----@field icon        string
----@field order       integer
+---@field id           string
+---@field label        string
+---@field description  string
+---@field icon         string
+---@field order        integer
+---@field parent?      string
+---@field collapsible? boolean
 
 ---@type player.ConfigCategoryInfo[]
 M.CATEGORIES = {
+    {
+        id = 'appearance',
+        label = 'Appearance & Theme',
+        description = 'elxosc theme colors, controller surface, typography, and future language options.',
+        icon = 'palette',
+        order = 10
+    },
+    {
+        id = 'interface',
+        label = 'Interface & Controls',
+        description = 'elxosc layout, timeline, toolbar controls, auto-hide, and diagnostics.',
+        icon = 'tune',
+        order = 15,
+        collapsible = true
+    },
     {
         id = 'layout',
         label = 'Layout',
         description = 'Scale, window chrome, and media information visibility.',
         icon = 'dashboard',
-        order = 10
-    },
-    {
-        id = 'appearance',
-        label = 'Appearance',
-        description = 'Accent colors, controller surface, and typography sizes.',
-        icon = 'palette',
-        order = 20
+        order = 16,
+        parent = 'interface'
     },
     {
         id = 'timeline',
         label = 'Timeline',
         description = 'Seeking behavior, chapter markers, and time formatting.',
         icon = 'linear_scale',
-        order = 30
+        order = 17,
+        parent = 'interface'
     },
     {
         id = 'controls',
         label = 'Controls',
         description = 'Toolbar buttons, volume slider behavior, and hover feedback.',
         icon = 'tune',
-        order = 40
+        order = 18,
+        parent = 'interface'
     },
     {
         id = 'auto_hide',
         label = 'Auto-Hide',
         description = 'Inactivity timeout, fade animation, and hover zones.',
         icon = 'visibility_off',
-        order = 50
+        order = 19,
+        parent = 'interface'
     },
     {
         id = 'advanced',
         label = 'Advanced',
         description = 'Startup window, demo extension, and diagnostic logging.',
         icon = 'settings_applications',
+        order = 20,
+        parent = 'interface'
+    },
+    {
+        id = 'playback',
+        label = 'Playback',
+        description = 'Looping, keep-open, speed, watch-later resume, and seeking.',
+        icon = 'play_arrow',
+        order = 30
+    },
+    {
+        id = 'video',
+        label = 'Video',
+        description = 'Hardware decoding, display sync, debanding, and color equalizer.',
+        icon = 'movie',
+        order = 40
+    },
+    {
+        id = 'rendering',
+        label = 'Rendering',
+        description = 'Video output driver, GPU API, scalers, and dithering.',
+        icon = 'display_settings',
+        order = 50
+    },
+    {
+        id = 'audio',
+        label = 'Audio',
+        description = 'Volume limits, pitch correction, channel layout, and language.',
+        icon = 'volume_up',
         order = 60
+    },
+    {
+        id = 'subtitles',
+        label = 'Subtitles',
+        description = 'Subtitle visibility, auto-load matching, font styling, and delay.',
+        icon = 'subtitles',
+        order = 70
+    },
+    {
+        id = 'window',
+        label = 'Window',
+        description = 'Fullscreen, always-on-top, borders, autofit, and cursor hiding.',
+        icon = 'web_asset',
+        order = 80
+    },
+    {
+        id = 'demuxer',
+        label = 'Demuxer & Cache',
+        description = 'Read-ahead cache limits, playlist prefetch, and yt-dlp hook.',
+        icon = 'storage',
+        order = 90
+    },
+    {
+        id = 'mpvnet',
+        label = 'mpv.net',
+        description = 'mpv.net frontend options stored in mpvnet.conf.',
+        icon = 'apps',
+        order = 95
     }
 }
 
@@ -1199,6 +1270,34 @@ function M.read_scale(store, fallback)
         return store:get('player.layout.scale') --[[@as number]]
     end
     return fallback
+end
+
+--- Unified scale calculation for elxosc menu/settings overlays: combines a
+--- Unified scale calculation for elxosc menu/settings overlays: reuses
+--- `player.layout.scale` (default 1.5) while keeping a usable logical height
+--- on smaller viewports.
+---@param store   ConfigStore?
+---@param avail_h number
+---@return number
+function M.resolve_overlay_scale(store, avail_h)
+    local user_scale = store ~= nil and M.read_scale(store, 1.5) or 1.5
+    if avail_h < 480 then
+        return 1.0
+    end
+    -- Keep at least ~480 logical pixels of vertical room so sidebars and forms
+    -- remain comfortable on 720p windows while allowing full 1.5x+ on 900p+.
+    local max_for_height = avail_h / 480
+    local combined = user_scale
+    if combined > max_for_height then
+        combined = max_for_height
+    end
+    if combined < 0.75 then
+        return 0.75
+    end
+    if combined > 2.5 then
+        return 2.5
+    end
+    return combined
 end
 
 return M

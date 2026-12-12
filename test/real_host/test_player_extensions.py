@@ -342,27 +342,18 @@ local PAYLOAD = [[
 local cfg = import_as('config')
 local host = import_as('mp')
 cfg.use_storage({
-    id = 'mpv_top',
-    path = '~~/mpv.conf',
-    prefixes = { 'mpv' },
-    key_mode = 'relative',
-    section_mode = 'top_level',
-    ignore_unknown = true
-})
-cfg.use_storage({
     id = 'ext:routep',
     preset = 'script_opts'
 })
 cfg.register_many({
-    { namespace = 'mpv', name = 'volume', type = 'number', default = 100 },
     { namespace = 'ext.routep', name = 'accent', type = 'color', default = '#FFFFFF' }
 })
 host.on_message(function (cmd)
     if cmd == 'inspect' then
-        host.set_prop('user-data/routep-volume', tostring(cfg.get('mpv.volume')))
+        host.set_prop('user-data/routep-volume', tostring(cfg.get('mpv.audio.volume')))
         host.set_prop('user-data/routep-accent', tostring(cfg.get('ext.routep.accent')))
     elseif cmd == 'save' then
-        cfg.set('mpv.volume', 88)
+        cfg.set('mpv.audio.volume', 88)
         cfg.set('ext.routep.accent', '#445566')
         local ok = cfg.save()
         host.set_prop('user-data/routep-saved', ok and 'true' or 'false')

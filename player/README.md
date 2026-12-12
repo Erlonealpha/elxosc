@@ -18,11 +18,18 @@ the same classes as `player.src.*`; internal State and assembly helpers stay in 
   under `ConfigScope` and pause `AutoHide` while the settings panel is open.
 - `src/config_schema.lua`: built-in `core.*` and `player.*` schema inventory
   (`register_defaults`), category metadata, `derive_player_theme`, and
-  `read_auto_hide` / `read_scale` projection helpers (zero `mp`).
+  `read_auto_hide` / `read_scale` / `resolve_overlay_scale` projection helpers
+  (zero `mp`).
+- `src/mpv_config_schema.lua`: common `mpv.*` (`mpv.conf`) and `mpvnet.*`
+  (`mpvnet.conf`) schemas with runtime-default seeding and `hot_apply_map`
+  (zero `mp`).
 - `src/settings_panel.lua`: `PlayerSettingsController`, `PlayerSettingsScope`,
-  two-column scrollable `PlayerSettingsPanel` (built-in categories + dynamic
-  `Extensions` partition, unified settings rows, explicit Save & Apply /
-  Discard / Reset Category / Reset All confirmation, unsaved close guard,
+  unified two-column scrollable `PlayerSettingsPanel` (flat functional domains,
+  collapsible `Interface & Controls` sub-group with rolled-up dirty counts,
+  conditional `mpv.net` & dynamic `Extensions` partitions, session route
+  memory, hover/collapse/entry transitions, outside-down + outside-up barrier
+  dismiss, explicit Save & Apply / Discard / Reset Category / Reset All
+  confirmation, unsaved close guard,
   `restart_required` tracking, and `ESC` handling) and `PlayerSettingsOverlay`.
 - `src/composition.lua`: the four initialization Slot IDs and append ordering.
   Only initialization composition depends on Define's Slot primitives.

@@ -373,6 +373,11 @@ F.test(
         F.eq(auto_hide_el.widget.enabled, false, 'AutoHide paused while settings open')
 
         -- Verify all 6 built-in categories + Extensions tab exist
+        F.ok(
+            find_by_key(binding.root_element, 'player-settings-group-toggle-interface') ~= nil,
+            'collapsible interface group toggle exists'
+        )
+        tap_key(owner, binding, 'player-settings-group-toggle-interface')
         for _, cat_id in ipairs(
             { 'layout', 'appearance', 'timeline', 'controls', 'auto_hide', 'advanced', 'extensions' }
         ) do

@@ -26,6 +26,11 @@ outside the reusable layers.
   `resolve_path`, mounting multiple `.conf` or custom backends (`mount_conf` /
   `mount_storage`), filtering elxosc-scoped `options/script-opts`, and sealing
   after the Define window with warning diagnostics for unknown keys.
+- `mpv_config_bridge.lua` — probes runtime mpv defaults (`probe_mpv_defaults`),
+  detects `mpv.net` via `user-data/frontend/name` / host-name fallback
+  (`detect_mpvnet`), mounts `~~/mpv.conf` and conditional `~~/mpvnet.conf`
+  (`setup_host_configs`), and hot-syncs runtime-mutable `mpv.*` changes via
+  `mp.set_property_native` (`MpvConfigBridge`).
 - `mpv_player_context.lua` — mpv property observers bridged to `PlayerStore`.
 - `ass_measure.lua` — explicitly invoked general ASS `compute_bounds` utility,
   with fixed instance resolution and a reusable hidden overlay; App uses owned
