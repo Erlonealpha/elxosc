@@ -44,15 +44,20 @@
 ---@field ['render.flex'] mod.src.render.flex
 ---@field ['render.gesture'] mod.src.render.gesture
 ---@field ['render.layout_scale_box'] mod.src.render.layout_scale_box
+---@field ['render.list_viewport'] mod.src.render.list_viewport
 ---@field ['render.offset_box'] mod.src.render.offset_box
 ---@field ['render.offstage'] mod.src.render.offstage
 ---@field ['render.opacity'] mod.src.render.opacity
+---@field ['render.overflow_bar'] mod.src.render.overflow_bar
 ---@field ['render.overflow_box'] mod.src.render.overflow_box
 ---@field ['render.padding'] mod.src.render.padding
 ---@field ['render.painting_context'] mod.src.render.painting_context
 ---@field ['render.pipeline_owner'] mod.src.render.pipeline_owner
 ---@field ['render.progress_indicator'] mod.src.render.progress_indicator
 ---@field ['render.region_snapshot'] mod.src.render.region_snapshot
+---@field ['render.relayout_boundary'] mod.src.render.relayout_boundary
+---@field ['render.repaint_boundary'] mod.src.render.repaint_boundary
+---@field ['render.retained_paint'] mod.src.render.retained_paint
 ---@field ['render.render_object'] mod.src.render.render_object
 ---@field ['render.render_owner'] mod.src.render.render_owner
 ---@field ['render.renderer_binding'] mod.src.render.renderer_binding
@@ -61,6 +66,7 @@
 ---@field ['render.stack'] mod.src.render.stack
 ---@field ['render.text'] mod.src.render.text
 ---@field ['render.transform_box'] mod.src.render.transform_box
+---@field ['render.viewport'] mod.src.render.viewport
 ---@field ['animation.controller'] mod.src.animation.controller
 ---@field ['animation.curve'] mod.src.animation.curve
 ---@field ['animation.tween'] mod.src.animation.tween
@@ -86,36 +92,57 @@
 ---@field ['widgets.hover_text'] mod.src.widgets.hover_text
 ---@field ['widgets.icon'] mod.src.widgets.icon
 ---@field ['widgets.key'] mod.src.widgets.key
+---@field ['widgets.list_view'] mod.src.widgets.list_view
 ---@field ['widgets.navigation'] mod.src.widgets.navigation
 ---@field ['widgets.offset_box'] mod.src.widgets.offset_box
 ---@field ['widgets.overflow'] mod.src.widgets.overflow
+---@field ['widgets.overflow_bar'] mod.src.widgets.overflow_bar
 ---@field ['widgets.overlay'] mod.src.widgets.overlay
 ---@field ['widgets.padding'] mod.src.widgets.padding
 ---@field ['widgets.positioned'] mod.src.widgets.positioned
 ---@field ['widgets.provider'] mod.src.widgets.provider
+---@field ['widgets.raw_scrollbar'] mod.src.widgets.raw_scrollbar
+---@field ['widgets.relayout_boundary'] mod.src.widgets.relayout_boundary
+---@field ['widgets.repaint_boundary'] mod.src.widgets.repaint_boundary
+---@field ['widgets.scroll_controller'] mod.src.widgets.scroll_controller
+---@field ['widgets.scrollable'] mod.src.widgets.scrollable
+---@field ['widgets.single_child_scroll_view'] mod.src.widgets.single_child_scroll_view
 ---@field ['widgets.sized_box'] mod.src.widgets.sized_box
 ---@field ['widgets.stack'] mod.src.widgets.stack
 ---@field ['widgets.state'] mod.src.widgets.state
 ---@field ['widgets.text'] mod.src.widgets.text
 ---@field ['widgets.tooltip'] mod.src.widgets.tooltip
 ---@field ['widgets.transform_box'] mod.src.widgets.transform_box
+---@field ['widgets.viewport'] mod.src.widgets.viewport
 ---@field ['widgets.visibility'] mod.src.widgets.visibility
 ---@field ['widgets.widgets_binding'] mod.src.widgets.widgets_binding
 ---@field ['backends.ass_canvas'] mod.src.backends.ass_canvas
 ---@field ['backends.ass_text'] mod.src.backends.ass_text
 ---@field ['backends.ass_text_layout'] mod.src.backends.ass_text_layout
 ---@field ['backends.record'] mod.src.backends.record
+---@field ['material.badge'] mod.src.material.badge
 ---@field ['material.button'] mod.src.material.button
 ---@field ['material.button_base'] mod.src.material.button_base
 ---@field ['material.button_style'] mod.src.material.button_style
+---@field ['material.card'] mod.src.material.card
+---@field ['material.checkbox'] mod.src.material.checkbox
+---@field ['material.checkbox_list_tile'] mod.src.material.checkbox_list_tile
+---@field ['material.dialog'] mod.src.material.dialog
+---@field ['material.divider'] mod.src.material.divider
 ---@field ['material.elevated_button'] mod.src.material.elevated_button
+---@field ['material.filled_button'] mod.src.material.filled_button
 ---@field ['material.icon_button'] mod.src.material.icon_button
 ---@field ['material.icons'] mod.src.material.icons
+---@field ['material.list_tile'] mod.src.material.list_tile
 ---@field ['material.outlined_button'] mod.src.material.outlined_button
 ---@field ['material.progress_indicator'] mod.src.material.progress_indicator
+---@field ['material.scrollbar'] mod.src.material.scrollbar
 ---@field ['material.slider'] mod.src.material.slider
+---@field ['material.switch'] mod.src.material.switch
+---@field ['material.switch_list_tile'] mod.src.material.switch_list_tile
 ---@field ['material.text_button'] mod.src.material.text_button
 ---@field ['material.theme'] mod.src.material.theme
+---@field ['material.tooltip'] mod.src.material.tooltip
 ---@field ['package_catalog'] mod.package_catalog
 ---@field ['player'] host.PlayerPackage
 ---@field ['player.actions'] mod.player.src.actions
@@ -124,6 +151,7 @@
 ---@field ['player.auto_hide'] mod.player.src.auto_hide
 ---@field ['player.components'] mod.player.src.components
 ---@field ['player.composition'] mod.player.src.composition
+---@field ['player.config_schema'] mod.player.src.config_schema
 ---@field ['player.context'] mod.player.src.context
 ---@field ['player.controls'] mod.player.src.controls
 ---@field ['player.data'] mod.player.src.data
@@ -133,7 +161,9 @@
 ---@field ['player.icon_map'] mod.player.src.icon_map
 ---@field ['player.layout'] mod.player.src.layout
 ---@field ['player.metadata'] mod.player.src.metadata
+---@field ['player.mpv_config_schema'] mod.player.src.mpv_config_schema
 ---@field ['player.render.timeline'] mod.player.src.render.timeline
+---@field ['player.settings_panel'] mod.player.src.settings_panel
 ---@field ['player.text_controls'] mod.player.src.text_controls
 ---@field ['player.theme'] mod.player.src.theme
 ---@field ['player.timeline'] mod.player.src.timeline
@@ -199,15 +229,20 @@ local Builtins = {}
 ---@overload fun(name: 'render.flex'): mod.src.render.flex
 ---@overload fun(name: 'render.gesture'): mod.src.render.gesture
 ---@overload fun(name: 'render.layout_scale_box'): mod.src.render.layout_scale_box
+---@overload fun(name: 'render.list_viewport'): mod.src.render.list_viewport
 ---@overload fun(name: 'render.offset_box'): mod.src.render.offset_box
 ---@overload fun(name: 'render.offstage'): mod.src.render.offstage
 ---@overload fun(name: 'render.opacity'): mod.src.render.opacity
+---@overload fun(name: 'render.overflow_bar'): mod.src.render.overflow_bar
 ---@overload fun(name: 'render.overflow_box'): mod.src.render.overflow_box
 ---@overload fun(name: 'render.padding'): mod.src.render.padding
 ---@overload fun(name: 'render.painting_context'): mod.src.render.painting_context
 ---@overload fun(name: 'render.pipeline_owner'): mod.src.render.pipeline_owner
 ---@overload fun(name: 'render.progress_indicator'): mod.src.render.progress_indicator
 ---@overload fun(name: 'render.region_snapshot'): mod.src.render.region_snapshot
+---@overload fun(name: 'render.relayout_boundary'): mod.src.render.relayout_boundary
+---@overload fun(name: 'render.repaint_boundary'): mod.src.render.repaint_boundary
+---@overload fun(name: 'render.retained_paint'): mod.src.render.retained_paint
 ---@overload fun(name: 'render.render_object'): mod.src.render.render_object
 ---@overload fun(name: 'render.render_owner'): mod.src.render.render_owner
 ---@overload fun(name: 'render.renderer_binding'): mod.src.render.renderer_binding
@@ -216,6 +251,7 @@ local Builtins = {}
 ---@overload fun(name: 'render.stack'): mod.src.render.stack
 ---@overload fun(name: 'render.text'): mod.src.render.text
 ---@overload fun(name: 'render.transform_box'): mod.src.render.transform_box
+---@overload fun(name: 'render.viewport'): mod.src.render.viewport
 ---@overload fun(name: 'animation.controller'): mod.src.animation.controller
 ---@overload fun(name: 'animation.curve'): mod.src.animation.curve
 ---@overload fun(name: 'animation.tween'): mod.src.animation.tween
@@ -241,36 +277,57 @@ local Builtins = {}
 ---@overload fun(name: 'widgets.hover_text'): mod.src.widgets.hover_text
 ---@overload fun(name: 'widgets.icon'): mod.src.widgets.icon
 ---@overload fun(name: 'widgets.key'): mod.src.widgets.key
+---@overload fun(name: 'widgets.list_view'): mod.src.widgets.list_view
 ---@overload fun(name: 'widgets.navigation'): mod.src.widgets.navigation
 ---@overload fun(name: 'widgets.offset_box'): mod.src.widgets.offset_box
 ---@overload fun(name: 'widgets.overflow'): mod.src.widgets.overflow
+---@overload fun(name: 'widgets.overflow_bar'): mod.src.widgets.overflow_bar
 ---@overload fun(name: 'widgets.overlay'): mod.src.widgets.overlay
 ---@overload fun(name: 'widgets.padding'): mod.src.widgets.padding
 ---@overload fun(name: 'widgets.positioned'): mod.src.widgets.positioned
 ---@overload fun(name: 'widgets.provider'): mod.src.widgets.provider
+---@overload fun(name: 'widgets.raw_scrollbar'): mod.src.widgets.raw_scrollbar
+---@overload fun(name: 'widgets.relayout_boundary'): mod.src.widgets.relayout_boundary
+---@overload fun(name: 'widgets.repaint_boundary'): mod.src.widgets.repaint_boundary
+---@overload fun(name: 'widgets.scroll_controller'): mod.src.widgets.scroll_controller
+---@overload fun(name: 'widgets.scrollable'): mod.src.widgets.scrollable
+---@overload fun(name: 'widgets.single_child_scroll_view'): mod.src.widgets.single_child_scroll_view
 ---@overload fun(name: 'widgets.sized_box'): mod.src.widgets.sized_box
 ---@overload fun(name: 'widgets.stack'): mod.src.widgets.stack
 ---@overload fun(name: 'widgets.state'): mod.src.widgets.state
 ---@overload fun(name: 'widgets.text'): mod.src.widgets.text
 ---@overload fun(name: 'widgets.tooltip'): mod.src.widgets.tooltip
 ---@overload fun(name: 'widgets.transform_box'): mod.src.widgets.transform_box
+---@overload fun(name: 'widgets.viewport'): mod.src.widgets.viewport
 ---@overload fun(name: 'widgets.visibility'): mod.src.widgets.visibility
 ---@overload fun(name: 'widgets.widgets_binding'): mod.src.widgets.widgets_binding
 ---@overload fun(name: 'backends.ass_canvas'): mod.src.backends.ass_canvas
 ---@overload fun(name: 'backends.ass_text'): mod.src.backends.ass_text
 ---@overload fun(name: 'backends.ass_text_layout'): mod.src.backends.ass_text_layout
 ---@overload fun(name: 'backends.record'): mod.src.backends.record
+---@overload fun(name: 'material.badge'): mod.src.material.badge
 ---@overload fun(name: 'material.button'): mod.src.material.button
 ---@overload fun(name: 'material.button_base'): mod.src.material.button_base
 ---@overload fun(name: 'material.button_style'): mod.src.material.button_style
+---@overload fun(name: 'material.card'): mod.src.material.card
+---@overload fun(name: 'material.checkbox'): mod.src.material.checkbox
+---@overload fun(name: 'material.checkbox_list_tile'): mod.src.material.checkbox_list_tile
+---@overload fun(name: 'material.dialog'): mod.src.material.dialog
+---@overload fun(name: 'material.divider'): mod.src.material.divider
 ---@overload fun(name: 'material.elevated_button'): mod.src.material.elevated_button
+---@overload fun(name: 'material.filled_button'): mod.src.material.filled_button
 ---@overload fun(name: 'material.icon_button'): mod.src.material.icon_button
 ---@overload fun(name: 'material.icons'): mod.src.material.icons
+---@overload fun(name: 'material.list_tile'): mod.src.material.list_tile
 ---@overload fun(name: 'material.outlined_button'): mod.src.material.outlined_button
 ---@overload fun(name: 'material.progress_indicator'): mod.src.material.progress_indicator
+---@overload fun(name: 'material.scrollbar'): mod.src.material.scrollbar
 ---@overload fun(name: 'material.slider'): mod.src.material.slider
+---@overload fun(name: 'material.switch'): mod.src.material.switch
+---@overload fun(name: 'material.switch_list_tile'): mod.src.material.switch_list_tile
 ---@overload fun(name: 'material.text_button'): mod.src.material.text_button
 ---@overload fun(name: 'material.theme'): mod.src.material.theme
+---@overload fun(name: 'material.tooltip'): mod.src.material.tooltip
 ---@overload fun(name: 'package_catalog'): mod.package_catalog
 ---@overload fun(name: 'player'): host.PlayerPackage
 ---@overload fun(name: 'player.actions'): mod.player.src.actions
@@ -279,6 +336,7 @@ local Builtins = {}
 ---@overload fun(name: 'player.auto_hide'): mod.player.src.auto_hide
 ---@overload fun(name: 'player.components'): mod.player.src.components
 ---@overload fun(name: 'player.composition'): mod.player.src.composition
+---@overload fun(name: 'player.config_schema'): mod.player.src.config_schema
 ---@overload fun(name: 'player.context'): mod.player.src.context
 ---@overload fun(name: 'player.controls'): mod.player.src.controls
 ---@overload fun(name: 'player.data'): mod.player.src.data
@@ -288,7 +346,9 @@ local Builtins = {}
 ---@overload fun(name: 'player.icon_map'): mod.player.src.icon_map
 ---@overload fun(name: 'player.layout'): mod.player.src.layout
 ---@overload fun(name: 'player.metadata'): mod.player.src.metadata
+---@overload fun(name: 'player.mpv_config_schema'): mod.player.src.mpv_config_schema
 ---@overload fun(name: 'player.render.timeline'): mod.player.src.render.timeline
+---@overload fun(name: 'player.settings_panel'): mod.player.src.settings_panel
 ---@overload fun(name: 'player.text_controls'): mod.player.src.text_controls
 ---@overload fun(name: 'player.theme'): mod.player.src.theme
 ---@overload fun(name: 'player.timeline'): mod.player.src.timeline
@@ -335,7 +395,7 @@ end
 
 ---@generic T: StatefulWidget
 ---@[constructor('__init', 'object')]
----@param name `T`
+---@param name   `T`
 ---@param parent StatefulWidget? defaults to StatefulWidget
 ---@return T
 function Builtins.new_widget(name, parent)
@@ -343,7 +403,7 @@ end
 
 ---@generic T: State
 ---@[constructor('__init', 'object')]
----@param name `T`
+---@param name   `T`
 ---@param parent State? defaults to State
 ---@return T
 function Builtins.new_state(name, parent)
