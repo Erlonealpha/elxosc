@@ -25,6 +25,7 @@ mp.commandv('script-message-to', 'elxosc', 'define_end')
 #### 分离UI以及类型化
 main.lua
 ```lua
+script_name = mp.get_script_name()
 local file, err = io.open(mp.get_script_directory() .. '/ui.t.lua', 'r')
 if file == nil then
     mp.msg.warn('cannot open ui code file,', err)
