@@ -29,9 +29,12 @@ with zero `mp` and zero UI/Widget dependencies.
   `widgets` only, zero `mp`, zero Material).
 - `src/settings.lua`: user-layer semi-embedded metadata resolver
   (`resolve_descriptor`, detachable `ignore_item_meta`, external `descriptors`,
-  `visible_when`), unified `settings_row_shell`, default type-to-control
-  mapping, `key_overrides`/`control_overrides`, and explicit `build_action_bar`
-  (`Save`/`Discard`/`Reset`).
+  `visible_when`, `choice_labels`, `choice_descriptions`), unified
+  `settings_row_shell` (single-line ellipsis subtitle + `MaterialTooltip` hover
+  description), default type-to-control mapping (`Switch`, hover-preview `Slider`,
+  `TextField` inline string & unbounded-number editors, `Dropdown`, and
+  `SegmentedButton`), `key_overrides`/`control_overrides`, and explicit
+  `build_action_bar` (`Save`/`Discard`/`Reset`).
 
 `package_catalog.collect()` lists all static `config` packages. Host `.conf`
 persistence and Define scoped `config` facade live in `host/`.

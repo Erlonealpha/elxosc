@@ -12,7 +12,8 @@ local geometry_mod = require 'src.foundation.geometry'
 local text_style_mod = require 'src.text.text_style'
 local widgets_mod = require 'widgets'
 local material_mod = require 'material'
-local navigation_mod = require 'src.widgets.navigation'
+local framework_mod = require 'src.widgets.framework'
+local state_mod = require 'src.widgets.state'
 local schema_mod = require 'config.src.schema'
 local scope_mod = require 'config.src.scope'
 local store_mod = require 'config.src.store'
@@ -23,6 +24,7 @@ local pairs = pairs
 local pcall = pcall
 local string = string
 local table = table
+local tonumber = tonumber
 local tostring = tostring
 local type = type
 local floor = math.floor
@@ -37,17 +39,22 @@ local Row = widgets_mod.Row
 local Container = widgets_mod.Container
 local SizedBox = widgets_mod.SizedBox
 local Expanded = widgets_mod.Expanded
+local Icon = widgets_mod.Icon
+local StatefulWidget = framework_mod.StatefulWidget
+local State = state_mod.State
 local Text = material_mod.Text
 local Switch = material_mod.Switch
 local Slider = material_mod.Slider
+local TextField = material_mod.TextField
+local Dropdown = material_mod.Dropdown
+local SegmentedButton = material_mod.SegmentedButton
+local MaterialTooltip = material_mod.MaterialTooltip
 local Divider = material_mod.Divider
+local ButtonStyle = material_mod.ButtonStyle
+local IconButton = material_mod.IconButton
 local FilledButton = material_mod.FilledButton
 local OutlinedButton = material_mod.OutlinedButton
 local TextButton = material_mod.TextButton
-local AlertDialog = material_mod.AlertDialog
-local show_dialog = material_mod.show_dialog
-local Navigator = navigation_mod.Navigator
-local NavigatorScopeClass = navigation_mod.NavigatorScope --[[@as std.class]]
 local can_write = schema_mod.can_write
 local ConfigWatch = scope_mod.ConfigWatch
 local ConfigStore = store_mod.ConfigStore
@@ -57,19 +64,42 @@ local M = {}
 
 local DEFAULT_COLOR_PRESETS = { '#2196F3', '#4CAF50', '#FF9800', '#E91E63', '#9C27B0', '#F4F4F4' }
 
+local STEPPER_ARROW_STYLE = ButtonStyle({
+    background_color = Color.rgba(0x223045EE),
+    hover_color = Color.rgba(0x314563FF),
+    pressed_color = Color.rgba(0x3D557AFF),
+    disabled_color = Color.rgba(0x1C253299),
+    border_color = Color.rgba(0x465C7ACC),
+    border_width = 1,
+    radius = 3,
+    padding = EdgeInsets.all(0),
+    hover_scale = 1
+})
+
+---@class config._VisibleWhenTable
+---@field key        string
+---@field equals     any
+---@field not_equals any
+
+---@alias config._VisibleWhen
+--- | fun(config.ConfigStore): boolean
+--- | string
+--- | config._VisibleWhenTable
+
 ---@class config.SettingsItemDescriptor
----@field key              string
----@field label            string
----@field description?     string
----@field group            string
----@field order            number
----@field control?         string
----@field unit?            string
----@field restart_required boolean
----@field visible_when?    any
----@field choice_labels?   table<any, string>
----@field presets?         ConfigValue[]
----@field extra            table<string, any>
+---@field key                  string
+---@field label                string
+---@field description?         string
+---@field group                string
+---@field order                number
+---@field control?             string
+---@field unit?                string
+---@field restart_required     boolean
+---@field visible_when?        config._VisibleWhen
+---@field choice_labels?       table<any, string>
+---@field choice_descriptions? table<any, string>
+---@field presets?             ConfigValue[]
+---@field extra                table<string, any>
 
 ---@class config.SettingsGroupItem
 ---@field item       ConfigItem
@@ -162,6 +192,7 @@ function M.resolve_descriptor(item, options)
         restart_required = merged.restart_required == true,
         visible_when = merged.visible_when,
         choice_labels = type(merged.choice_labels) == 'table' and merged.choice_labels or nil,
+        choice_descriptions = type(merged.choice_descriptions) == 'table' and merged.choice_descriptions or nil,
         presets = type(merged.presets) == 'table' and merged.presets or nil,
         extra = merged
     }
@@ -311,6 +342,119 @@ local function status_tag(text, color)
     })
 end
 
+---@class config._SettingsTextEditorOptions
+---@field key          any?
+---@field field_key    any?
+---@field value        string
+---@field enabled      boolean
+---@field width?       number
+---@field placeholder? string
+---@field numeric?     boolean
+---@field item         ConfigItem
+---@field on_commit    fun(value: any): boolean, string?
+
+---@class config.SettingsTextEditor: StatefulWidget
+---@field field_key   any?
+---@field value       string
+---@field enabled     boolean
+---@field width       number
+---@field placeholder string
+---@field numeric     boolean
+---@field item        ConfigItem
+---@field on_commit   fun(value: any): boolean, string?
+---@overload fun(options: config._SettingsTextEditorOptions): self
+local SettingsTextEditor = std.class.new('SettingsTextEditor', StatefulWidget)
+
+---@param options config._SettingsTextEditorOptions
+function SettingsTextEditor:__init(options)
+    self.key = options.key
+    self.field_key = options.field_key
+    self.value = options.value
+    self.enabled = options.enabled
+    self.width = options.width or 170
+    self.placeholder = options.placeholder or ''
+    self.numeric = options.numeric == true
+    self.item = options.item
+    self.on_commit = options.on_commit
+end
+
+---@class config.SettingsTextEditorState: State
+---@field widget     config.SettingsTextEditor
+---@field error_text string?
+---@overload fun(): self
+local SettingsTextEditorState = std.class.new('SettingsTextEditorState', State)
+
+function SettingsTextEditorState:__init()
+    std.super(SettingsTextEditorState, self, State).__init(self)
+    self.error_text = nil
+end
+
+---@param old_widget config.SettingsTextEditor
+function SettingsTextEditorState:did_update_widget(old_widget)
+    local widget = self.widget --[[@as config.SettingsTextEditor]]
+    if widget.value ~= old_widget.value and self.error_text ~= nil then
+        self.error_text = nil
+    end
+end
+
+---@param raw string
+function SettingsTextEditorState:_commit(raw)
+    local widget = self.widget --[[@as config.SettingsTextEditor]]
+    if widget.numeric then
+        local parsed = tonumber(raw)
+        if parsed == nil or parsed ~= parsed or parsed == math.huge or parsed == -math.huge then
+            self:set_state(function ()
+                self.error_text = 'Enter a valid number'
+            end)
+            return
+        end
+        local quantized = quantize_number(parsed, widget.item)
+        local ok, err = widget.on_commit(quantized)
+        self:set_state(function ()
+            self.error_text = ok and nil or (err or 'Invalid value')
+        end)
+        return
+    end
+    local ok, err = widget.on_commit(raw)
+    self:set_state(function ()
+        self.error_text = ok and nil or (err or 'Invalid value')
+    end)
+end
+
+---@return Widget
+function SettingsTextEditorState:build()
+    local widget = self.widget --[[@as config.SettingsTextEditor]]
+    return TextField({
+        key = widget.field_key,
+        value = widget.value,
+        enabled = widget.enabled,
+        width = widget.width,
+        height = 28,
+        placeholder = widget.placeholder,
+        error_text = self.error_text,
+        on_changed = function ()
+            if self.error_text ~= nil then
+                self:set_state(function ()
+                    self.error_text = nil
+                end)
+            end
+        end,
+        on_submitted = function (raw)
+            self:_commit(raw)
+        end,
+        on_editing_complete = function (raw)
+            if raw ~= widget.value then
+                self:_commit(raw)
+            end
+        end
+    })
+end
+
+---@return config.SettingsTextEditorState
+function SettingsTextEditor:create_state()
+    return SettingsTextEditorState()
+end
+
 --- Default Material control renderer per ConfigValueType.
 ---@param ctx SettingsControlContext
 ---@return Widget
@@ -332,6 +476,14 @@ function M.default_control_for(ctx)
     elseif item.type == 'number' then
         local numeric = value --[[@as number]]
         if item.min ~= nil and item.max ~= nil then
+            local divisions = nil
+            if type(item.step) == 'number' and item.step > 0 then
+                local raw_steps = (item.max - item.min) / item.step
+                local rounded_steps = floor(raw_steps + 0.5)
+                if rounded_steps >= 1 and rounded_steps <= 200 and math.abs(raw_steps - rounded_steps) < 1e-6 then
+                    divisions = rounded_steps
+                end
+            end
             return Row({
                 main_axis_size = 'min',
                 cross_alignment = 'center',
@@ -344,6 +496,13 @@ function M.default_control_for(ctx)
                             value = numeric,
                             min = item.min,
                             max = item.max,
+                            divisions = divisions,
+                            show_hover_indicator = true,
+                            show_hover_value = true,
+                            snap_hover_to_divisions = true,
+                            value_formatter = function (hover_value)
+                                return format_number_display(quantize_number(hover_value, item), item, descriptor.unit)
+                            end,
                             on_changed = ctx.writable
                                 and function (next_value)
                                     ctx.write(quantize_number(next_value, item))
@@ -365,87 +524,116 @@ function M.default_control_for(ctx)
         return Row({
             main_axis_size = 'min',
             cross_alignment = 'center',
-            spacing = 6,
+            spacing = 4,
             children = {
-                OutlinedButton({
-                    key = 'cfg-dec-' .. item.key,
-                    label = '-',
+                SettingsTextEditor({
+                    key = 'cfg-editor-' .. item.key,
+                    field_key = 'cfg-ctrl-' .. item.key,
+                    value = tostring(numeric),
                     enabled = ctx.writable,
-                    on_click = function ()
-                        ctx.write(quantize_number(numeric - step, item))
-                    end
+                    width = 88,
+                    numeric = true,
+                    item = item,
+                    on_commit = ctx.write
                 }),
-                Text(format_number_display(numeric, item, descriptor.unit), {
-                    style = TextStyle({ font_size = 12, bold = true })
-                }),
-                OutlinedButton({
-                    key = 'cfg-inc-' .. item.key,
-                    label = '+',
-                    enabled = ctx.writable,
-                    on_click = function ()
-                        ctx.write(quantize_number(numeric + step, item))
-                    end
+                Column({
+                    main_axis_size = 'min',
+                    cross_alignment = 'center',
+                    spacing = 2,
+                    children = {
+                        SizedBox({
+                            width = 22,
+                            height = 14,
+                            child = IconButton({
+                                key = 'cfg-inc-' .. item.key,
+                                style = STEPPER_ARROW_STYLE,
+                                enabled = ctx.writable,
+                                icon = Container({
+                                    alignment = Offset(0.5, 0.5),
+                                    child = Icon('expand_less', {
+                                        size = 12,
+                                        color = ctx.writable and Color.rgba(0xE6EFFCFF) or Color.rgba(0x708098AA)
+                                    })
+                                }),
+                                on_click = ctx.writable
+                                    and function ()
+                                        ctx.write(quantize_number(numeric + step, item))
+                                    end or nil
+                            })
+                        }),
+                        SizedBox({
+                            width = 22,
+                            height = 14,
+                            child = IconButton({
+                                key = 'cfg-dec-' .. item.key,
+                                style = STEPPER_ARROW_STYLE,
+                                enabled = ctx.writable,
+                                icon = Container({
+                                    alignment = Offset(0.5, 0.5),
+                                    child = Icon('expand_more', {
+                                        size = 12,
+                                        color = ctx.writable and Color.rgba(0xE6EFFCFF) or Color.rgba(0x708098AA)
+                                    })
+                                }),
+                                on_click = ctx.writable
+                                    and function ()
+                                        ctx.write(quantize_number(numeric - step, item))
+                                    end or nil
+                            })
+                        })
+                    }
                 })
             }
         })
     elseif item.type == 'enum' then
         local labels = descriptor.choice_labels or {}
-        local current_label = labels[value] or tostring(value)
+        local descriptions = descriptor.choice_descriptions or {}
         local choices = item:get_choices() or {}
-        return OutlinedButton({
-            key = 'cfg-ctrl-' .. item.key,
-            label = current_label,
-            enabled = ctx.writable,
-            on_click = function ()
-                local has_nav = ctx.context ~= nil and type(ctx.context.get_inherited_widget_of_exact_type)
-                        == 'function' and ctx.context:get_inherited_widget_of_exact_type(NavigatorScopeClass) ~= nil
-                if not has_nav then
-                    for index, choice in ipairs(choices) do
-                        if choice == value then
-                            local next_choice = choices[(index % #choices) + 1]
-                            ctx.write(next_choice)
-                            return
-                        end
-                    end
-                    return
+        local use_segmented = descriptor.control == 'segmented'
+        if not use_segmented and descriptor.control == nil and descriptor.choice_descriptions == nil and #choices >= 2
+            and #choices <= 3 then
+            use_segmented = true
+            for _, choice in ipairs(choices) do
+                local label = labels[choice] or tostring(choice)
+                if #label > 10 then
+                    use_segmented = false
+                    break
                 end
-                show_dialog(ctx.context, {
-                    builder = function (dialog_context)
-                        local nav = Navigator.of(dialog_context)
-                        local actions = {}
-                        for _, choice in ipairs(choices) do
-                            local choice_text = labels[choice] or tostring(choice)
-                            if choice == value then
-                                actions[#actions + 1] = FilledButton({
-                                    key = 'cfg-choice-' .. item.key .. '-' .. tostring(choice),
-                                    label = choice_text,
-                                    on_click = function ()
-                                        nav:pop(choice)
-                                    end
-                                })
-                            else
-                                actions[#actions + 1] = TextButton({
-                                    key = 'cfg-choice-' .. item.key .. '-' .. tostring(choice),
-                                    label = choice_text,
-                                    on_click = function ()
-                                        nav:pop(choice)
-                                    end
-                                })
-                            end
-                        end
-                        return AlertDialog({
-                            title = descriptor.label,
-                            content = descriptor.description or ('Select value for ' .. item.key),
-                            actions = actions
-                        })
-                    end,
-                    on_result = function (selected)
-                        if selected ~= nil then
-                            ctx.write(selected)
-                        end
-                    end
-                })
             end
+        end
+        if use_segmented and #choices > 0 then
+            local segments = {}
+            for index, choice in ipairs(choices) do
+                segments[index] = { value = choice, label = labels[choice] or tostring(choice) }
+            end
+            return SegmentedButton({
+                key = 'cfg-ctrl-' .. item.key,
+                value = value,
+                segments = segments,
+                enabled = ctx.writable,
+                on_changed = ctx.writable
+                    and function (selected)
+                        ctx.write(selected)
+                    end or nil
+            })
+        end
+        local dropdown_items = {}
+        for index, choice in ipairs(choices) do
+            dropdown_items[index] = {
+                value = choice,
+                label = labels[choice] or tostring(choice),
+                description = descriptions[choice]
+            }
+        end
+        return Dropdown({
+            key = 'cfg-ctrl-' .. item.key,
+            value = value,
+            items = dropdown_items,
+            enabled = ctx.writable,
+            on_changed = ctx.writable
+                and function (selected)
+                    ctx.write(selected)
+                end or nil
         })
     elseif item.type == 'color' then
         local hex = tostring(value)
@@ -501,6 +689,19 @@ function M.default_control_for(ctx)
             end
         })
     end
+    if item.type == 'string' and ctx.writable then
+        return SettingsTextEditor({
+            key = 'cfg-editor-' .. item.key,
+            field_key = 'cfg-ctrl-' .. item.key,
+            value = tostring(value or ''),
+            enabled = true,
+            width = 176,
+            placeholder = descriptor.label,
+            numeric = false,
+            item = item,
+            on_commit = ctx.write
+        })
+    end
     return Container({
         padding = EdgeInsets.symmetric(8, 4),
         color = Color.rgba(0x263448CC),
@@ -550,8 +751,25 @@ function M.settings_row_shell(ctx, control)
     }
     local detail = descriptor.description or format('%s  [%s]', inspect.key, inspect.effective_layer)
     left_children[#left_children + 1] = Text(detail, {
+        max_lines = 1,
+        overflow = 'ellipsis',
         style = TextStyle({ font_size = 11, color = Color.rgba(0x9CB0C8FF) })
     })
+
+    local left_column = Column({
+        main_axis_size = 'min',
+        cross_alignment = 'start',
+        spacing = 2,
+        children = left_children
+    })
+    local left_content = left_column
+    if descriptor.description ~= nil and descriptor.description ~= '' then
+        left_content = MaterialTooltip({
+            message = format('%s\n%s [%s]', descriptor.description, inspect.key, inspect.effective_layer),
+            wait_duration = 0.35,
+            child = left_column
+        })
+    end
 
     return Container({
         key = 'cfg-row-' .. inspect.key,
@@ -562,12 +780,7 @@ function M.settings_row_shell(ctx, control)
             cross_alignment = 'center',
             spacing = 12,
             children = {
-                Expanded(Column({
-                        main_axis_size = 'min',
-                        cross_alignment = 'start',
-                        spacing = 2,
-                        children = left_children
-                    })),
+                Expanded(left_content),
                 control
             }
         })

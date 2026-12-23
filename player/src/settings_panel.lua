@@ -62,6 +62,7 @@ local Column = widgets_mod.Column
 local Expanded = widgets_mod.Expanded
 local LayoutScaleBox = widgets_mod.LayoutScaleBox
 local OverflowBar = widgets_mod.OverflowBar
+local Collapsible = widgets_mod.Collapsible
 local ScrollController = widgets_mod.ScrollController
 local SingleChildScrollView = widgets_mod.SingleChildScrollView
 local GestureDetector = widgets_mod.GestureDetector
@@ -662,116 +663,6 @@ function SettingsNavItem:create_state()
     return SettingsNavItemState()
 end
 
----@class player._CollapsibleNavSectionOptions
----@field key?     any
----@field expanded boolean
----@field children Widget[]
-
----@class player.CollapsibleNavSection: StatefulWidget
----@field expanded boolean
----@field children Widget[]
----@overload fun(options: _CollapsibleNavSectionOptions): self
-local CollapsibleNavSection = std.class.new('CollapsibleNavSection', StatefulWidget)
-
----@param options _CollapsibleNavSectionOptions
-function CollapsibleNavSection:__init(options)
-    self.key = options.key
-    self.expanded = options.expanded == true
-    self.children = options.children or {}
-end
-
----@class player.CollapsibleNavSectionState: State
----@field widget        player.CollapsibleNavSection
----@field progress      number
----@field private _anim AnimationController?
----@overload fun(): self
-local CollapsibleNavSectionState = std.class.new('CollapsibleNavSectionState', State)
-
-function CollapsibleNavSectionState:__init()
-    std.super(CollapsibleNavSectionState, self, State).__init(self)
-    self.progress = 0
-    self._anim = nil
-end
-
-function CollapsibleNavSectionState:init_state()
-    local widget = self.widget --[[@as player.CollapsibleNavSection]]
-    self.progress = widget.expanded and 1 or 0
-end
-
----@param old_widget player.CollapsibleNavSection
-function CollapsibleNavSectionState:did_update_widget(old_widget)
-    local widget = self.widget --[[@as player.CollapsibleNavSection]]
-    if widget.expanded == old_widget.expanded then
-        return
-    end
-    local scheduler = scheduler_from_context(self.context)
-    if scheduler == nil then
-        self.progress = widget.expanded and 1 or 0
-        return
-    end
-    if self._anim == nil then
-        local anim = AnimationController(scheduler, {
-            duration = 0.15,
-            value = self.progress,
-            curve = ease_out_curve
-        })
-        anim:add_listener(function (controller)
-            if self:is_mounted() then
-                self:set_state(function ()
-                    self.progress = controller.value
-                end)
-            end
-        end)
-        self._anim = anim
-    end
-    if widget.expanded then
-        self._anim:forward()
-    else
-        self._anim:reverse()
-    end
-end
-
-function CollapsibleNavSectionState:dispose()
-    if self._anim ~= nil then
-        self._anim:dispose()
-        self._anim = nil
-    end
-end
-
----@return Widget
-function CollapsibleNavSectionState:build()
-    local widget = self.widget --[[@as player.CollapsibleNavSection]]
-    if self.progress <= 0.01 and not widget.expanded then
-        return SizedBox.shrink()
-    end
-    local content = Column({
-        main_axis_size = 'min',
-        cross_alignment = 'stretch',
-        spacing = 2,
-        children = widget.children
-    })
-    if self.progress >= 0.999 and widget.expanded then
-        return content
-    end
-    local p = math.max(0, math.min(1, self.progress))
-    local estimated_h = math.max(1, #widget.children * 34 - 2)
-    return Container({
-        height = estimated_h * p,
-        clip = true,
-        child = Opacity({
-            opacity = p,
-            child = TransformBox(content, {
-                translation = Offset(0, -(1 - p) * 10)
-            })
-        })
-    })
-end
-
----@return player.CollapsibleNavSectionState
-function CollapsibleNavSection:create_state()
-    return CollapsibleNavSectionState()
-end
-
 -- == PlayerSettingsPanel ====================================================
 
 ---@class player._PlayerSettingsPanelOptions
@@ -812,18 +703,20 @@ function PlayerSettingsPanel:__init(options)
 end
 
 ---@class player.PlayerSettingsPanelState: State
----@field widget              PlayerSettingsPanel
----@field active_category     string
----@field expanded_groups     table<string, boolean>
----@field entry_progress      number
----@field scroll_controller   ScrollController
----@field sidebar_scroll      ScrollController
----@field feedback_text       string?
----@field feedback_kind       'info' | 'success' | 'error'
----@field restart_keys        table<string, true>
----@field private _store      ConfigStore?
----@field private _config_sub ConfigSubscription?
----@field private _entry_anim AnimationController?
+---@field widget                    PlayerSettingsPanel
+---@field active_category           string
+---@field expanded_groups           table<string, boolean>
+---@field section_expanded          table<string, boolean>
+---@field entry_progress            number
+---@field scroll_controller         ScrollController
+---@field sidebar_scroll            ScrollController
+---@field feedback_text             string?
+---@field feedback_kind             'info' | 'success' | 'error'
+---@field restart_keys              table<string, true>
+---@field private _restart_baseline table<string, any>
+---@field private _store            ConfigStore?
+---@field private _config_sub       ConfigSubscription?
+---@field private _entry_anim       AnimationController?
 ---@overload fun(): self
 local PlayerSettingsPanelState = std.class.new('PlayerSettingsPanelState', State)
 
@@ -831,15 +724,40 @@ function PlayerSettingsPanelState:__init()
     std.super(PlayerSettingsPanelState, self, State).__init(self)
     self.active_category = DEFAULT_CATEGORY
     self.expanded_groups = {}
+    self.section_expanded = {}
     self.entry_progress = 1
     self.scroll_controller = ScrollController()
     self.sidebar_scroll = ScrollController()
     self.feedback_text = nil
     self.feedback_kind = 'info'
     self.restart_keys = {}
+    self._restart_baseline = {}
     self._store = nil
     self._config_sub = nil
     self._entry_anim = nil
+end
+
+---@param a any
+---@param b any
+---@return boolean
+local function values_equal(a, b)
+    if a == b then
+        return true
+    end
+    if type(a) ~= 'table' or type(b) ~= 'table' then
+        return false
+    end
+    for key, value in pairs(a) do
+        if not values_equal(value, b[key]) then
+            return false
+        end
+    end
+    for key in pairs(b) do
+        if a[key] == nil then
+            return false
+        end
+    end
+    return true
 end
 
 function PlayerSettingsPanelState:init_state()
@@ -934,13 +852,26 @@ function PlayerSettingsPanelState:_sync_store(store)
     end
     self:_unsubscribe()
     self._store = store
+    self.restart_keys = {}
+    self._restart_baseline = {}
     if store ~= nil then
+        for _, item in ipairs(store.registry:list()) do
+            local meta = item:get_meta()
+            if meta ~= nil and meta.restart_required == true then
+                self._restart_baseline[item.key] = store:get(item.key)
+            end
+        end
         self._config_sub = store:on_any(function (event)
             local item = store.registry:get(event.key)
-            if item ~= nil and event.effective_changed then
+            if item ~= nil then
                 local meta = item:get_meta()
                 if meta ~= nil and meta.restart_required == true then
-                    self.restart_keys[event.key] = true
+                    local current = store:get(event.key)
+                    if values_equal(current, self._restart_baseline[event.key]) then
+                        self.restart_keys[event.key] = nil
+                    else
+                        self.restart_keys[event.key] = true
+                    end
                 end
             end
             if self:is_mounted() then
@@ -1018,6 +949,38 @@ function PlayerSettingsPanelState:toggle_group(group_id)
     end
     self:set_state(function ()
         self.expanded_groups[group_id] = next_state
+    end)
+end
+
+---@param section_key string
+---@param group       SettingsGroup
+---@return boolean
+function PlayerSettingsPanelState:_is_section_expanded(section_key, group)
+    local explicit = self.section_expanded[section_key]
+    if explicit ~= nil then
+        return explicit
+    end
+    if group.items ~= nil and #group.items > 0 then
+        local all_collapsed = true
+        for _, entry in ipairs(group.items) do
+            if not (entry.descriptor.extra and entry.descriptor.extra.default_collapsed == true) then
+                all_collapsed = false
+                break
+            end
+        end
+        if all_collapsed then
+            return false
+        end
+    end
+    return true
+end
+
+---@param section_key string
+---@param group       SettingsGroup
+function PlayerSettingsPanelState:toggle_section(section_key, group)
+    local next_state = not self:_is_section_expanded(section_key, group)
+    self:set_state(function ()
+        self.section_expanded[section_key] = next_state
     end)
 end
 
@@ -1316,7 +1279,7 @@ function PlayerSettingsPanelState:build(context)
                         end
                     })
                 end
-                sidebar_items[#sidebar_items + 1] = CollapsibleNavSection({
+                sidebar_items[#sidebar_items + 1] = Collapsible({
                     key = 'player-settings-group-children-' .. parent_id,
                     expanded = expanded,
                     children = child_widgets
@@ -1360,6 +1323,8 @@ function PlayerSettingsPanelState:build(context)
             for _, entry in ipairs(group.items) do
                 rows[#rows + 1] = config_settings_mod.build_setting_row(entry.item, store, build_options)
             end
+            local section_key = active_bucket.category.id .. '::' .. group.name
+            local section_expanded = self:_is_section_expanded(section_key, group)
             section_cards[#section_cards + 1] = Card({
                 key = 'player-settings-group-' .. group.name,
                 color = CARD_BG,
@@ -1372,15 +1337,40 @@ function PlayerSettingsPanelState:build(context)
                     cross_alignment = 'stretch',
                     spacing = 10,
                     children = {
-                        Text(group.name, {
-                            style = TextStyle({ font_size = 13, bold = true, color = ACCENT_COLOR })
+                        GestureDetector(Row({
+                            cross_alignment = 'center',
+                            spacing = 6,
+                            children = {
+                                Expanded(Text(group.name, {
+                                        style = TextStyle({ font_size = 13, bold = true, color = ACCENT_COLOR })
+                                    })),
+                                Icon(
+                                    section_expanded and 'expand_more' or 'chevron_right',
+                                    { size = 16, color = TEXT_MUTED }
+                                )
+                            }
+                        }), {
+                            on_click = function ()
+                                self:toggle_section(section_key, group)
+                            end
                         }),
-                        Divider({ height = 2, thickness = 1 }),
-                        Column({
-                            main_axis_size = 'min',
-                            cross_alignment = 'stretch',
-                            spacing = 8,
-                            children = rows
+                        Collapsible({
+                            key = 'player-settings-group-body-' .. group.name,
+                            expanded = section_expanded,
+                            child = Column({
+                                main_axis_size = 'min',
+                                cross_alignment = 'stretch',
+                                spacing = 8,
+                                children = {
+                                    Divider({ height = 2, thickness = 1 }),
+                                    Column({
+                                        main_axis_size = 'min',
+                                        cross_alignment = 'stretch',
+                                        spacing = 8,
+                                        children = rows
+                                    })
+                                }
+                            })
                         })
                     }
                 })

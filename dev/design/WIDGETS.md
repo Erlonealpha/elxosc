@@ -20,10 +20,16 @@ PipelineOwner，共用 WidgetsBinding composition。
 
 基础 widgets 提供布局（含 `OverflowBar`）、有限视口滚动与惰性虚拟化列表（`ScrollController`、
 `Scrollable`、`Viewport`、`SingleChildScrollView`、`RawScrollbar`、`ListView` / `ListView.builder` /
-`ListView.separated`）、文本、绘制、手势和通用 Tooltip。Material 提供
+`ListView.separated`）、通用折叠容器（`Collapsible`）、单焦点管理（`FocusNode`、`FocusManager`、
+`FocusScope`、`FocusRoot`）、基础单行文本编辑（`EditableText`、`TextEditingController`，含活跃态光标动画与可选非活跃光标）、
+锚点弹出层（`AnchoredPosition`、`PopoverController`、`Popover`）、
+文本、绘制、手势和通用 Tooltip。Material 提供
 共享稀疏主题、按钮 family（含 `FilledButton`）、`Divider`/`VerticalDivider`、`Card`、`Badge`、
 `ListTile`、`Checkbox`/`Switch` 及行组合、`Dialog`/`AlertDialog`/`show_dialog`、`Scrollbar`
-（`ScrollbarThemeData`），以及带样式的 `Slider`、`LinearProgressIndicator` 和 `MaterialTooltip`。
+（`ScrollbarThemeData`）、Material 装饰层单行文本输入（`TextField`、`TextFieldThemeData`，复用 `widgets.EditableText`）、
+下拉选择（`Dropdown`、`DropdownThemeData`）、滑块式分段单选（`SegmentedButton`、`SegmentedButtonThemeData`），
+以及带样式的 `Slider`（收敛轨道命中与圆点局部 Hover、无刻度点设计、轨道上方单倒三角 Hover 指示与离散吸附 `snap_hover_to_divisions` 及居中数值气泡）、`LinearProgressIndicator` 和 `MaterialTooltip`。
+所有过渡动效均基于 `AnimationController` 驱动并在静止后归零空转。
 渲染层接收显式视觉配置并负责输入和
 dirty 分类。
 [控件契约](details/WIDGET_CONTROLS.md) · [文本消费者](details/TEXT_LAYOUT.md#widget-消费者与局部准备)
@@ -35,7 +41,10 @@ dirty 分类。
 
 ## OverlayEntry 与 Theatre
 
-Tooltip 从锚点查找最近的 Overlay，浮层在来源 Entry 后独立绘制。一个 App 内的鼠标 hover 提示互斥，`Tooltip.dismiss_all_tooltips(context)` 可关闭显示项并取消待显示项。[浮层合同](details/NAVIGATION.md#tooltip-浮层)
+Tooltip 与 `Popover` 均从锚点查找最近的 Overlay，浮层在来源 Entry 后独立绘制。`Popover` 借助
+`RenderAnchoredPosition` 自动完成视口边缘翻转、边缘钳制与 `LayoutScaleBox` 缩放继承，支持
+`click`/`hover`/`manual`/`hover_and_click`、打开/关闭延时与 hover 桥接、同组互斥、外部按下并抬起
+关闭、浮层面板阻断底层点击/Hover 透传、与可点击子控件协同触发以及 `ESC` 关闭。一个 App 内的鼠标 hover 提示互斥，`Tooltip.dismiss_all_tooltips(context)` 可关闭显示项并取消待显示项。[浮层合同](details/NAVIGATION.md#tooltip-浮层)
 
 Overlay 与 Theatre 共用同一类对象。Entry 的可见性、遮挡和 `maintain_state` 决定
 挂载、绘制与输入资格。[Entry 生命周期](details/NAVIGATION.md#overlayentry-与-theatre)

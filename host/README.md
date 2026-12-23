@@ -49,7 +49,10 @@ current input instance.
 `MpInput` receives a small owner/callback interface rather than an `App` reference.
 It translates mpv mouse bindings into structured `PointerEvent` values with
 button, held-button, wheel delta, click-count, source, pointer-id and timestamp
-fields. Tree dispatch results are separate from mpv's section claim policy; the
+fields, and manages on-demand keyboard sections (`elxosc-navigation` for ESC
+and `elxosc-text-input` enabled only while a focused text field reports
+`wants_text_input()`, disabled immediately on blur and `shutdown()`).
+Tree dispatch results are separate from mpv's section claim policy; the
 host uses the result's capture field only for pointer capture. Modifier fields
 remain absent when the mpv Lua binding does not expose reliable modifier state;
 the host does not invent them.

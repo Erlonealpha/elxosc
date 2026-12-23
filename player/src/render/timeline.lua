@@ -194,6 +194,7 @@ end
 ---@field current_marker_color Color?
 ---@field range_color          Color?
 ---@field marker_style         TimelineMarkerStyle?
+---@field flush_bottom         boolean?
 ---@field on_seek              fun(fraction: number, phase: TimelinePhase, mode: SeekMode)?
 ---@field on_context_seek      fun(fraction: number)?                                       right-click chapter callback
 ---@field on_wheel             fun(delta: number)?                                          wheel callback
@@ -222,6 +223,7 @@ end
 ---@field current_marker_color Color
 ---@field range_color          Color
 ---@field marker_style         TimelineMarkerStyle
+---@field flush_bottom         boolean
 ---@field on_seek              fun(fraction: number, phase: TimelinePhase, mode: SeekMode)?
 ---@field on_context_seek      fun(fraction: number)?
 ---@field on_wheel             fun(delta: number)?
@@ -306,6 +308,7 @@ function RenderTimeline:__init(options)
     )
     self.range_color = validate_color(options.range_color or self.buffered_color, 'RenderTimeline.range_color')
     self.marker_style = validate_marker_style(options.marker_style or 'bar')
+    self.flush_bottom = options.flush_bottom == true
     self.on_seek = validate_callback(options.on_seek, 'RenderTimeline.on_seek')
     self.on_context_seek = validate_callback(options.on_context_seek, 'RenderTimeline.on_context_seek')
     self.on_wheel = validate_callback(options.on_wheel, 'RenderTimeline.on_wheel')
@@ -609,6 +612,16 @@ function RenderTimeline:set_enabled(enabled)
     self:mark_needs_paint()
 end
 
+---@param flush_bottom boolean
+function RenderTimeline:set_flush_bottom(flush_bottom)
+    local next_value = flush_bottom == true
+    if self.flush_bottom == next_value then
+        return
+    end
+    self.flush_bottom = next_value
+    self:mark_needs_paint()
+end
+
 ---@param canvas PaintingContext
 ---@param offset Offset
 function RenderTimeline:__paint(canvas, offset)
@@ -616,9 +629,18 @@ function RenderTimeline:__paint(canvas, offset)
     if width <= 0 or height <= 0 then
         return
     end
-    local track_height = min(4, max(2, height * 0.22))
-    local top = (height - track_height) / 2
-    local radius = track_height / 2
+    local track_height
+    local top
+    local radius
+    if self.flush_bottom then
+        track_height = height
+        top = 0
+        radius = 0
+    else
+        track_height = min(4, max(2, height * 0.22))
+        top = (height - track_height) / 2
+        radius = track_height / 2
+    end
 
     local gap_cuts = {}
     if self.marker_style == 'gap' then
@@ -706,18 +728,28 @@ function RenderTimeline:__paint(canvas, offset)
     end
 
     if self.marker_style ~= 'gap' then
+        local Path = require('src.painting.path').Path
         for _, marker in ipairs(self.markers) do
             local marker_x = offset.x + width * marker.fraction
             local marker_color = marker.current and self.current_marker_color or self.marker_color
             local marker_paint = Paint(marker_color)
             if self.marker_style == 'triangle' then
-                local marker_path = require('src.painting.path')
-                    .Path()
-                    :move_to(marker_x, offset.y + top - height * 0.25)
-                    :line_to(marker_x - height * 0.3, offset.y + top)
-                    :line_to(marker_x + height * 0.3, offset.y + top)
+                local tri_h = height * 0.25
+                local tri_half_w = tri_h
+                local track_top = offset.y + top
+                local track_bottom = track_top + track_height
+                local top_path = Path()
+                    :move_to(marker_x, track_top)
+                    :line_to(marker_x - tri_half_w, track_top - tri_h)
+                    :line_to(marker_x + tri_half_w, track_top - tri_h)
                     :close()
-                canvas:draw_path(marker_path, marker_paint)
+                canvas:draw_path(top_path, marker_paint)
+                local bottom_path = Path()
+                    :move_to(marker_x, track_bottom)
+                    :line_to(marker_x - tri_half_w, track_bottom + tri_h)
+                    :line_to(marker_x + tri_half_w, track_bottom + tri_h)
+                    :close()
+                canvas:draw_path(bottom_path, marker_paint)
             elseif self.marker_style == 'single-bar' then
                 canvas:draw_rect(
                     Rect(marker_x - 0.5, offset.y + top, marker_x + 0.5, offset.y + top + track_height), marker_paint

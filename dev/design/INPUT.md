@@ -21,7 +21,8 @@ section 时就决定默认绑定，框架保留收到的正常 down/up。
 ## 输入 section 分区
 
 普通事件使用 `elxosc-input`，滚轮使用 `elxosc-wheel`，可按区域追加编号。
-`elxosc-navigation` 处理 App 当前可消费的 ESC。
+`elxosc-navigation` 处理 App 当前可消费的 ESC；`elxosc-text-input` 仅在文本输入框获得焦点时按需启用
+（在真实宿主通过可重复绑定捕获基础 ASCII 字符、`KP_*` 小键盘键、编辑键、`Ctrl+A`、`ENTER`/`ESC`，释放时不重复触发），失焦或 `shutdown()` 时立即禁用并恢复 mpv 默认快捷键。
 [section 与快照生命周期](details/INPUT_ROUTING.md#输入-section-分区)
 
 ## 事件模型
@@ -32,7 +33,8 @@ capture 和 stop_propagation。框架在捕获期间优先投递到原目标，�
 显式开启 `propagate_boundary_wheel = true` 时内层到边才向同轴外层交接；宿主 `MpInput`
 在光标位于交互 UI 区域或持有 capture 时临时抑制 `window-dragging`
 与 `cursor-autohide`，离开 UI、失焦或 `shutdown` 时精准恢复原值。布局变动后等待真实 move 更新 hover。
-键盘事件使用独立 KeyEvent。
+键盘事件使用独立 `KeyEvent`（含可选可打印文本字段 `text`）。`RenderOwner:add_pointer_down_listener`
+为 `FocusRoot` 提供轻量的点击外部自动失焦通知，不干扰原指针命中与捕获路由。
 [分发、capture 和 hover](details/INPUT_ROUTING.md#事件模型) ·
 [输入能力缺口](ROADMAP.md#输入与交互)
 

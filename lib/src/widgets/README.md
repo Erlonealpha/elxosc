@@ -15,10 +15,25 @@ other sources directly; they do not load collectors, Material, player or Define.
   unmount, active-state or child-order changes. Owners hold cache containers
   weakly; consumers query live State capabilities rather than caching decisions.
 - Layout wrappers, Text, CustomPaint, Icon, GestureDetector, Provider, Visibility,
-  OverflowBar, Overlay and Navigator are basic widgets. Display/DefaultTextStyle
+  OverflowBar, Collapsible, Overlay, Popover, FocusRoot and Navigator are basic
+  widgets. Display/DefaultTextStyle
   belong to `ambient.lua`; design Theme belongs to Material.
   `OverflowBar` lays children horizontally when they fit within `max_width` and
   switches to vertical stacking otherwise, keeping all returned sizes finite.
+  `Collapsible` provides clipped real-height reveal, opacity, and subtle slide
+  animations with zero idle tickers when settled (and optional `maintain_state`).
+  `FocusNode`, `FocusManager`, `FocusScope` and `FocusRoot` (mounted in
+  `WidgetsApp`) coordinate single primary focus and automatic click-outside blur.
+  `EditableText` and `TextEditingController` provide Material-independent single-line
+  ASCII editing, horizontal scroll clipping, centered text alignment, `expand_width`
+  flexible sizing, active cursor blink animation (zero-idle on blur/disable) and
+  optional inactive cursor rendering.
+  `Popover`, `PopoverController` and `AnchoredPosition` host anchored overlays
+  with configurable trigger modes (`click`, `hover`, `manual`, `hover_and_click`),
+  open/close delays, hover-bridge grace, mutual-exclusion groups, press+release
+  outside barrier dismissal, popup surface click/hover shielding, clickable-child
+  coordination, `ESC` dismissal, `LayoutScaleBox` scale inheritance,
+  and zero-idle entry/exit animations.
 - `ambient.TextLayoutScope({layout, generation, child})` supplies tree-local text
   measurement. Text prefers its explicit text_layout, then the nearest scope, then
   the offline module default. Replacing layout/generation reuses RenderText and

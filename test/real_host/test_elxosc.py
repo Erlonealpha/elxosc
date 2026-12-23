@@ -75,8 +75,10 @@ def test_define_demo_button_opens_closes_and_reopens(real_host_factory, tmp_path
         dimensions = client.command("get_property", "osd-dimensions")
         width, height = dimensions["w"], dimensions["h"]
         with DirectInput(process, client) as pointer:
-            x, y = int(width - 127 * 1.5), int(height - 40 * 1.5)
-            pointer.move(x, y)
+            trigger_x, trigger_y = int(width - 172 * 1.5), int(height - 40 * 1.5)
+            # Extension popup is 168px wide centered above trigger; Demo button sits at trailing right of the row.
+            popup_demo_x, popup_demo_y = int(trigger_x + 62 * 1.5), int(height - 80 * 1.5)
+            pointer.move(trigger_x, trigger_y)
             deadline = time.monotonic() + 5
             while True:
                 bindings = client.command("get_property", "input-bindings")
@@ -86,7 +88,11 @@ def test_define_demo_button_opens_closes_and_reopens(real_host_factory, tmp_path
                     break
                 assert time.monotonic() < deadline, "Main input sections were not enabled"
                 time.sleep(0.05)
-            pointer.click(x, y)
+            # Hover on the extension popup trigger opens the popup after its short delay.
+            time.sleep(0.35)
+            pointer.move(popup_demo_x, popup_demo_y)
+            time.sleep(0.08)
+            pointer.click(popup_demo_x, popup_demo_y)
             wait_for_property(client, process, log, "user-data/elxosc-demo-open", "true")
             wait_for_property(client, process, log, "user-data/elxosc-demo-count", "0")
             client.command("script-message", "elxosc-demo")
@@ -94,7 +100,11 @@ def test_define_demo_button_opens_closes_and_reopens(real_host_factory, tmp_path
             pointer.click(width - 72, 80)
             wait_for_property(client, process, log, "user-data/elxosc-demo-open", "false")
             wait_for_navigation_key(client, process, log, False)
-            pointer.click(x, y)
+            pointer.move(trigger_x, trigger_y)
+            time.sleep(0.35)
+            pointer.move(popup_demo_x, popup_demo_y)
+            time.sleep(0.08)
+            pointer.click(popup_demo_x, popup_demo_y)
             wait_for_property(client, process, log, "user-data/elxosc-demo-open", "true")
             wait_for_property(client, process, log, "user-data/elxosc-demo-count", "0")
 

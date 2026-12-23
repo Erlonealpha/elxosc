@@ -180,6 +180,7 @@
 ---@field ['define.slot'] mod.define.src.slot
 ---@field ['define.package_catalog'] mod.define.package_catalog
 ---@field ['mp'] host.MpPackage
+---@field ['config'] host.ConfigPackage
 ---@field ['std'] elxstd
 
 --- Describes names available in a Define payload, without declaring editor globals.
@@ -365,6 +366,7 @@ local Builtins = {}
 ---@overload fun(name: 'define.slot'): mod.define.src.slot
 ---@overload fun(name: 'define.package_catalog'): mod.define.package_catalog
 ---@overload fun(name: 'mp'): host.MpPackage
+---@overload fun(name: 'config'): host.ConfigPackage
 ---@overload fun(name: 'std'): elxstd
 function Builtins.import_as(name)
 end

@@ -6,6 +6,7 @@ local std = require 'elxlibs.std'
 local text_style_mod = require 'src.text.text_style'
 local framework_mod = require 'src.widgets.framework'
 local ambient_mod = require 'src.widgets.ambient'
+local focus_mod = require 'src.widgets.focus'
 local sized_box_mod = require 'src.widgets.sized_box'
 
 local TextStyle = text_style_mod.TextStyle
@@ -14,6 +15,7 @@ local SizedBox = sized_box_mod.SizedBox
 local DisplaySnapshot = ambient_mod.DisplaySnapshot
 local DisplayScope = ambient_mod.DisplayScope
 local DefaultTextStyle = ambient_mod.DefaultTextStyle
+local FocusRoot = focus_mod.FocusRoot
 
 ---@class _WidgetsAppOptions
 ---@field child              Widget?
@@ -49,7 +51,9 @@ function WidgetsApp:build()
         snapshot = self.display,
         child = DefaultTextStyle({
             style = self.default_text_style,
-            child = self.child or SizedBox.shrink()
+            child = FocusRoot({
+                child = self.child or SizedBox.shrink()
+            })
         })
     })
 end

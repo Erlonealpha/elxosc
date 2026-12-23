@@ -41,6 +41,7 @@ local Color = color_mod.Color
 ---@field current_marker_color Color?
 ---@field range_color          Color?
 ---@field marker_style         TimelineMarkerStyle?
+---@field flush_bottom         boolean?
 ---@field on_seek              fun(fraction: number, phase: TimelinePhase, mode: SeekMode)?
 ---@field on_context_seek      fun(fraction: number)?
 ---@field on_wheel             fun(delta: number)?
@@ -70,6 +71,7 @@ local Color = color_mod.Color
 ---@field current_marker_color Color
 ---@field range_color          Color
 ---@field marker_style         TimelineMarkerStyle
+---@field flush_bottom         boolean
 ---@field on_seek              fun(fraction: number, phase: TimelinePhase, mode: SeekMode)?
 ---@field on_context_seek      fun(fraction: number)?
 ---@field on_wheel             fun(delta: number)?
@@ -106,6 +108,7 @@ function Timeline:__init(options)
     self.current_marker_color = options.current_marker_color or self.marker_color
     self.range_color = options.range_color or self.buffered_color
     self.marker_style = options.marker_style or 'bar'
+    self.flush_bottom = options.flush_bottom == true
     self.on_seek = options.on_seek
     self.on_context_seek = options.on_context_seek
     self.on_wheel = options.on_wheel
@@ -137,6 +140,7 @@ function Timeline:create_render_object()
         current_marker_color = self.current_marker_color,
         range_color = self.range_color,
         marker_style = self.marker_style,
+        flush_bottom = self.flush_bottom,
         on_seek = self.on_seek,
         on_context_seek = self.on_context_seek,
         on_wheel = self.on_wheel,
@@ -168,6 +172,7 @@ function Timeline:update_render_object(render_object)
     render_object:set_current_marker_color(self.current_marker_color)
     render_object:set_range_color(self.range_color)
     render_object:set_marker_style(self.marker_style)
+    render_object:set_flush_bottom(self.flush_bottom)
     render_object:set_on_seek(self.on_seek)
     render_object:set_on_context_seek(self.on_context_seek)
     render_object:set_on_wheel(self.on_wheel)

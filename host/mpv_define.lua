@@ -195,6 +195,11 @@ local function mp_package(register_disposer)
     }
 
     ---@class host.MpScopeExports
+    ---@field on_message fun(cb: fun(...: string...)): host.MpFacadeSubscription
+    ---@field emit       fun(...: string...)
+
+    ---@param env      table<string, any>
+    ---@param scope_id string
     local function loader(env, scope_id)
         -- Messages this scope can receive: `script-message-to elxosc <scope> ...`
         env.on_message = function (cb)

@@ -1,3 +1,4 @@
+---@diagnostic disable: need-check-nil
 -- Shared behavior driver, using the production MpFrameClock/Scheduler/App pipeline.
 ---@namespace elxosc.tools.hover
 ---@using elxosc

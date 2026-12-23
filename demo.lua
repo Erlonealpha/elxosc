@@ -71,10 +71,15 @@ local ListTile = basic_widgets.ListTile
 local CheckboxListTile = basic_widgets.CheckboxListTile
 local SwitchListTile = basic_widgets.SwitchListTile
 local Slider = basic_widgets.Slider
+local TextField = basic_widgets.TextField
+local Dropdown = basic_widgets.Dropdown
+local SegmentedButton = basic_widgets.SegmentedButton
 local Scrollbar = basic_widgets.Scrollbar
 local AlertDialog = basic_widgets.AlertDialog
 local show_dialog = basic_widgets.show_dialog
 local OverflowBar = layout_widgets.OverflowBar
+local Popover = layout_widgets.Popover
+local Collapsible = layout_widgets.Collapsible
 local ScrollController = layout_widgets.ScrollController
 local SingleChildScrollView = layout_widgets.SingleChildScrollView
 local ListView = layout_widgets.ListView
@@ -135,6 +140,11 @@ end
 ---@field badge_count    integer
 ---@field narrow_bar     boolean
 ---@field dialog_result  string
+---@field slider_value   number
+---@field input_text     string
+---@field dropdown_value string
+---@field segment_value  string
+---@field details_open   boolean
 ---@overload fun(): self
 local StandardControlsShowcaseState = std.class.new('StandardControlsShowcaseState', State)
 
@@ -150,6 +160,11 @@ function StandardControlsShowcaseState:__init()
     self.badge_count = 3
     self.narrow_bar = false
     self.dialog_result = 'none'
+    self.slider_value = 65
+    self.input_text = 'elxosc'
+    self.dropdown_value = 'balanced'
+    self.segment_value = 'hover'
+    self.details_open = false
 end
 
 ---@return StandardControlsShowcaseState
@@ -380,6 +395,124 @@ function StandardControlsShowcaseState:build(context)
                                             end
                                         })
                                     }
+                                })
+                            }),
+                            Divider({ height = 8 }),
+                            Row({
+                                main_axis_size = 'min',
+                                spacing = 10,
+                                cross_alignment = 'center',
+                                children = {
+                                    TextField({
+                                        key = 'demo-controls-textfield',
+                                        value = self.input_text,
+                                        width = 160,
+                                        height = 28,
+                                        placeholder = 'Type here...',
+                                        on_changed = function (text)
+                                            self:set_state(function ()
+                                                self.input_text = text
+                                            end)
+                                        end
+                                    }),
+                                    Dropdown({
+                                        key = 'demo-controls-dropdown',
+                                        value = self.dropdown_value,
+                                        width = 150,
+                                        items = {
+                                            { value = 'fast', label = 'Fast', description = 'Lowest latency' },
+                                            { value = 'balanced', label = 'Balanced', description = 'Default quality' },
+                                            { value = 'high', label = 'High', description = 'Best quality' }
+                                        },
+                                        on_changed = function (selected)
+                                            self:set_state(function ()
+                                                self.dropdown_value = selected
+                                            end)
+                                        end
+                                    }),
+                                    Popover({
+                                        key = 'demo-controls-popover',
+                                        trigger = 'hover_and_click',
+                                        open_delay = 0.08,
+                                        close_delay = 0.12,
+                                        preferred_direction = 'top',
+                                        child = OutlinedButton({ label = 'Popover' }),
+                                        content_builder = function ()
+                                            return Container({
+                                                padding = EdgeInsets.symmetric(10, 6),
+                                                color = Color.rgba(0x162234F2),
+                                                border_color = Color.rgba(0x6BA6FF88),
+                                                border_width = 1,
+                                                radius = 6,
+                                                child = Text(
+                                                    'Input: ' .. self.input_text .. ' | Mode: ' .. self.dropdown_value,
+                                                    { style = TextStyle({ font_size = 12 }) }
+                                                )
+                                            })
+                                        end
+                                    })
+                                }
+                            }),
+                            Row({
+                                main_axis_size = 'min',
+                                spacing = 10,
+                                cross_alignment = 'center',
+                                children = {
+                                    SegmentedButton({
+                                        key = 'demo-controls-segmented',
+                                        value = self.segment_value,
+                                        segments = {
+                                            { value = 'hover', label = 'Hover' },
+                                            { value = 'click', label = 'Click' },
+                                            { value = 'both', label = 'Both' }
+                                        },
+                                        on_changed = function (selected)
+                                            self:set_state(function ()
+                                                self.segment_value = selected
+                                            end)
+                                        end
+                                    }),
+                                    SizedBox({
+                                        width = 180,
+                                        child = Slider({
+                                            key = 'demo-controls-slider',
+                                            value = self.slider_value,
+                                            min = 0,
+                                            max = 100,
+                                            show_hover_indicator = true,
+                                            show_hover_value = true,
+                                            value_formatter = function (val)
+                                                return string.format('%d%%', math.floor(val + 0.5))
+                                            end,
+                                            on_changed = function (val)
+                                                self:set_state(function ()
+                                                    self.slider_value = val
+                                                end)
+                                            end
+                                        })
+                                    })
+                                }
+                            }),
+                            OutlinedButton({
+                                key = 'demo-controls-collapsible-toggle',
+                                label = self.details_open and 'Hide Collapsible Details' or 'Show Collapsible Details',
+                                on_click = function ()
+                                    self:set_state(function ()
+                                        self.details_open = not self.details_open
+                                    end)
+                                end
+                            }),
+                            Collapsible({
+                                key = 'demo-controls-collapsible',
+                                expanded = self.details_open,
+                                child = Container({
+                                    padding = EdgeInsets.all(10),
+                                    color = Color.rgba(0x18263ACC),
+                                    radius = 6,
+                                    child = Text(
+                                        'Generic Collapsible container with clipped height reveal & zero-idle ticker.',
+                                        { style = TextStyle({ font_size = 12, color = Color.rgba(0xB8CBE0FF) }) }
+                                    )
                                 })
                             })
                         }
@@ -1759,14 +1892,17 @@ function DemoButton:__init(options)
 end
 
 function DemoButton:build(context)
-    return extension_controls_mod.PlayerControlButton({
-        key = 'demo-launch-button',
-        icon = 'science',
-        on_click = function ()
-            if self.controller.open then
-                self.controller.open()
+    return extension_controls_mod.PlayerExtensionPopupRow({
+        label = '打开 Demo 界面',
+        trailing = extension_controls_mod.PlayerControlButton({
+            key = 'demo-launch-button',
+            icon = 'science',
+            on_click = function ()
+                if self.controller.open then
+                    self.controller.open()
+                end
             end
-        end
+        })
     })
 end
 
@@ -1853,9 +1989,10 @@ cfg.register_many({
 })
 local content, button = create_demo()
 bind('app.window_layer', content)
-bind('player.controls.right', button)
+bind('player.controls.extension_popup', button)
 ]]
 M.DemoLauncher = DemoLauncher
+M.StandardControlsShowcase = StandardControlsShowcase
 M.ConfigShowcase = ConfigShowcase
 M.ScrollableShowcase = ScrollableShowcase
 

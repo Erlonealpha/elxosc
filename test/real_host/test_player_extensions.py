@@ -70,11 +70,13 @@ def test_left_and_right_appended_buttons_receive_direct_clicks(real_host_factory
         with DirectInput(process, client) as pointer:
             y = int(height - 40 * 1.5)
             # 80px volume slider ends at 235; left controls start at 268.
+            # Right-to-left: fullscreen(37), ontop(82), settings(127),
+            # extension_popup trigger(172), then peer right buttons(217, 262).
             for x, property_name, expected in (
                 (268 * 1.5, 'user-data/extensions-left', 'first'),
                 (313 * 1.5, 'user-data/extensions-left', 'second'),
-                (width - 172 * 1.5, 'user-data/extensions-right', 'first'),
-                (width - 217 * 1.5, 'user-data/extensions-right', 'second'),
+                (width - 217 * 1.5, 'user-data/extensions-right', 'first'),
+                (width - 262 * 1.5, 'user-data/extensions-right', 'second'),
             ):
                 pointer.move(int(x), y)
                 time.sleep(0.15)
@@ -207,7 +209,9 @@ def test_define_extension_standard_controls_panel_lifecycle(real_host_factory, t
         width, height = dimensions['w'], dimensions['h']
         with DirectInput(process, client) as pointer:
             y = int(height - 40 * 1.5)
-            x = int(width - 172 * 1.5)
+            # Right-to-left: fullscreen(37), ontop(82), settings(127),
+            # extension_popup trigger(172), peer right button(217).
+            x = int(width - 217 * 1.5)
             pointer.move(x, y)
             time.sleep(0.15)
             pointer.click(x, y)
@@ -492,3 +496,147 @@ mp.commandv('script-message-to', 'elxosc', 'define_end')
         wait_for_property(client, process, log, 'user-data/sprobe-scale', '1.75')
         wait_for_property(client, process, log, 'user-data/sprobe-accent', '#4CAF50')
         wait_for_property(client, process, log, 'user-data/sprobe-ext', 'true')
+
+
+@pytest.mark.real_host
+def test_controls_enhancement_text_input_and_dropdown_real_host(real_host_factory, tmp_path):
+    script = Path(__file__).parents[2] / 'main.lua'
+    peer = tmp_path / 'peer_controls_enhancement.lua'
+    peer.write_text(
+        "local mp = require 'mp'\n"
+        "local code = [[\n"
+        "local host = require('mp')\n"
+        "local widgets = import_as('widgets')\n"
+        "local material = import_as('material')\n"
+        "local TextField = material.TextField\n"
+        "local Dropdown = material.Dropdown\n"
+        "local SegmentedButton = material.SegmentedButton\n"
+        "local Collapsible = widgets.Collapsible\n"
+        "local Stack = widgets.Stack\n"
+        "local Positioned = widgets.Positioned\n"
+        "local PanelState = new_state('CEProbePanelState')\n"
+        "function PanelState:init_state()\n"
+        "    self.text = 'ab'\n"
+        "    self.mode = 'alpha'\n"
+        "    host.set_prop('user-data/ce-ready', 'true')\n"
+        "    host.set_prop('user-data/ce-submitted', '')\n"
+        "    host.set_prop('user-data/ce-dropdown', self.mode)\n"
+        "end\n"
+        "function PanelState:build()\n"
+        "    return Stack({\n"
+        "        children = {\n"
+        "            Positioned({\n"
+        "                left = 100,\n"
+        "                top = 100,\n"
+        "                child = TextField({\n"
+        "                    value = self.text,\n"
+        "                    width = 200,\n"
+        "                    height = 36,\n"
+        "                    on_changed = function (v)\n"
+        "                        self:set_state(function () self.text = v end)\n"
+        "                    end,\n"
+        "                    on_submitted = function (v)\n"
+        "                        host.set_prop('user-data/ce-submitted', v)\n"
+        "                    end\n"
+        "                })\n"
+        "            }),\n"
+        "            Positioned({\n"
+        "                left = 100,\n"
+        "                top = 180,\n"
+        "                child = Dropdown({\n"
+        "                    value = self.mode,\n"
+        "                    width = 200,\n"
+        "                    items = {\n"
+        "                        { value = 'alpha', label = 'Alpha' },\n"
+        "                        { value = 'beta', label = 'Beta' }\n"
+        "                    },\n"
+        "                    on_changed = function (v)\n"
+        "                        host.set_prop('user-data/ce-dropdown', v)\n"
+        "                        self:set_state(function () self.mode = v end)\n"
+        "                    end\n"
+        "                })\n"
+        "            }),\n"
+        "            Positioned({\n"
+        "                left = 100,\n"
+        "                top = 260,\n"
+        "                child = Collapsible({\n"
+        "                    expanded = true,\n"
+        "                    child = SegmentedButton({\n"
+        "                        value = self.mode,\n"
+        "                        width = 160,\n"
+        "                        segments = {\n"
+        "                            { value = 'alpha', label = 'Alpha' },\n"
+        "                            { value = 'beta', label = 'Beta' }\n"
+        "                        },\n"
+        "                        on_changed = function (v)\n"
+        "                            self:set_state(function () self.mode = v end)\n"
+        "                        end\n"
+        "                    })\n"
+        "                })\n"
+        "            })\n"
+        "        }\n"
+        "    })\n"
+        "end\n"
+        "local Panel = new_widget('CEProbePanel')\n"
+        "function Panel:create_state() return PanelState() end\n"
+        "bind('app.extension', Panel())\n"
+        "]]\n"
+        "mp.commandv('script-message-to', 'elxosc', 'define_start')\n"
+        "mp.commandv('script-message-to', 'elxosc', 'define', 'ce-probe', code)\n"
+        "mp.commandv('script-message-to', 'elxosc', 'define_end')\n",
+        encoding='utf-8',
+    )
+    media = tmp_path / 'ce_probe.wav'
+    with wave.open(str(media), 'wb') as stream:
+        stream.setparams((1, 2, 48000, 0, 'NONE', 'not compressed'))
+        stream.writeframes(bytes(48000 * 2 * 10))
+    with real_host_factory(
+        f'--script={script}', f'--scripts-append={peer}', '--force-window=yes',
+        '--geometry=1280x720', direct_input=True
+    ) as (client, _, process, log):
+        wait_for_property(client, process, log, 'user-data/ce-ready', 'true')
+        client.command('set_property', 'pause', True)
+        client.command('loadfile', str(media))
+        wait_for_property(client, process, log, 'idle-active', False)
+
+        def text_input_active():
+            bindings = client.command('get_property', 'input-bindings') or []
+            return any(
+                b.get('section') == 'elxosc-text-input' and b.get('priority', -1) >= 0
+                for b in bindings
+            )
+
+        assert not text_input_active(), 'elxosc-text-input must be inactive before focus'
+        with DirectInput(process, client) as pointer:
+            # Focus TextField at (100..300, 100..136)
+            pointer.click(200, 118)
+            deadline = time.monotonic() + 5
+            while not text_input_active():
+                assert time.monotonic() < deadline, log.read_text(errors='replace')
+                time.sleep(0.05)
+            client.command('keypress', 'END')
+            # Exercise physical keydown + keyup pairs to guard against double-fire on release.
+            client.command('keydown', 'x')
+            time.sleep(0.02)
+            client.command('keyup', 'x')
+            client.command('keydown', 'y')
+            time.sleep(0.02)
+            client.command('keyup', 'y')
+            client.command('keydown', 'KP7')
+            time.sleep(0.02)
+            client.command('keyup', 'KP7')
+            client.command('keydown', 'BS')
+            time.sleep(0.02)
+            client.command('keyup', 'BS')
+            client.command('keypress', 'ENTER')
+            wait_for_property(client, process, log, 'user-data/ce-submitted', 'abxy')
+            deadline = time.monotonic() + 5
+            while text_input_active():
+                assert time.monotonic() < deadline, log.read_text(errors='replace')
+                time.sleep(0.05)
+
+            # Open Dropdown at (100..300, 180..208) and click 2nd option ('Beta')
+            pointer.click(200, 194)
+            time.sleep(0.25)
+            pointer.click(200, 260)
+            wait_for_property(client, process, log, 'user-data/ce-dropdown', 'beta')

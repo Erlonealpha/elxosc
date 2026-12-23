@@ -21,7 +21,8 @@ WidgetsApp 注入 `DisplaySnapshot` 和默认文字样式，显示变化以新�
 ## 输入
 
 `MpInput` 将 RenderOwner 的区域与事件适配到 mpv section 和 mouse area。RenderOwner
-处理命中和 capture，App 接线逻辑返回及 activity。
+处理命中和 capture，App 接线逻辑返回、单焦点文本输入（`elxosc-text-input` 按需启停，
+`ESC` 按“聚焦输入框失焦 → 弹出层关闭 → 导航返回”分级消费）及 activity。
 [输入边界](INPUT.md#输入区域模型) · [section 与分发](details/INPUT_ROUTING.md)
 
 ## Define 与扩展内容

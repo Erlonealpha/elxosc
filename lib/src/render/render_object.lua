@@ -12,17 +12,22 @@
 ---@using elxosc
 
 local std = require 'elxlibs.std'
+local color_mod = require 'src.foundation.color'
 local geometry = require 'src.foundation.geometry'
 local transform_mod = require 'src.foundation.transform'
 local pointer_event = require 'src.foundation.pointer_event'
+local paint_mod = require 'src.painting.paint'
 local painting_context = require 'src.render.painting_context'
 
 local math = math
 
+local Color = color_mod.Color
 local Offset = geometry.Offset
 local Rect = geometry.Rect
 local Size = geometry.Size
 local Matrix2D = transform_mod.Matrix2D
+local Paint = paint_mod.Paint
+local Style = paint_mod.Style
 local legacy_pointer_data = pointer_event.legacy_data
 local PaintingContext = painting_context.PaintingContext
 local table = table
@@ -31,6 +36,10 @@ local pcall = pcall
 local error = error
 local huge = math.huge
 local raise = std.raise
+
+local DEBUG_CONTAINER_BOUNDS_PAINT = Paint(Color.rgba255(255, 80, 200, 110), Style.STROKE, 1)
+local DEBUG_LEAF_BOUNDS_PAINT = Paint(Color.rgba255(0, 230, 255, 190), Style.STROKE, 1)
+local DEBUG_LEAF_CENTER_PAINT = Paint(Color.rgba255(255, 220, 40, 120), Style.STROKE, 1)
 
 ---@class mod.src.render.render_object
 local M = {}
@@ -310,6 +319,23 @@ function RenderObject:paint(canvas, offset)
     if not ok then
         self:mark_needs_paint()
         error(failure, 0)
+    end
+    if self.owner and self.owner._debug_paint_bounds then
+        local width = self.size.width
+        local height = self.size.height
+        if width > 0 and height > 0 then
+            local is_leaf = #self._children == 0
+            context:draw_rect(
+                Rect.from_ltwh(offset.x, offset.y, width, height),
+                is_leaf and DEBUG_LEAF_BOUNDS_PAINT or DEBUG_CONTAINER_BOUNDS_PAINT
+            )
+            if is_leaf and height >= 10 and height <= 160 then
+                local center_y = offset.y + height * 0.5
+                context:draw_line(
+                    Offset(offset.x, center_y), Offset(offset.x + width, center_y), DEBUG_LEAF_CENTER_PAINT
+                )
+            end
+        end
     end
 end
 

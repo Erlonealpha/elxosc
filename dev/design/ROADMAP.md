@@ -19,13 +19,14 @@ fallback 与复杂 script 边界。Tooltip 和播放器标题/时间/metadata �
 ## 标准控件和扩展开发
 
 共享稀疏主题、按钮 family（含 `FilledButton`）、`Divider`/`VerticalDivider`、`Card`、`Badge`、
-`ListTile`、`Checkbox`/`Switch` 及行组合、`OverflowBar`、短内容 `Dialog`/`AlertDialog` 及有限视口滚动体系
-（`ScrollController`、`Scrollable`、`SingleChildScrollView`、`RawScrollbar`/`Scrollbar`、`ListView.builder`）已提供；
+`ListTile`、`Checkbox`/`Switch` 及行组合、`OverflowBar`、`Collapsible`、锚点弹出原语（`Popover` / `AnchoredPosition`）、
+单焦点 + 单行基础 ASCII `TextField`、`Dropdown`、`SegmentedButton`、轨道悬停预览 `Slider`、短内容 `Dialog`/`AlertDialog`
+及有限视口滚动体系（`ScrollController`、`Scrollable`、`SingleChildScrollView`、`RawScrollbar`/`Scrollbar`、`ListView.builder`）已提供；
 基础机制归 widgets/render，视觉默认和主题归 Material，媒体语义归 player。
 
 后续面向播放器演进的二期控件需先补齐对应底层合同：
-- 右键菜单 / `MenuAnchor` / 子菜单：需先建立锚点边缘 fit、嵌套弹出生命周期、输入竞争与取消合同。
-- `TextField`/IME、通用 `Image`、`Radio`/分组与完整 focus/Tab 遍历留作独立后续计划。
+- 右键菜单 / `MenuAnchor` / 多级子菜单：在 `Popover` 底座之上仍需补齐嵌套弹出生命周期、多级悬停意图与输入竞争合同。
+- `TextField` 的 CJK IME / 系统剪贴板 / 多行编辑、通用 `Image`、`Radio`/分组与完整 Tab 遍历留作独立后续计划。
 
 扩展应直接复用公开组件和按用途读取的主题，避免复制 Main 的布局与私有 State。
 新增控件依赖明确的文本布局、输入状态、焦点或滚动能力时，先建立底层合同；不把
@@ -34,9 +35,9 @@ fallback 与复杂 script 边界。Tooltip 和播放器标题/时间/metadata �
 
 ## 输入与交互
 
-结构化 pointer path 和独立 KeyEvent 值对象已存在；通用 keyboard target/focus、Tab
-遍历、宿主 key translation、可靠 modifier、IME、Gesture arena 和完整 modal key policy
-仍需设计。现有 Navigator ESC 返回不是通用焦点系统。
+结构化 pointer path、独立 `KeyEvent`（含基础 `text`）、轻量单焦点管理（`FocusManager` / `FocusRoot`）与
+按需文本输入 section（`elxosc-text-input`）已提供；完整 Tab 遍历、宿主 IME/剪贴板集成、可靠 modifier、
+Gesture arena 和完整 modal key policy 仍需设计。
 
 输入能力扩展必须保持区域空隙和背景透传、section 事前 claim、多按钮 capture、
 卸载 cancel 与旧 up 清理，以及真实 move 才重新命中的规则。多 surface 输入还依赖
@@ -58,13 +59,14 @@ fallback 与复杂 script 边界。Tooltip 和播放器标题/时间/metadata �
 
 默认 Main、AutoHide、thumbfast、扩展按钮、最小 Page/Popup、独立三层配置系统（含范围级多后端存储路由、
 `mpv.conf`/`mpvnet.conf` 顶层安全读写与 Define `config.use_storage`）、`Scrollable`/`Scrollbar`/`ListView`
-有限视口滚动、内置 `core.*`/`player.*` 全量配置热更新及两栏滚动设置面板均已提供；后续播放器方向
-包括播放器样式基调演进（统一主题、时间线上方默认扩展弹出栏、流式可配置壳层）、右键菜单（`MenuAnchor`）
+有限视口滚动、内置 `core.*`/`player.*` 全量配置热更新、两栏滚动设置面板（含 `TextField`/`Dropdown`/`SegmentedButton`/`Collapsible`）
+以及底部右侧通用快捷扩展弹出栏（`player.controls.extension_popup`）均已提供；后续播放器方向
+包括播放器样式基调演进（统一主题、流式可配置壳层）、右键菜单（`MenuAnchor`）
 与播放列表界面、字幕 `sub-pos` 避让及全局快捷键兼容。新产品与第三方 UI 集成应明确 capability、资源所有权和人工审阅范围。
 
 当前数据更新已有 snapshot/Store/Provider/State 链路与内部高频只读通道（`progress`、`timeline`）；
-是否将命名只读通道公开给 Define 扩展以及在 `TextField`/IME、`MenuAnchor` 落地后进一步增强设置面板
-内联编辑与下拉多选体验仍为后续方向，
+是否将命名只读通道公开给 Define 扩展以及在 IME、`MenuAnchor` 落地后进一步增强设置面板的
+中文输入与多级菜单体验仍为后续方向，
 需复用现有状态管线。配置或 API 数据更新不重新执行扩展源码、不重复注册资源，也不是新的
 Widget 内容入口。见 [PLAYER.md](PLAYER.md)。
 

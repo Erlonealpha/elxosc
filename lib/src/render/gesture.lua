@@ -190,12 +190,16 @@ function RenderGesture:on_pointer(event, point, data)
         if modifiers and modifiers.shift then
             return h.on_button_down ~= nil
         end
+        local handles_primary = h.on_down ~= nil or h.on_up ~= nil or h.on_tap ~= nil or h.on_click ~= nil
+        if not handles_primary then
+            return false
+        end
         self.pressed = true
         if h.on_down and point ~= nil then
             h.on_down(self, point, pointer)
         end
         self:_notify_state_change()
-        return h.on_down ~= nil or h.on_up ~= nil or h.on_tap ~= nil or h.on_click ~= nil
+        return true
     elseif event == 'up' then
         if not is_primary_button(data) then
             if h.on_button_up then

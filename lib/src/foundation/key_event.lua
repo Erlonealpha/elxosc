@@ -28,6 +28,7 @@ local M = {}
 ---@field type      KeyEventType
 ---@field modifiers InputModifiers?
 ---@field is_repeat boolean?
+---@field text      string?
 ---@field timestamp number?
 
 ---@class KeyEvent: std.object
@@ -35,6 +36,7 @@ local M = {}
 ---@field type      KeyEventType
 ---@field modifiers InputModifiers?
 ---@field is_repeat boolean
+---@field text      string?
 ---@field timestamp number?
 ---@overload fun(fields: _KeyEventFields): self
 local KeyEvent = std.class.new('KeyEvent')
@@ -103,10 +105,14 @@ function KeyEvent:__init(fields)
     if fields.is_repeat ~= nil and type(fields.is_repeat) ~= 'boolean' then
         raise(std.TypeError('KeyEvent.is_repeat must be a boolean'))
     end
+    if fields.text ~= nil and type(fields.text) ~= 'string' then
+        raise(std.TypeError('KeyEvent.text must be a string or nil'))
+    end
     self.key = fields.key
     self.type = event_type
     self.modifiers = copy_modifiers(fields.modifiers)
     self.is_repeat = fields.is_repeat == true
+    self.text = fields.text
     self.timestamp = validate_timestamp(fields.timestamp)
 end
 

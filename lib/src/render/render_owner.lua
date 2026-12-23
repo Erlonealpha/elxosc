@@ -102,27 +102,30 @@ local function local_point_for(path, target)
 end
 
 ---@class RenderOwner: std.object
----@field root                        RenderObject?
----@field viewport                    Constraints
----@field on_dirty                    fun()?
----@field _needs_layout               boolean                    internal dirty state; inspected by regression consumers
----@field _needs_paint                boolean                    internal dirty state; inspected by regression consumers
----@field private _hovered            table<RenderObject, true>
----@field hover_generation            integer
----@field private _capture            RenderObject?
----@field private _capture_buttons    table<PointerButton, true>
----@field private _cancelled_sequence boolean
----@field private _input_generation   integer
----@field private _region_snapshot    RegionSnapshot?
----@field private _cancelled_buttons  table<PointerButton, true>
----@field private _prepare_callbacks  table<fun(), true>
----@field private _prepare_order      fun()[]
----@field private _active_prepare     table<fun(), true>?
----@field private _local_layout       table<RenderObject, true>
----@field private _flushing_layout    boolean
----@field private _paint_layers       PaintLayers?
----@field _retained_bytes             integer                    internal boundary resource accounting
----@field _retained_commands          integer                    internal boundary resource accounting
+---@field root                            RenderObject?
+---@field viewport                        Constraints
+---@field on_dirty                        fun()?
+---@field _needs_layout                   boolean                                                                                  internal dirty state; inspected by regression consumers
+---@field _needs_paint                    boolean                                                                                  internal dirty state; inspected by regression consumers
+---@field private _hovered                table<RenderObject, true>
+---@field hover_generation                integer
+---@field private _capture                RenderObject?
+---@field private _capture_buttons        table<PointerButton, true>
+---@field private _cancelled_sequence     boolean
+---@field private _input_generation       integer
+---@field private _region_snapshot        RegionSnapshot?
+---@field private _cancelled_buttons      table<PointerButton, true>
+---@field private _prepare_callbacks      table<fun(), true>
+---@field private _prepare_order          fun()[]
+---@field private _active_prepare         table<fun(), true>?
+---@field private _local_layout           table<RenderObject, true>
+---@field private _flushing_layout        boolean
+---@field private _paint_layers           PaintLayers?
+---@field private _pointer_down_listeners table<fun(path: { node: RenderObject, point: Offset } [], pointer: PointerEvent?), true>
+---@field private _pointer_up_listeners   table<fun(path: { node: RenderObject, point: Offset } [], pointer: PointerEvent?), true>
+---@field _debug_paint_bounds             boolean
+---@field _retained_bytes                 integer                                                                                  internal boundary resource accounting
+---@field _retained_commands              integer                                                                                  internal boundary resource accounting
 ---@overload fun(root: RenderObject?): self
 local RenderOwner = std.class.new('RenderOwner')
 
@@ -143,6 +146,8 @@ function RenderOwner:__init(root)
     ---@type RenderObject?
     ---@type RenderObject?
     self._capture = nil
+    self._pointer_down_listeners = {}
+    self._pointer_up_listeners = {}
     ---@type table<PointerButton, true>
     self._capture_buttons = {}
     self._cancelled_sequence = false
@@ -153,6 +158,7 @@ function RenderOwner:__init(root)
     self._local_layout = {}
     self._flushing_layout = false
     self._paint_layers = nil
+    self._debug_paint_bounds = false
     self._retained_bytes = 0
     self._retained_commands = 0
     if root then
@@ -229,6 +235,21 @@ end
 ---@return boolean
 function RenderOwner:has_paint_layer(node)
     return self._paint_layers ~= nil and self._paint_layers:contains(node)
+end
+
+---@return boolean
+function RenderOwner:debug_paint_bounds()
+    return self._debug_paint_bounds
+end
+
+---@param enabled boolean
+function RenderOwner:set_debug_paint_bounds(enabled)
+    local next_value = enabled == true
+    if self._debug_paint_bounds == next_value then
+        return
+    end
+    self._debug_paint_bounds = next_value
+    self:mark_needs_paint()
 end
 
 ---@param node RenderObject
@@ -472,6 +493,8 @@ function RenderOwner:dispose()
     self._hovered = {}
     self._capture = nil
     self._capture_buttons = {}
+    self._pointer_down_listeners = {}
+    self._pointer_up_listeners = {}
     self._prepare_callbacks = {}
     self._prepare_order = {}
     if self._active_prepare then
@@ -542,6 +565,57 @@ end
 --- Route a structured pointer event down the tree. `move` bubbles and drives
 --- hover tracking (`enter`/`leave`); other events honor structured propagation
 --- results while retaining the legacy boolean behavior.
+---@param callback fun(path: { node: RenderObject, point: Offset } [], pointer: PointerEvent?)
+---@return fun(): boolean
+function RenderOwner:add_pointer_down_listener(callback)
+    if type(callback) ~= 'function' then
+        raise(std.TypeError('RenderOwner:add_pointer_down_listener expects a function'))
+    end
+    self._pointer_down_listeners[callback] = true
+    local active = true
+    return function ()
+        if not active then
+            return false
+        end
+        active = false
+        self._pointer_down_listeners[callback] = nil
+        return true
+    end
+end
+
+---@param callback fun(path: { node: RenderObject, point: Offset } [], pointer: PointerEvent?)
+---@return fun(): boolean
+function RenderOwner:add_pointer_up_listener(callback)
+    if type(callback) ~= 'function' then
+        raise(std.TypeError('RenderOwner:add_pointer_up_listener expects a function'))
+    end
+    self._pointer_up_listeners[callback] = true
+    local active = true
+    return function ()
+        if not active then
+            return false
+        end
+        active = false
+        self._pointer_up_listeners[callback] = nil
+        return true
+    end
+end
+
+---@param path    { node: RenderObject, point: Offset } []
+---@param pointer PointerEvent
+function RenderOwner:_notify_pointer_up(path, pointer)
+    if next(self._pointer_up_listeners) == nil then
+        return
+    end
+    local listeners = {}
+    for callback in pairs(self._pointer_up_listeners) do
+        listeners[#listeners + 1] = callback
+    end
+    for _, callback in ipairs(listeners) do
+        callback(path, pointer)
+    end
+end
+
 ---@param event PointerEvent | string
 ---@param point Offset?
 ---@param data  any?
@@ -607,6 +681,15 @@ function RenderOwner:dispatch_pointer_result(event, point, data)
     end
 
     if pointer.type == 'down' then
+        if next(self._pointer_down_listeners) ~= nil then
+            local listeners = {}
+            for callback in pairs(self._pointer_down_listeners) do
+                listeners[#listeners + 1] = callback
+            end
+            for _, callback in ipairs(listeners) do
+                callback(path, pointer)
+            end
+        end
         button = pointer_button(pointer)
         if self._capture and button ~= nil and not self._capture_buttons[button] then
             local captured = self._capture
@@ -651,6 +734,9 @@ function RenderOwner:dispatch_pointer_result(event, point, data)
             result.handled = true
             result.capture = self._capture ~= nil
             result.stop_propagation = true
+            if pointer.type == 'up' then
+                self:_notify_pointer_up(path, pointer)
+            end
             return result
         end
     end
@@ -670,6 +756,9 @@ function RenderOwner:dispatch_pointer_result(event, point, data)
         if entry_result.stop_propagation then
             break
         end
+    end
+    if pointer.type == 'up' then
+        self:_notify_pointer_up(path, pointer)
     end
     return result
 end

@@ -136,7 +136,7 @@ local function paint_tags(paint, force_fill, opacity)
     local blur = paint.blur_radius or 0
     if paint.style == 'stroke' and not force_fill then
         return format(
-            '\\blur%g\\bord%g\\shad0\\3c&H%s&\\3a&H%s&\\1c&H%s&\\1a&HFF', blur, paint.stroke_width, rgb, alpha, rgb
+            '\\blur%g\\bord%g\\shad0\\3c&H%s&\\3a&H%s&\\1c&H%s&\\1a&HFF&', blur, paint.stroke_width, rgb, alpha, rgb
         )
     end
     return format('\\blur%g\\bord0\\shad0\\1c&H%s&\\1a&H%s&', blur, rgb, alpha)

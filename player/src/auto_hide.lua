@@ -19,15 +19,19 @@ local pairs = pairs
 local type = type
 
 local StatefulWidget = widget_mod.StatefulWidget
+local InheritedWidget = widget_mod.InheritedWidget
 
 ---@class mod.player.src.auto_hide
 local M = {}
 
 -- == AutoHide ===============================================================
 
+---@alias player.AutoHideEvent 'activity' | 'visibility' | 'leave' | 'keep_visible'
+
 ---@class player.AutoHideController: std.object
----@field visible            boolean
----@field private _listeners table<fun(event: 'activity' | 'visibility' | 'leave', visible: boolean, x: number?, y: number?, viewport: Rect?), true>
+---@field visible                     boolean
+---@field private _keep_visible_count integer
+---@field private _listeners          table<fun(event: player.AutoHideEvent, visible: boolean, x: number?, y: number?, viewport: Rect?), true>
 ---@overload fun(visible: boolean?): self
 local AutoHideController = std.class.new('AutoHideController')
 
@@ -37,10 +41,11 @@ function AutoHideController:__init(visible)
         error('AutoHideController.visible must be a boolean', 2)
     end
     self.visible = visible ~= false
+    self._keep_visible_count = 0
     self._listeners = {}
 end
 
----@param callback fun(event: 'activity' | 'visibility' | 'leave', visible: boolean, x: number?, y: number?, viewport: Rect?)
+---@param callback fun(event: player.AutoHideEvent, visible: boolean, x: number?, y: number?, viewport: Rect?)
 ---@return fun()
 function AutoHideController:add_listener(callback)
     if type(callback) ~= 'function' then
@@ -101,6 +106,53 @@ function AutoHideController:activity(x, y, viewport)
     end
 end
 
+---@return boolean
+function AutoHideController:is_keep_visible()
+    return self._keep_visible_count > 0
+end
+
+---@return integer
+function AutoHideController:keep_visible_count()
+    return self._keep_visible_count
+end
+
+---@param _reason string?
+---@return fun(): boolean
+function AutoHideController:acquire_keep_visible(_reason)
+    local previous = self._keep_visible_count
+    self._keep_visible_count = previous + 1
+    if previous == 0 then
+        self:show()
+        local listeners = {}
+        for callback in pairs(self._listeners) do
+            listeners[#listeners + 1] = callback
+        end
+        for _, callback in ipairs(listeners) do
+            callback('keep_visible', true)
+        end
+    end
+    local released = false
+    return function ()
+        if released then
+            return false
+        end
+        released = true
+        if self._keep_visible_count > 0 then
+            self._keep_visible_count = self._keep_visible_count - 1
+        end
+        if self._keep_visible_count == 0 then
+            local listeners = {}
+            for callback in pairs(self._listeners) do
+                listeners[#listeners + 1] = callback
+            end
+            for _, callback in ipairs(listeners) do
+                callback('keep_visible', false)
+            end
+        end
+        return true
+    end
+end
+
 function AutoHideController:leave()
     local listeners = {}
     for callback in pairs(self._listeners) do
@@ -109,6 +161,44 @@ function AutoHideController:leave()
     for _, callback in ipairs(listeners) do
         callback('leave', self.visible)
     end
+end
+
+-- == AutoHideScope ==========================================================
+
+---@class player._AutoHideScopeOptions
+---@field controller AutoHideController
+---@field child      Widget?
+---@field key        any?
+
+---@class player.AutoHideScope: InheritedWidget
+---@field controller AutoHideController
+---@overload fun(options: player._AutoHideScopeOptions): self
+local AutoHideScope = std.class.new('AutoHideScope', InheritedWidget)
+
+---@param options player._AutoHideScopeOptions
+function AutoHideScope:__init(options)
+    if type(options) ~= 'table' or not std.isinstance(options.controller, AutoHideController) then
+        error('AutoHideScope.controller must be an AutoHideController', 2)
+    end
+    self.key = options.key
+    self.controller = options.controller
+    self.child = options.child
+end
+
+---@param old_widget player.AutoHideScope
+---@return boolean
+function AutoHideScope:update_should_notify(old_widget)
+    return self.controller ~= old_widget.controller
+end
+
+---@param context BuildContext?
+---@return AutoHideController?
+function AutoHideScope.maybe_of(context)
+    if context == nil or type(context.get_inherited_widget_of_exact_type) ~= 'function' then
+        return nil
+    end
+    local scope = context:get_inherited_widget_of_exact_type(AutoHideScope) --[[@as player.AutoHideScope?]]
+    return scope and scope.controller or nil
 end
 
 ---@class player._AutoHideOptions
@@ -257,6 +347,10 @@ end
 
 ---@return boolean
 function AutoHideState:_child_requests_visibility()
+    local widget = self.widget --[[@as AutoHide]]
+    if widget and widget.controller:is_keep_visible() then
+        return true
+    end
     local render_object = self:_render_opacity()
     local owner = render_object and render_object.owner
     if owner and owner:has_pointer_capture(render_object) then
@@ -448,12 +542,25 @@ function AutoHideState:_restart_timer()
     end
 end
 
----@param event    string
+---@param event    player.AutoHideEvent
 ---@param visible  boolean?
 ---@param x        number?
 ---@param y        number?
 ---@param viewport Rect?
 function AutoHideState:_controller_event(event, visible, x, y, viewport)
+    if event == 'keep_visible' then
+        local widget = self.widget --[[@as AutoHide]]
+        if widget.controller:is_keep_visible() then
+            self.elapsed = 0
+            if self._ticker then
+                self._ticker:stop()
+            end
+            self:_set_visibility(true)
+        else
+            self:_restart_timer()
+        end
+        return
+    end
     if event == 'leave' then
         local widget = self.widget --[[@as AutoHide]]
         if not widget.enabled or self:_child_requests_visibility() then
@@ -601,7 +708,10 @@ function AutoHideState:build()
     return Opacity({
         opacity = self.opacity,
         hidden = self.hidden,
-        child = widget.child
+        child = AutoHideScope({
+            controller = widget.controller,
+            child = widget.child
+        })
     })
 end
 
@@ -611,6 +721,7 @@ function AutoHide:create_state()
 end
 
 M.AutoHideController = AutoHideController
+M.AutoHideScope = AutoHideScope
 M.AutoHide = AutoHide
 M.AutoHideState = AutoHideState
 

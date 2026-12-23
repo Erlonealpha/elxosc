@@ -9,6 +9,7 @@
 ---@using elxosc.player
 
 local std = require 'elxlibs.std'
+local color_mod = require 'src.foundation.color'
 local geometry = require 'src.foundation.geometry'
 local widget_mod = require 'src.widgets.framework'
 local ambient_mod = require 'src.widgets.ambient'
@@ -18,6 +19,7 @@ local overlay_mod = require 'src.widgets.overlay'
 local visibility_mod = require 'player.src.auto_hide'
 local layout_widgets = require 'widgets'
 local player_context = require 'player.src.context'
+local timeline_mod = require 'player.src.timeline'
 local player_theme_mod = require 'player.src.theme'
 local player_config_schema = require 'player.src.config_schema'
 local settings_panel_mod = require 'player.src.settings_panel'
@@ -34,6 +36,7 @@ local type = type
 local EdgeInsets = geometry.EdgeInsets
 local Offset = geometry.Offset
 local Size = geometry.Size
+local ColorTransparent = color_mod.Color.rgba255(0, 0, 0, 0)
 local StatelessWidget = widget_mod.StatelessWidget
 local StatefulWidget = widget_mod.StatefulWidget
 local ThemeData = theme_mod.ThemeData
@@ -41,6 +44,8 @@ local Theme = theme_mod.Theme
 local HostActions = actions_mod.HostActions
 local PlayerProvider = player_context.PlayerProvider
 local PlayerSelector = player_context.PlayerSelector
+local PlayerChannelBuilder = player_context.PlayerChannelBuilder
+local Timeline = timeline_mod.Timeline
 local PlayerThemeData = player_theme_mod.PlayerThemeData
 local PlayerTheme = player_theme_mod.PlayerTheme
 local PlayerSettingsScope = settings_panel_mod.PlayerSettingsScope
@@ -53,6 +58,8 @@ local OverlayEntry = overlay_mod.OverlayEntry
 local Theatre = overlay_mod.Theatre
 local AutoHide = visibility_mod.AutoHide
 local AutoHideController = visibility_mod.AutoHideController
+local ConstrainedBox = layout_widgets.ConstrainedBox
+local Positioned = layout_widgets.Positioned
 local SizedBox = layout_widgets.SizedBox
 local Stack = layout_widgets.Stack
 local LayoutScaleBox = layout_widgets.LayoutScaleBox
@@ -89,6 +96,7 @@ end
 ---@field bottom          Widget?
 ---@field left_controls   Widget?
 ---@field right_controls  Widget?
+---@field extension_popup Widget?
 ---@field scale           number?
 ---@field key             any?
 
@@ -101,6 +109,7 @@ end
 ---@field bottom          Widget?
 ---@field left_controls   Widget?
 ---@field right_controls  Widget?
+---@field extension_popup Widget?
 ---@field scale           number?
 ---@overload fun(options?: _MainOptions): self
 local Main = std.class.new('Main', StatelessWidget)
@@ -124,6 +133,7 @@ function Main:__init(options)
     self.bottom = options.bottom
     self.left_controls = options.left_controls
     self.right_controls = options.right_controls
+    self.extension_popup = options.extension_popup
     self.scale = options.scale
 end
 
@@ -144,6 +154,9 @@ function Main:child_widgets()
     end
     if self.right_controls then
         children[#children + 1] = self.right_controls
+    end
+    if self.extension_popup then
+        children[#children + 1] = self.extension_popup
     end
     return children
 end
@@ -250,6 +263,7 @@ function Main:_build_shell(context, snapshot, store)
         bottom = self.bottom,
         left_controls = self.left_controls,
         right_controls = self.right_controls,
+        extension_popup = self.extension_popup,
         layout_option = self.layout_option or player_theme.layout_option,
         top_bar_visible = top_bar_visible(snapshot, mode),
         scale = scale
@@ -258,6 +272,132 @@ function Main:_build_shell(context, snapshot, store)
         alignment = Offset(0.5, 1),
         clip = true
     })
+end
+
+-- == PersistentProgressLayer ================================================
+
+---@class player._PersistentProgressLayerOptions
+---@field controller AutoHideController
+---@field key?       any
+
+---@class player.PersistentProgressLayer: StatefulWidget
+---@field controller AutoHideController
+---@overload fun(options: _PersistentProgressLayerOptions): self
+local PersistentProgressLayer = std.class.new('PersistentProgressLayer', StatefulWidget)
+
+---@param options _PersistentProgressLayerOptions
+function PersistentProgressLayer:__init(options)
+    self.key = options.key
+    self.controller = options.controller
+end
+
+---@class player.PersistentProgressLayerState: State
+---@field widget            player.PersistentProgressLayer
+---@field auto_hide_visible boolean
+---@field private _unsub    (fun(): boolean)?
+---@overload fun(): self
+local PersistentProgressLayerState = std.class.new('PersistentProgressLayerState', State)
+
+function PersistentProgressLayerState:__init()
+    std.super(PersistentProgressLayerState, self, State).__init(self)
+    self.auto_hide_visible = true
+    self._unsub = nil
+end
+
+---@param controller AutoHideController
+function PersistentProgressLayerState:_bind(controller)
+    if self._unsub ~= nil then
+        self._unsub()
+        self._unsub = nil
+    end
+    self.auto_hide_visible = controller.visible == true
+    self._unsub = controller:add_listener(function (event, visible)
+        if event ~= 'visibility' then
+            return
+        end
+        local next_visible = visible == true
+        if self.auto_hide_visible == next_visible then
+            return
+        end
+        self.auto_hide_visible = next_visible
+        local owner = self.context and self.context.owner
+        if self:is_mounted() and not (owner and owner._state_lock_depth > 0) then
+            self:set_state()
+        end
+    end)
+end
+
+function PersistentProgressLayerState:init_state()
+    local widget = self.widget --[[@as player.PersistentProgressLayer]]
+    self:_bind(widget.controller)
+end
+
+---@param old_widget player.PersistentProgressLayer
+function PersistentProgressLayerState:did_update_widget(old_widget)
+    local widget = self.widget --[[@as player.PersistentProgressLayer]]
+    if old_widget.controller ~= widget.controller then
+        self:_bind(widget.controller)
+    end
+end
+
+function PersistentProgressLayerState:dispose()
+    if self._unsub ~= nil then
+        self._unsub()
+        self._unsub = nil
+    end
+end
+
+---@param context BuildContext
+---@return Widget
+function PersistentProgressLayerState:build(context)
+    if self.auto_hide_visible then
+        return SizedBox.shrink()
+    end
+    local theme_scope = PlayerTheme.maybe_of(context)
+    local theme = theme_scope and theme_scope.data or PlayerThemeData()
+    if not theme.persistent_progress then
+        return SizedBox.shrink()
+    end
+    return PlayerSelector({
+        selector = function (snapshot)
+            return snapshot:get('idle_active') == true
+        end,
+        builder = function (idle)
+            if idle then
+                return SizedBox.shrink()
+            end
+            local bar_height = theme.persistent_progress_height
+            return PlayerChannelBuilder({
+                channel = theme.persistent_buffer and 'timeline' or 'progress',
+                builder = function (selected)
+                    local progress = type(selected) == 'table' and selected.progress or 0
+                    local active_ranges = theme.persistent_buffer and type(selected) == 'table' and selected.ranges
+                        or {}
+                    return Timeline({
+                        key = 'player-persistent-progress',
+                        progress = progress,
+                        buffered = 0,
+                        height = bar_height,
+                        flush_bottom = true,
+                        handle_size = 0,
+                        track_color = ColorTransparent,
+                        buffered_color = theme.seekbar_buffer_color,
+                        progress_color = theme.seekbar_progress_color,
+                        handle_color = theme.seekbar_progress_color,
+                        range_color = theme.seek_range_color,
+                        ranges = active_ranges,
+                        range_expand = 0,
+                        enabled = false
+                    })
+                end
+            })
+        end
+    })
+end
+
+---@return player.PersistentProgressLayerState
+function PersistentProgressLayer:create_state()
+    return PersistentProgressLayerState()
 end
 
 -- == WindowLayer ============================================================
@@ -377,6 +517,9 @@ end
 ---@field private _settings_ctrl  PlayerSettingsController?
 ---@field private _settings_unsub (fun(): boolean)?
 ---@field private _settings_open  boolean
+---@field private _debug_store    config.ConfigStore?
+---@field private _debug_owner    RenderOwner?
+---@field private _debug_unsub    config.ConfigSubscription?
 ---@overload fun(): self
 local DefaultAppState = std.class.new('DefaultAppState', State)
 
@@ -390,6 +533,9 @@ function DefaultAppState:__init()
     self._settings_ctrl = nil
     self._settings_unsub = nil
     self._settings_open = false
+    self._debug_store = nil
+    self._debug_owner = nil
+    self._debug_unsub = nil
 end
 
 ---@param controller PlayerSettingsController?
@@ -412,6 +558,35 @@ function DefaultAppState:_sync_settings_controller(controller)
                 end
             end
         end)
+    end
+end
+
+---@param store        config.ConfigStore?
+---@param render_owner RenderOwner?
+function DefaultAppState:_sync_debug_paint_bounds(store, render_owner)
+    if store == self._debug_store and render_owner == self._debug_owner then
+        return
+    end
+    if self._debug_unsub ~= nil then
+        self._debug_unsub:dispose()
+        self._debug_unsub = nil
+    end
+    self._debug_store = store
+    self._debug_owner = render_owner
+    if render_owner == nil then
+        return
+    end
+    if store ~= nil and store:has('core.debug.paint_bounds') then
+        render_owner:set_debug_paint_bounds(store:get('core.debug.paint_bounds') == true)
+        self._debug_unsub = store:on_key('core.debug.paint_bounds', function ()
+            local owner = self._debug_owner
+            local current_store = self._debug_store
+            if owner ~= nil and current_store ~= nil and current_store:has('core.debug.paint_bounds') then
+                owner:set_debug_paint_bounds(current_store:get('core.debug.paint_bounds') == true)
+            end
+        end)
+    else
+        render_owner:set_debug_paint_bounds(false)
     end
 end
 
@@ -533,10 +708,23 @@ function DefaultAppState:init_state()
             else
                 auto_hide_layer = build_auto_hide_layer(nil, context)
             end
+            local persistent_layer = Positioned({
+                left = 0,
+                right = 0,
+                bottom = 0,
+                child = ConstrainedBox({
+                    constraints = require('src.layout.constraints').Constraints(),
+                    child = PersistentProgressLayer({
+                        key = 'player-persistent-progress-layer',
+                        controller = self.main_controller
+                    })
+                })
+            })
             return Stack({
                 children = {
                     idle_layer,
-                    auto_hide_layer
+                    auto_hide_layer,
+                    persistent_layer
                 }
             })
         end
@@ -574,12 +762,19 @@ function DefaultAppState:dispose()
         self._settings_unsub = nil
     end
     self._settings_ctrl = nil
+    if self._debug_unsub ~= nil then
+        self._debug_unsub:dispose()
+        self._debug_unsub = nil
+    end
+    self._debug_store = nil
+    self._debug_owner = nil
 end
 
 ---@param context BuildContext
 ---@return Widget?
 function DefaultAppState:build(context)
     self:_sync_settings_controller(PlayerSettingsScope.maybe_of(context))
+    self:_sync_debug_paint_bounds(ConfigScope.maybe_of(context), context.owner and context.owner.render_owner)
     return Theatre({
         initial_entries = {
             self.extension_entry,

@@ -158,6 +158,11 @@ end
 ---@field disabled_inactive_color Color?
 ---@field disabled_thumb_color    Color?
 ---@field overlay_color           Color?
+---@field hover_indicator_color   Color?
+---@field hover_value_color       Color?
+---@field hover_value_background  Color?
+---@field show_hover_indicator    boolean?
+---@field show_hover_value        boolean?
 ---@field height                  number?
 ---@field track_height            number?
 ---@field track_inset             number?
@@ -173,6 +178,11 @@ end
 ---@field disabled_inactive_color Color?
 ---@field disabled_thumb_color    Color?
 ---@field overlay_color           Color?
+---@field hover_indicator_color   Color?
+---@field hover_value_color       Color?
+---@field hover_value_background  Color?
+---@field show_hover_indicator    boolean?
+---@field show_hover_value        boolean?
 ---@field height                  number?
 ---@field track_height            number?
 ---@field track_inset             number?
@@ -201,6 +211,21 @@ function SliderThemeData:__init(options)
     )
     self.disabled_thumb_color = optional_color('SliderThemeData', 'disabled_thumb_color', options.disabled_thumb_color)
     self.overlay_color = optional_color('SliderThemeData', 'overlay_color', options.overlay_color)
+    self.hover_indicator_color = optional_color(
+        'SliderThemeData', 'hover_indicator_color', options.hover_indicator_color
+    )
+    self.hover_value_color = optional_color('SliderThemeData', 'hover_value_color', options.hover_value_color)
+    self.hover_value_background = optional_color(
+        'SliderThemeData', 'hover_value_background', options.hover_value_background
+    )
+    if options.show_hover_indicator ~= nil and type(options.show_hover_indicator) ~= 'boolean' then
+        raise(std.TypeError('SliderThemeData.show_hover_indicator must be a boolean'))
+    end
+    if options.show_hover_value ~= nil and type(options.show_hover_value) ~= 'boolean' then
+        raise(std.TypeError('SliderThemeData.show_hover_value must be a boolean'))
+    end
+    self.show_hover_indicator = options.show_hover_indicator
+    self.show_hover_value = options.show_hover_value
     self.height = optional_positive('SliderThemeData', 'height', options.height)
     self.track_height = optional_positive('SliderThemeData', 'track_height', options.track_height)
     self.track_inset = optional_non_negative('SliderThemeData', 'track_inset', options.track_inset)
@@ -751,6 +776,201 @@ local function normalize_scrollbar_theme(value)
     return ScrollbarThemeData(value)
 end
 
+---@class material._TextFieldThemeDataOptions
+---@field fill_color           Color?
+---@field disabled_fill_color  Color?
+---@field border_color         Color?
+---@field hover_border_color   Color?
+---@field focused_border_color Color?
+---@field error_border_color   Color?
+---@field text_color           Color?
+---@field placeholder_color    Color?
+---@field cursor_color         Color?
+---@field selection_color      Color?
+---@field error_color          Color?
+---@field radius               number?
+---@field height               number?
+---@field padding_x            number?
+---@field font_size            number?
+
+---@class material.TextFieldThemeData: std.object
+---@field fill_color           Color?
+---@field disabled_fill_color  Color?
+---@field border_color         Color?
+---@field hover_border_color   Color?
+---@field focused_border_color Color?
+---@field error_border_color   Color?
+---@field text_color           Color?
+---@field placeholder_color    Color?
+---@field cursor_color         Color?
+---@field selection_color      Color?
+---@field error_color          Color?
+---@field radius               number?
+---@field height               number?
+---@field padding_x            number?
+---@field font_size            number?
+---@overload fun(options?: _TextFieldThemeDataOptions): self
+local TextFieldThemeData = std.class.new('TextFieldThemeData')
+
+---@param options _TextFieldThemeDataOptions?
+function TextFieldThemeData:__init(options)
+    options = options or {}
+    if type(options) ~= 'table' then
+        raise(std.TypeError('TextFieldThemeData expects an options table'))
+    end
+    self.fill_color = optional_color('TextFieldThemeData', 'fill_color', options.fill_color)
+    self.disabled_fill_color = optional_color('TextFieldThemeData', 'disabled_fill_color', options.disabled_fill_color)
+    self.border_color = optional_color('TextFieldThemeData', 'border_color', options.border_color)
+    self.hover_border_color = optional_color('TextFieldThemeData', 'hover_border_color', options.hover_border_color)
+    self.focused_border_color = optional_color(
+        'TextFieldThemeData', 'focused_border_color', options.focused_border_color
+    )
+    self.error_border_color = optional_color('TextFieldThemeData', 'error_border_color', options.error_border_color)
+    self.text_color = optional_color('TextFieldThemeData', 'text_color', options.text_color)
+    self.placeholder_color = optional_color('TextFieldThemeData', 'placeholder_color', options.placeholder_color)
+    self.cursor_color = optional_color('TextFieldThemeData', 'cursor_color', options.cursor_color)
+    self.selection_color = optional_color('TextFieldThemeData', 'selection_color', options.selection_color)
+    self.error_color = optional_color('TextFieldThemeData', 'error_color', options.error_color)
+    self.radius = optional_non_negative('TextFieldThemeData', 'radius', options.radius)
+    self.height = optional_positive('TextFieldThemeData', 'height', options.height)
+    self.padding_x = optional_non_negative('TextFieldThemeData', 'padding_x', options.padding_x)
+    self.font_size = optional_positive('TextFieldThemeData', 'font_size', options.font_size)
+end
+
+---@param value TextFieldThemeData | _TextFieldThemeDataOptions?
+---@return TextFieldThemeData?
+local function normalize_text_field_theme(value)
+    if value == nil then
+        return nil
+    end
+    if std.isinstance(value, TextFieldThemeData) then
+        return value --[[@as TextFieldThemeData]]
+    end
+    return TextFieldThemeData(value)
+end
+
+---@class material._DropdownThemeDataOptions
+---@field fill_color        Color?
+---@field hover_color       Color?
+---@field border_color      Color?
+---@field menu_color        Color?
+---@field menu_border_color Color?
+---@field selected_color    Color?
+---@field text_color        Color?
+---@field description_color Color?
+---@field radius            number?
+---@field height            number?
+---@field max_menu_height   number?
+---@field font_size         number?
+
+---@class material.DropdownThemeData: std.object
+---@field fill_color        Color?
+---@field hover_color       Color?
+---@field border_color      Color?
+---@field menu_color        Color?
+---@field menu_border_color Color?
+---@field selected_color    Color?
+---@field text_color        Color?
+---@field description_color Color?
+---@field radius            number?
+---@field height            number?
+---@field max_menu_height   number?
+---@field font_size         number?
+---@overload fun(options?: _DropdownThemeDataOptions): self
+local DropdownThemeData = std.class.new('DropdownThemeData')
+
+---@param options _DropdownThemeDataOptions?
+function DropdownThemeData:__init(options)
+    options = options or {}
+    if type(options) ~= 'table' then
+        raise(std.TypeError('DropdownThemeData expects an options table'))
+    end
+    self.fill_color = optional_color('DropdownThemeData', 'fill_color', options.fill_color)
+    self.hover_color = optional_color('DropdownThemeData', 'hover_color', options.hover_color)
+    self.border_color = optional_color('DropdownThemeData', 'border_color', options.border_color)
+    self.menu_color = optional_color('DropdownThemeData', 'menu_color', options.menu_color)
+    self.menu_border_color = optional_color('DropdownThemeData', 'menu_border_color', options.menu_border_color)
+    self.selected_color = optional_color('DropdownThemeData', 'selected_color', options.selected_color)
+    self.text_color = optional_color('DropdownThemeData', 'text_color', options.text_color)
+    self.description_color = optional_color('DropdownThemeData', 'description_color', options.description_color)
+    self.radius = optional_non_negative('DropdownThemeData', 'radius', options.radius)
+    self.height = optional_positive('DropdownThemeData', 'height', options.height)
+    self.max_menu_height = optional_positive('DropdownThemeData', 'max_menu_height', options.max_menu_height)
+    self.font_size = optional_positive('DropdownThemeData', 'font_size', options.font_size)
+end
+
+---@param value DropdownThemeData | _DropdownThemeDataOptions?
+---@return DropdownThemeData?
+local function normalize_dropdown_theme(value)
+    if value == nil then
+        return nil
+    end
+    if std.isinstance(value, DropdownThemeData) then
+        return value --[[@as DropdownThemeData]]
+    end
+    return DropdownThemeData(value)
+end
+
+---@class material._SegmentedButtonThemeDataOptions
+---@field track_color         Color?
+---@field indicator_color     Color?
+---@field border_color        Color?
+---@field text_color          Color?
+---@field selected_text_color Color?
+---@field hover_color         Color?
+---@field radius              number?
+---@field height              number?
+---@field font_size           number?
+---@field animation_duration  number?
+
+---@class material.SegmentedButtonThemeData: std.object
+---@field track_color         Color?
+---@field indicator_color     Color?
+---@field border_color        Color?
+---@field text_color          Color?
+---@field selected_text_color Color?
+---@field hover_color         Color?
+---@field radius              number?
+---@field height              number?
+---@field font_size           number?
+---@field animation_duration  number?
+---@overload fun(options?: _SegmentedButtonThemeDataOptions): self
+local SegmentedButtonThemeData = std.class.new('SegmentedButtonThemeData')
+
+---@param options _SegmentedButtonThemeDataOptions?
+function SegmentedButtonThemeData:__init(options)
+    options = options or {}
+    if type(options) ~= 'table' then
+        raise(std.TypeError('SegmentedButtonThemeData expects an options table'))
+    end
+    self.track_color = optional_color('SegmentedButtonThemeData', 'track_color', options.track_color)
+    self.indicator_color = optional_color('SegmentedButtonThemeData', 'indicator_color', options.indicator_color)
+    self.border_color = optional_color('SegmentedButtonThemeData', 'border_color', options.border_color)
+    self.text_color = optional_color('SegmentedButtonThemeData', 'text_color', options.text_color)
+    self.selected_text_color = optional_color(
+        'SegmentedButtonThemeData', 'selected_text_color', options.selected_text_color
+    )
+    self.hover_color = optional_color('SegmentedButtonThemeData', 'hover_color', options.hover_color)
+    self.radius = optional_non_negative('SegmentedButtonThemeData', 'radius', options.radius)
+    self.height = optional_positive('SegmentedButtonThemeData', 'height', options.height)
+    self.font_size = optional_positive('SegmentedButtonThemeData', 'font_size', options.font_size)
+    self.animation_duration = optional_non_negative(
+        'SegmentedButtonThemeData', 'animation_duration', options.animation_duration
+    )
+end
+
+---@param value SegmentedButtonThemeData | _SegmentedButtonThemeDataOptions?
+---@return SegmentedButtonThemeData?
+local function normalize_segmented_button_theme(value)
+    if value == nil then
+        return nil
+    end
+    if std.isinstance(value, SegmentedButtonThemeData) then
+        return value --[[@as SegmentedButtonThemeData]]
+    end
+    return SegmentedButtonThemeData(value)
+end
+
 -- == Theme ==================================================================
 
 ---@class material._ThemeDataOptions
@@ -776,6 +996,9 @@ end
 ---@field switch_theme             SwitchThemeData | _SwitchThemeDataOptions | material.StyleClearSentinel?
 ---@field dialog_theme             DialogThemeData | _DialogThemeDataOptions | material.StyleClearSentinel?
 ---@field scrollbar_theme          ScrollbarThemeData | _ScrollbarThemeDataOptions | material.StyleClearSentinel?
+---@field text_field_theme         TextFieldThemeData | _TextFieldThemeDataOptions | material.StyleClearSentinel?
+---@field dropdown_theme           DropdownThemeData | _DropdownThemeDataOptions | material.StyleClearSentinel?
+---@field segmented_button_theme   SegmentedButtonThemeData | _SegmentedButtonThemeDataOptions | material.StyleClearSentinel?
 
 ---@class material.ThemeData: std.object
 ---@field scale                    number
@@ -800,6 +1023,9 @@ end
 ---@field switch_theme             SwitchThemeData?
 ---@field dialog_theme             DialogThemeData?
 ---@field scrollbar_theme          ScrollbarThemeData?
+---@field text_field_theme         TextFieldThemeData?
+---@field dropdown_theme           DropdownThemeData?
+---@field segmented_button_theme   SegmentedButtonThemeData?
 ---@overload fun(options?: _ThemeDataOptions): self
 local ThemeData = std.class.new('ThemeData')
 ThemeData.CLEAR = CLEAR
@@ -821,7 +1047,10 @@ local THEME_COMPONENT_FIELDS = {
     checkbox_theme = true,
     switch_theme = true,
     dialog_theme = true,
-    scrollbar_theme = true
+    scrollbar_theme = true,
+    text_field_theme = true,
+    dropdown_theme = true,
+    segmented_button_theme = true
 }
 
 ---@param options _ThemeDataOptions?
@@ -879,6 +1108,13 @@ function ThemeData:__init(options)
     self.scrollbar_theme = normalize_scrollbar_theme(
         options.scrollbar_theme ~= CLEAR and options.scrollbar_theme or nil
     )
+    self.text_field_theme = normalize_text_field_theme(
+        options.text_field_theme ~= CLEAR and options.text_field_theme or nil
+    )
+    self.dropdown_theme = normalize_dropdown_theme(options.dropdown_theme ~= CLEAR and options.dropdown_theme or nil)
+    self.segmented_button_theme = normalize_segmented_button_theme(
+        options.segmented_button_theme ~= CLEAR and options.segmented_button_theme or nil
+    )
 end
 
 ---@param options _ThemeDataOptions?
@@ -909,7 +1145,10 @@ function ThemeData:copy_with(options)
         checkbox_theme = self.checkbox_theme,
         switch_theme = self.switch_theme,
         dialog_theme = self.dialog_theme,
-        scrollbar_theme = self.scrollbar_theme
+        scrollbar_theme = self.scrollbar_theme,
+        text_field_theme = self.text_field_theme,
+        dropdown_theme = self.dropdown_theme,
+        segmented_button_theme = self.segmented_button_theme
     }
     for key, value in pairs(options or {}) do
         if value == CLEAR and THEME_COMPONENT_FIELDS[key] then
@@ -983,6 +1222,9 @@ M.CheckboxThemeData = CheckboxThemeData
 M.SwitchThemeData = SwitchThemeData
 M.DialogThemeData = DialogThemeData
 M.ScrollbarThemeData = ScrollbarThemeData
+M.TextFieldThemeData = TextFieldThemeData
+M.DropdownThemeData = DropdownThemeData
+M.SegmentedButtonThemeData = SegmentedButtonThemeData
 M.CLEAR = CLEAR
 
 return M

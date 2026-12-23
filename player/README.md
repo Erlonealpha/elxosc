@@ -15,23 +15,29 @@ the same classes as `player.src.*`; internal State and assembly helpers stay in 
 - `src/app.lua`: Main, DefaultApp and WindowLayer on a single logical Theatre.
   Main and PlayerMain are the same public class; `Main` and `DefaultApp` watch
   `player.layout.scale` and `player.auto_hide.*` via `ConfigWatch` when mounted
-  under `ConfigScope` and pause `AutoHide` while the settings panel is open.
+  under `ConfigScope`, pause `AutoHide` while the settings panel is open, and
+  mount `PersistentProgressLayer` outside `AutoHide` flush to the viewport bottom
+  when `AutoHide` is hidden.
 - `src/config_schema.lua`: built-in `core.*` and `player.*` schema inventory
   (`register_defaults`), category metadata, `derive_player_theme`, and
-  `read_auto_hide` / `read_scale` / `resolve_overlay_scale` projection helpers
-  (zero `mp`).
+  `read_auto_hide` / `read_extension_popup` / `read_scale` / `resolve_overlay_scale`
+  projection helpers (zero `mp`), including `player.controls.extension_popup_*`
+  quick-popup trigger, delay, and animation settings.
 - `src/mpv_config_schema.lua`: common `mpv.*` (`mpv.conf`) and `mpvnet.*`
   (`mpvnet.conf`) schemas with runtime-default seeding and `hot_apply_map`
   (zero `mp`).
 - `src/settings_panel.lua`: `PlayerSettingsController`, `PlayerSettingsScope`,
   unified two-column scrollable `PlayerSettingsPanel` (flat functional domains,
-  collapsible `Interface & Controls` sub-group with rolled-up dirty counts,
+  generic `Collapsible` sidebar sub-groups and collapsible content cards with
+  rolled-up dirty counts,
   conditional `mpv.net` & dynamic `Extensions` partitions, session route
   memory, hover/collapse/entry transitions, outside-down + outside-up barrier
   dismiss, explicit Save & Apply / Discard / Reset Category / Reset All
   confirmation, unsaved close guard,
   `restart_required` tracking, and `ESC` handling) and `PlayerSettingsOverlay`.
-- `src/composition.lua`: the four initialization Slot IDs and append ordering.
+- `src/composition.lua`: the five initialization Slot IDs (`app.extension`,
+  `app.window_layer`, `player.controls.left`, `player.controls.right`,
+  `player.controls.extension_popup`) and append ordering.
   Only initialization composition depends on Define's Slot primitives.
 - `src/timeline.lua`, `src/render/timeline.lua`: media Slider/RenderSlider
   specializations for chapters, cache ranges and seeking; generic numeric/dirty/
@@ -44,7 +50,9 @@ the same classes as `player.src.*`; internal State and assembly helpers stay in 
   requests the optional async seek and pause path for this interaction.
   During capture the fill and handle follow the pointer's horizontal position,
   clamped to the track, including outside the Timeline's hit area.
-- `src/auto_hide.lua`: frame-clock inactivity, scaled wake zones and local fade.
+- `src/auto_hide.lua`: frame-clock inactivity, scaled wake zones, local fade,
+  reference-counted keep-visible leases (`AutoHideController:acquire_keep_visible`),
+  and `AutoHideScope`.
 - `src/tooltip.lua`: player style and hover eligibility for nested AutoHide ancestors.
   PlayerTimeTooltip retains PlayerTimeWidth in State across parent rebuilds.
   The width helper prepares ten digit-run candidates per format/sign/suffix and
@@ -56,10 +64,13 @@ the same classes as `player.src.*`; internal State and assembly helpers stay in 
   and decoupled role lookup (`PlayerTheme.role(context, role)` / `PlayerThemeData:role`
   for `side`, `middle`, `play`, `window`, returning immutable `PlayerControlRole`).
 - `src/extension_controls.lua`: appended bottom button bars (`PlayerControlBar`,
-  reading `side` role cell size and spacing in lockstep with `geometry.lua`) and
+  reading `side` role cell size and spacing in lockstep with `geometry.lua`),
   `PlayerControlButton` (supporting `tooltip`, `disabled_tooltip`, `role`,
   `style_override` and right/shift/wheel/repeat forwarding without manual
-  tooltip coordinates).
+  tooltip coordinates), and `PlayerExtensionPopup` (universal quick-popup
+  box mounted beside `settings` with bounded `min_width`/`max_width`/`max_height`,
+  `PlayerExtensionPopupRow` helper, `player.controls.extension_popup` slot and
+  `ConfigWatch` config reactivity, holding an `AutoHide` keep-visible lease while open).
 
 The default App mounts on startup. At seal it assembles the extension contributions
 into a fresh description and updates the root. [Player Slots](../dev/design/PLAYER.md#播放器-slot) ·

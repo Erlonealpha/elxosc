@@ -26,9 +26,9 @@ local SizedBox = sized_box_mod.SizedBox
 local StatelessWidget = widget_mod.StatelessWidget
 local Theme = theme_mod.Theme
 
-local DEFAULT_COLOR = Color.rgba255(32, 40, 50, 238)
-local DEFAULT_BORDER_COLOR = Color.rgba255(255, 255, 255, 28)
-local DEFAULT_SHADOW_COLOR = Color.rgba255(0, 0, 0, 96)
+local DEFAULT_COLOR = Color.rgba255(32, 40, 50, 238) -- #202832EE
+local DEFAULT_BORDER_COLOR = Color.rgba255(255, 255, 255, 28) -- #FFFFFF1C
+local DEFAULT_SHADOW_COLOR = Color.rgba255(0, 0, 0, 96) -- #00000060
 local DEFAULT_BORDER_RADIUS = 8
 local DEFAULT_BORDER_WIDTH = 1
 local DEFAULT_ELEVATION = 1

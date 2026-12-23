@@ -6,12 +6,14 @@
 local std = require 'elxlibs.std'
 local dataclass = require 'elxlibs.dataclass'
 local widget_mod = require 'src.widgets.framework'
+local ambient_mod = require 'src.widgets.ambient'
 local slider_mod = require 'src.render.slider'
 local color_mod = require 'src.foundation.color'
 local theme_mod = require 'src.material.theme'
 
 local Color = color_mod.Color
 local Theme = theme_mod.Theme
+local TextLayoutScope = ambient_mod.TextLayoutScope
 local pairs = pairs
 
 local LeafRenderObjectWidget = widget_mod.LeafRenderObjectWidget
@@ -26,6 +28,12 @@ local VISUAL_KEYS = {
     disabled_inactive_color = true,
     disabled_thumb_color = true,
     overlay_color = true,
+    hover_indicator_color = true,
+    hover_value_color = true,
+    hover_value_background = true,
+    show_hover_indicator = true,
+    show_hover_value = true,
+    snap_hover_to_divisions = true,
     height = true,
     track_height = true,
     track_inset = true,
@@ -42,19 +50,26 @@ local VISUAL_KEYS = {
 ---@field disabled_inactive_color Color?
 ---@field disabled_thumb_color    Color?
 ---@field overlay_color           Color?
+---@field hover_indicator_color   Color?
+---@field hover_value_color       Color?
+---@field hover_value_background  Color?
 ---@field height                  number? logical layout height; default 48
 ---@field track_height            number? default 4
 ---@field track_inset             number? horizontal padding; default 20
----@field thumb_radius            number? default 10
----@field overlay_radius          number? default 20
+---@field thumb_radius            number? default 5.25
+---@field overlay_radius          number? default 9.5
 
 ---@param options _SliderOptions?
 ---@param theme   SliderThemeData?
+---@param layout  TextLayout?
 ---@return _RenderSliderOptions
-local function normalize(options, theme)
+local function normalize(options, theme, layout)
     local config = {}
     for name, value in pairs(options or {}) do
         config[name] = value
+    end
+    if layout ~= nil and config.text_layout == nil then
+        config.text_layout = layout
     end
     if theme ~= nil then
         for name in pairs(VISUAL_KEYS) do
@@ -73,11 +88,17 @@ local function normalize(options, theme)
         disabled_inactive_color = Color.rgba255(255, 255, 255, 30),
         disabled_thumb_color = Color.rgba255(255, 255, 255, 100),
         overlay_color = Color.rgba255(70, 150, 240, 38),
+        hover_indicator_color = Color.rgba255(255, 255, 255, 195),
+        hover_value_color = Color.rgba255(244, 248, 255, 255),
+        hover_value_background = Color.rgba255(18, 26, 38, 232),
+        show_hover_indicator = true,
+        show_hover_value = false,
+        snap_hover_to_divisions = true,
         height = 48,
         track_height = 4,
         track_inset = 20,
-        thumb_radius = 10,
-        overlay_radius = 20
+        thumb_radius = 5.25,
+        overlay_radius = 9.5
     }
     if dataclass.isinstance(active, Color) then
         defaults.secondary_active_color = active:with_alpha(0.4)
@@ -116,10 +137,12 @@ end
 function Slider:_resolve_options(context)
     local scope = context and Theme.maybe_of(context) or nil
     local slider_theme = scope and scope.data and scope.data.slider_theme or nil
-    if slider_theme == nil then
+    local layout_scope = context and TextLayoutScope.maybe_of(context) or nil
+    local layout = layout_scope and layout_scope.layout or nil
+    if slider_theme == nil and layout == nil then
         return self
     end
-    return normalize(self._raw_options, slider_theme)
+    return normalize(self._raw_options, slider_theme, layout)
 end
 
 ---@param context Element?

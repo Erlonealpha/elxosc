@@ -104,8 +104,8 @@ local function geometry_for(layout_option, viewport_width, viewport_height, opti
         seekbar_background = rect(seek_left, seek_y - 1, seek_width, options.seekbar_height or 2),
         seekbar = rect(seek_left, seek_y - seek_height / 2, seek_width, seek_height),
         persistent_progress = rect(
-            0, viewport_height - (options.persistent_progress_height or 17), viewport_width,
-            options.persistent_progress_height or 17
+            0, viewport_height - (options.persistent_progress_height or 4), viewport_width,
+            options.persistent_progress_height or 4
         ),
         title = nil,
         description = nil,
@@ -209,6 +209,7 @@ local function geometry_for(layout_option, viewport_width, viewport_height, opti
     right_control('fullscreen', true, 250)
     right_control('loop', options.loop_button == true, 600)
     right_control('ontop', options.ontop_button ~= false, 700)
+    right_control('settings', options.settings_button == true, 450)
     if right_count > 0 then
         local bar_width = side_cell + (right_count - 1) * side_step
         local bounds = rect(right_center + side_cell / 2 - bar_width, center_y - side_cell / 2, bar_width, side_cell)
@@ -221,7 +222,6 @@ local function geometry_for(layout_option, viewport_width, viewport_height, opti
     right_control('info', options.info_button == true, 500)
     right_control('screenshot', options.screenshot_button == true, 300)
     right_control('download', options.download_button == true and options.is_url == true, 400)
-    right_control('settings', options.settings_button == true, 450)
 
     result.visibility.audio = viewport_width >= 500 - outeroffset
     result.visibility.subtitle = viewport_width >= 600 - outeroffset

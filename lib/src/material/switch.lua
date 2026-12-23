@@ -7,6 +7,8 @@ local dataclass = require 'elxlibs.dataclass'
 local color_mod = require 'src.foundation.color'
 local geometry_mod = require 'src.foundation.geometry'
 local paint_mod = require 'src.painting.paint'
+local animation_mod = require 'src.animation.controller'
+local curve_mod = require 'src.animation.curve'
 local custom_paint_mod = require 'src.widgets.custom_paint'
 local gesture_mod = require 'src.widgets.gesture_detector'
 local widget_mod = require 'src.widgets.framework'
@@ -22,6 +24,8 @@ local Size = geometry_mod.Size
 local Rect = geometry_mod.Rect
 local Paint = paint_mod.Paint
 local Style = paint_mod.Style
+local AnimationController = animation_mod.AnimationController
+local Curves = curve_mod.Curves
 local CustomPaint = custom_paint_mod.CustomPaint
 local GestureDetector = gesture_mod.GestureDetector
 local StatefulWidget = widget_mod.StatefulWidget
@@ -39,6 +43,19 @@ local DEFAULT_TRACK_WIDTH = 38
 local DEFAULT_TRACK_HEIGHT = 22
 local DEFAULT_THUMB_RADIUS = 8
 local DEFAULT_HIT_EXPAND = 4
+local DEFAULT_ANIM_DURATION = 0.14
+
+---@param from_color Color
+---@param to_color   Color
+---@param progress   number
+---@return Color
+local function lerp_color(from_color, to_color, progress)
+    local clamped = math.max(0, math.min(1, progress))
+    return Color(
+        from_color.r + (to_color.r - from_color.r) * clamped, from_color.g + (to_color.g - from_color.g) * clamped,
+        from_color.b + (to_color.b - from_color.b) * clamped, from_color.a + (to_color.a - from_color.a) * clamped
+    )
+end
 
 ---@param value any
 ---@return boolean
@@ -151,9 +168,11 @@ function Switch:__init(options)
 end
 
 ---@class material.SwitchState: State
----@field widget  Switch
----@field hovered boolean
----@field pressed boolean
+---@field widget        Switch
+---@field hovered       boolean
+---@field pressed       boolean
+---@field position      number
+---@field private _anim AnimationController?
 ---@overload fun(): self
 local SwitchState = std.class.new('SwitchState', State)
 
@@ -161,6 +180,12 @@ function SwitchState:__init()
     std.super(SwitchState, self, State).__init(self)
     self.hovered = false
     self.pressed = false
+    self.position = 0
+    self._anim = nil
+end
+
+function SwitchState:init_state()
+    self.position = self.widget.value == true and 1 or 0
 end
 
 ---@param old_widget Switch
@@ -170,7 +195,41 @@ function SwitchState:did_update_widget(old_widget)
         self.hovered = false
         self.pressed = false
     end
-    local _ = old_widget
+    if widget.value ~= old_widget.value then
+        local scheduler = self.context and self.context.owner and self.context.owner.scheduler
+        if scheduler == nil then
+            self.position = widget.value == true and 1 or 0
+        else
+            if self._anim == nil then
+                local anim = AnimationController(scheduler, {
+                    duration = DEFAULT_ANIM_DURATION,
+                    value = self.position,
+                    curve = Curves.ease_out
+                })
+                anim:add_listener(function (controller)
+                    local owner = self.context and self.context.owner
+                    if self:is_mounted() and not (owner and owner._state_lock_depth > 0) then
+                        self:set_state(function ()
+                            self.position = controller.value
+                        end)
+                    end
+                end)
+                self._anim = anim
+            end
+            if widget.value == true then
+                self._anim:forward()
+            else
+                self._anim:reverse()
+            end
+        end
+    end
+end
+
+function SwitchState:dispose()
+    if self._anim ~= nil then
+        self._anim:dispose()
+        self._anim = nil
+    end
 end
 
 ---@param context BuildContext
@@ -206,7 +265,7 @@ function SwitchState:build(context)
     end
 
     local enabled = widget.enabled
-    local is_on = widget.value == true
+    local progress = math.max(0, math.min(1, self.position))
     local hovered = enabled and self.hovered
     local pressed = enabled and self.pressed
 
@@ -216,12 +275,14 @@ function SwitchState:build(context)
             local track_rect = Rect.from_ltwh(offset.x, offset.y, box_size.width, box_size.height)
             local track_radius = box_size.height * 0.5
             local track_color = not enabled and disabled_track_color
-                or (is_on and active_track_color or inactive_track_color)
+                or lerp_color(inactive_track_color, active_track_color, progress)
             canvas:draw_rrect(track_rect, track_radius, Paint(track_color, Style.FILL))
 
             local radius = math.min(thumb_radius, box_size.height * 0.5 - 1)
             local inset = math.max(2, (box_size.height - radius * 2) * 0.5)
-            local thumb_center_x = is_on and (offset.x + box_size.width - inset - radius) or (offset.x + inset + radius)
+            local left_x = offset.x + inset + radius
+            local right_x = offset.x + box_size.width - inset - radius
+            local thumb_center_x = left_x + (right_x - left_x) * progress
             local thumb_center_y = offset.y + box_size.height * 0.5
 
             if hovered or pressed then
@@ -234,7 +295,7 @@ function SwitchState:build(context)
             end
 
             local thumb_color = not enabled and disabled_thumb_color
-                or (is_on and active_thumb_color or inactive_thumb_color)
+                or lerp_color(inactive_thumb_color, active_thumb_color, progress)
             canvas:draw_rrect(
                 Rect.from_ltwh(thumb_center_x - radius, thumb_center_y - radius, radius * 2, radius * 2), radius,
                 Paint(thumb_color, Style.FILL)

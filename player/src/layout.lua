@@ -51,6 +51,7 @@ local M = {}
 ---@field bottom          Widget?
 ---@field left_controls   PlayerControlBar?
 ---@field right_controls  PlayerControlBar?
+---@field extension_popup PlayerExtensionPopup?
 ---@field layout_option   PlayerLayoutOption
 ---@field top_bar_visible boolean
 ---@field scale           number
@@ -66,6 +67,7 @@ local M = {}
 ---@field bottom          Widget?
 ---@field left_controls   PlayerControlBar?
 ---@field right_controls  PlayerControlBar?
+---@field extension_popup PlayerExtensionPopup?
 ---@field layout_option   PlayerLayoutOption
 ---@field top_bar_visible boolean
 ---@field scale           number
@@ -87,10 +89,15 @@ function PlayerLayout:__init(options)
     self.bottom = options.bottom
     self.left_controls = options.left_controls
     self.right_controls = options.right_controls
+    self.extension_popup = options.extension_popup
     for _, controls in ipairs({ self.left_controls or false, self.right_controls or false }) do
         if controls and not std.isinstance(controls, extension_controls_mod.PlayerControlBar) then
             raise(std.TypeError('PlayerLayout extension controls must be a PlayerControlBar'))
         end
+    end
+    if self.extension_popup ~= nil
+        and not std.isinstance(self.extension_popup, extension_controls_mod.PlayerExtensionPopup) then
+        raise(std.TypeError('PlayerLayout.extension_popup must be a PlayerExtensionPopup'))
     end
     self.layout_option = options.layout_option or self.theme.layout_option
     self.top_bar_visible = options.top_bar_visible ~= false
@@ -118,6 +125,18 @@ function PlayerLayout:build(context)
         viewport_height = 180
     end
 
+    local effective_right_controls = self.right_controls
+    if self.extension_popup ~= nil and self.extension_popup:item_count() > 0 then
+        local combined = {}
+        if self.right_controls ~= nil then
+            for _, item in ipairs(self.right_controls:child_widgets()) do
+                combined[#combined + 1] = item
+            end
+        end
+        combined[#combined + 1] = self.extension_popup
+        effective_right_controls = extension_controls_mod.PlayerControlBar({ children = combined })
+    end
+
     local snapshot = self.snapshot
     local description = player_metadata.description(snapshot)
     local is_url = player_metadata.is_url(snapshot)
@@ -133,7 +152,7 @@ function PlayerLayout:build(context)
         side_button_cell_size = self.theme.side_button_cell_size,
         side_button_spacing = self.theme.side_button_spacing,
         left_control_count = self.left_controls and self.left_controls:control_count() or 0,
-        right_control_count = self.right_controls and self.right_controls:control_count() or 0,
+        right_control_count = effective_right_controls and effective_right_controls:control_count() or 0,
         jump_buttons = self.theme.jump_buttons and not self.theme.compact_mode,
         chapter_skip_buttons = self.theme.chapter_skip_buttons,
         track_nextprev_buttons = self.theme.track_nextprev_buttons,
@@ -188,8 +207,8 @@ function PlayerLayout:build(context)
         if self.left_controls and layout_geometry.visibility.left_controls then
             children[#children + 1] = positioned(layout_geometry.side.left_controls, self.left_controls)
         end
-        if self.right_controls and layout_geometry.visibility.right_controls then
-            children[#children + 1] = positioned(layout_geometry.right.right_controls, self.right_controls)
+        if effective_right_controls and layout_geometry.visibility.right_controls then
+            children[#children + 1] = positioned(layout_geometry.right.right_controls, effective_right_controls)
         end
     end
 

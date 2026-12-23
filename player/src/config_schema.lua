@@ -190,6 +190,20 @@ M.CORE_SPECS = {
             label = 'Debug Logging',
             description = 'Emit diagnostic debug messages to the mpv console.'
         }
+    },
+    {
+        namespace = 'core.debug',
+        name = 'paint_bounds',
+        type = 'boolean',
+        default = false,
+        access = 'public',
+        meta = {
+            category = 'advanced',
+            group = 'Startup & Diagnostics',
+            order = 35,
+            label = 'Paint Layout Bounds',
+            description = 'Draw render-tree bounding boxes and leaf centerlines to inspect layout alignment.'
+        }
     }
 }
 
@@ -775,6 +789,76 @@ M.PLAYER_SPECS = {
     },
     {
         namespace = 'player.controls',
+        name = 'extension_popup_trigger',
+        type = 'enum',
+        choices = { 'hover_and_click', 'hover', 'click' },
+        default = 'hover_and_click',
+        meta = {
+            category = 'controls',
+            group = 'Extension Popup',
+            order = 160,
+            label = 'Extension Popup Trigger',
+            description = 'How the bottom extension popup bar opens when interacting with its toolbar icon.',
+            choice_labels = {
+                hover_and_click = 'Hover or Click',
+                hover = 'Hover Only',
+                click = 'Click Only'
+            }
+        }
+    },
+    {
+        namespace = 'player.controls',
+        name = 'extension_popup_open_delay',
+        type = 'number',
+        default = 0.15,
+        min = 0,
+        max = 1,
+        step = 0.05,
+        meta = {
+            category = 'controls',
+            group = 'Extension Popup',
+            order = 165,
+            label = 'Popup Open Delay',
+            description = 'Brief hover observation delay before expanding the extension popup bar.',
+            unit = 's'
+        }
+    },
+    {
+        namespace = 'player.controls',
+        name = 'extension_popup_close_delay',
+        type = 'number',
+        default = 0.22,
+        min = 0,
+        max = 1,
+        step = 0.05,
+        meta = {
+            category = 'controls',
+            group = 'Extension Popup',
+            order = 170,
+            label = 'Popup Close Delay',
+            description = 'Hover bridge grace period before collapsing the extension popup bar after pointer leave.',
+            unit = 's'
+        }
+    },
+    {
+        namespace = 'player.controls',
+        name = 'extension_popup_animation_duration',
+        type = 'number',
+        default = 0.14,
+        min = 0,
+        max = 0.5,
+        step = 0.02,
+        meta = {
+            category = 'controls',
+            group = 'Extension Popup',
+            order = 175,
+            label = 'Popup Animation Duration',
+            description = 'Duration of the extension popup fade and slide transition (0 disables animation).',
+            unit = 's'
+        }
+    },
+    {
+        namespace = 'player.controls',
         name = 'ontop_button',
         type = 'boolean',
         default = true,
@@ -925,7 +1009,7 @@ M.PLAYER_SPECS = {
         namespace = 'player.appearance',
         name = 'chapter_marker_color',
         type = 'color',
-        default = '#1D96F5',
+        default = '#FFFFFF',
         meta = {
             category = 'appearance',
             group = 'Accent & Seekbar',
@@ -933,7 +1017,7 @@ M.PLAYER_SPECS = {
             label = 'Chapter Marker Color',
             description = 'Color of chapter markers along the seekbar.',
             control = 'color_swatches',
-            presets = { '#1D96F5', '#FFFFFF', '#FF9800', '#4CAF50', '#E91E63' }
+            presets = { '#FFFFFF', '#FFD54F', '#FF9800', '#4CAF50', '#E91E63' }
         }
     },
     {
@@ -1236,6 +1320,12 @@ end
 ---@field top_hover      boolean
 ---@field top_hover_zone number
 
+---@class player.ExtensionPopupConfigValues
+---@field trigger            PopoverTrigger
+---@field open_delay         number
+---@field close_delay        number
+---@field animation_duration number
+
 ---@param store    ConfigStore
 ---@param key      string
 ---@param fallback any
@@ -1262,6 +1352,19 @@ function M.read_auto_hide(store, fallback)
     }
 end
 
+---@param store    ConfigStore
+---@param fallback player.ExtensionPopupConfigValues
+---@return player.ExtensionPopupConfigValues
+function M.read_extension_popup(store, fallback)
+    return {
+        trigger = read_or(store, 'player.controls.extension_popup_trigger', fallback.trigger),
+        open_delay = read_or(store, 'player.controls.extension_popup_open_delay', fallback.open_delay),
+        close_delay = read_or(store, 'player.controls.extension_popup_close_delay', fallback.close_delay),
+        animation_duration = read_or(
+            store, 'player.controls.extension_popup_animation_duration', fallback.animation_duration
+        )
+    }
+end
 ---@param store    ConfigStore
 ---@param fallback number
 ---@return number

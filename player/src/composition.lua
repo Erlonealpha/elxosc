@@ -22,6 +22,7 @@ local SlotSpec = slot_mod.SlotSpec
 local SlotWrap = slot_mod.SlotWrap
 local CompositionAssembler = slot_mod.CompositionAssembler
 local PlayerControlBar = extension_controls_mod.PlayerControlBar
+local PlayerExtensionPopup = extension_controls_mod.PlayerExtensionPopup
 
 ---@class mod.player.src.composition
 local M = {}
@@ -47,6 +48,20 @@ local function control_slot(side)
                     children[index] = buttons[source_index]
                 end
                 return PlayerControlBar({ children = children })
+            end
+        }))
+end
+
+---@return define.SlotWrap
+local function extension_popup_slot()
+    return SlotWrap(SlotSpec({
+            id = 'player.controls.extension_popup',
+            allow = { 'append' },
+            default_op = 'append',
+            default_value = {},
+            builder = function (value)
+                local items = value --[[@as Widget[] ]]
+                return PlayerExtensionPopup({ children = items })
             end
         }))
 end
@@ -83,7 +98,8 @@ local function build_description()
             title = 'elxosc',
             scale = 1.5,
             left_controls = control_slot('left'),
-            right_controls = control_slot('right')
+            right_controls = control_slot('right'),
+            extension_popup = extension_popup_slot()
         }),
         extension = SlotWrap(extension_slot_spec, extension_slot),
         window_layer = window_layer

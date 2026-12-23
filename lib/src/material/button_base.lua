@@ -7,6 +7,8 @@
 local std = require 'elxlibs.std'
 local geometry = require 'src.foundation.geometry'
 local color_mod = require 'src.foundation.color'
+local animation_mod = require 'src.animation.controller'
+local curve_mod = require 'src.animation.curve'
 local text_style = require 'src.text.text_style'
 local text_widgets = require 'src.widgets.text'
 local gesture_widgets = require 'src.widgets.gesture_detector'
@@ -27,8 +29,12 @@ local RenderDecoratedBox = decorated_box_mod.RenderDecoratedBox
 local RenderGesture = gesture_mod.RenderGesture
 local RenderText = text_mod.RenderText
 local ipairs = ipairs
+local math = math
 local pairs = pairs
 
+local Color = color_mod.Color
+local AnimationController = animation_mod.AnimationController
+local Curves = curve_mod.Curves
 local EdgeInsets = geometry.EdgeInsets
 local Offset = geometry.Offset
 local TextStyle = text_style.TextStyle
@@ -45,6 +51,35 @@ local TransformBox = transform_widgets.TransformBox
 local Size = geometry.Size
 
 local DEFAULT_BUTTON_STYLE = ButtonStyle()
+local BUTTON_VISUAL_ANIM_DURATION = 0.09
+
+---@param from_color Color?
+---@param to_color   Color?
+---@param progress   number
+---@return Color?
+local function lerp_optional_color(from_color, to_color, progress)
+    if from_color == nil and to_color == nil then
+        return nil
+    end
+    local clamped = math.max(0, math.min(1, progress))
+    local start_c
+    local end_c
+    if from_color ~= nil and to_color ~= nil then
+        start_c = from_color
+        end_c = to_color
+    elseif to_color ~= nil then
+        start_c = Color(to_color.r, to_color.g, to_color.b, 0)
+        end_c = to_color
+    else
+        ---@cast from_color - nil
+        start_c = from_color
+        end_c = Color(from_color.r, from_color.g, from_color.b, 0)
+    end
+    return Color(
+        start_c.r + (end_c.r - start_c.r) * clamped, start_c.g + (end_c.g - start_c.g) * clamped,
+        start_c.b + (end_c.b - start_c.b) * clamped, start_c.a + (end_c.a - start_c.a) * clamped
+    )
+end
 
 ---@class material._ButtonBaseOptions: material._ButtonStyleOptions
 ---@field key            any?
@@ -72,6 +107,14 @@ local DEFAULT_BUTTON_STYLE = ButtonStyle()
 ---@field _repeat_ticker     Ticker?
 ---@field _repeat_ticks      integer
 ---@field _down_action_fired boolean
+---@field _visual_anim       AnimationController?
+---@field _visual_gesture    RenderGesture?
+---@field _current_scale     number
+---@field _from_scale        number
+---@field _target_scale      number
+---@field _current_bg        Color?
+---@field _from_bg           Color?
+---@field _target_bg         Color?
 ---@overload fun(): self
 local ButtonState = std.class.new('ButtonState', State)
 function ButtonState:init_state()
@@ -81,6 +124,23 @@ function ButtonState:init_state()
     self._repeat_ticker = nil
     self._repeat_ticks = 0
     self._down_action_fired = false
+    self._visual_anim = nil
+    self._visual_gesture = nil
+    self._current_scale = 1
+    self._from_scale = 1
+    self._target_scale = 1
+    self._current_bg = nil
+    self._from_bg = nil
+    self._target_bg = nil
+end
+
+function ButtonState:dispose()
+    self:_stop_repeat()
+    if self._visual_anim ~= nil then
+        self._visual_anim:dispose()
+        self._visual_anim = nil
+    end
+    self._visual_gesture = nil
 end
 
 function ButtonState:_stop_repeat()
@@ -128,15 +188,16 @@ function ButtonState:visual_state()
     return 'normal'
 end
 
----@param state "normal" | "hover" | "pressed" | "disabled"
----@param style ButtonStyle
+---@param state          "normal" | "hover" | "pressed" | "disabled"
+---@param style          ButtonStyle
+---@param color_override Color?
 ---@return Decoration
-function ButtonState:_decoration(state, style)
+function ButtonState:_decoration(state, style, color_override)
     local shadow_color = style:shadow_for(style.elevation)
     local shadow_offset = style.elevation > 0 and Offset(0, style.elevation) or nil
     local shadow_radius = style.elevation
     return Decoration({
-        color = style:background_for(state),
+        color = color_override ~= nil and color_override or style:background_for(state),
         radius = style.radius,
         border_width = style.border_width,
         border_color = style.border_color,
@@ -169,6 +230,25 @@ function ButtonState:_resolve_style(context)
 end
 
 ---@param gesture RenderGesture
+---@param style   ButtonStyle
+---@param state   "normal" | "hover" | "pressed" | "disabled"
+---@param factor  number
+---@param bg      Color?
+function ButtonState:_apply_animated_visuals(gesture, style, state, factor, bg)
+    local children = gesture:children()
+    local transform = children[1]
+    if not std.isinstance(transform, RenderTransformBox) then
+        return
+    end
+    transform:set_scale(Size(factor, factor))
+    local visual_children = transform:children()
+    local decorated = visual_children[1]
+    if std.isinstance(decorated, RenderDecoratedBox) then
+        decorated:set_decoration(self:_decoration(state, style, bg))
+    end
+end
+
+---@param gesture RenderGesture
 function ButtonState:_update_visual(gesture)
     local button = self.widget
     local style = self._resolved_style or button.style
@@ -183,12 +263,48 @@ function ButtonState:_update_visual(gesture)
     if not std.isinstance(transform, RenderTransformBox) then
         return
     end
-    local factor = state == 'hover' and style.hover_scale or 1
-    transform:set_scale(Size(factor, factor))
-    local visual_children = transform:children()
-    local decorated = visual_children[1]
-    if std.isinstance(decorated, RenderDecoratedBox) then
-        decorated:set_decoration(self:_decoration(state, style))
+    local target_scale = state == 'hover' and style.hover_scale or 1
+    local target_bg = style:background_for(state)
+    local scheduler = self.context and self.context.owner and self.context.owner.scheduler
+    if scheduler == nil then
+        self._current_scale = target_scale
+        self._current_bg = target_bg
+        self._target_scale = target_scale
+        self._target_bg = target_bg
+        self:_apply_animated_visuals(gesture, style, state, target_scale, target_bg)
+    else
+        self._visual_gesture = gesture
+        self._from_scale = self._current_scale
+        self._from_bg = self._current_bg ~= nil and self._current_bg or style:background_for('normal')
+        self._target_scale = target_scale
+        self._target_bg = target_bg
+        if self._from_scale == target_scale and self._from_bg == target_bg then
+            self:_apply_animated_visuals(gesture, style, state, target_scale, target_bg)
+        else
+            if self._visual_anim == nil then
+                local anim = AnimationController(scheduler, {
+                    duration = BUTTON_VISUAL_ANIM_DURATION,
+                    value = 0,
+                    curve = Curves.ease_out
+                })
+                anim:add_listener(function (controller)
+                    if not self:is_mounted() or self._visual_gesture == nil then
+                        return
+                    end
+                    local progress = controller.value
+                    local cur_scale = self._from_scale + (self._target_scale - self._from_scale) * progress
+                    local cur_bg = lerp_optional_color(self._from_bg, self._target_bg, progress)
+                    self._current_scale = cur_scale
+                    self._current_bg = cur_bg
+                    local active_style = self._resolved_style or button.style
+                    self:_apply_animated_visuals(
+                        self._visual_gesture, active_style, self:visual_state(), cur_scale, cur_bg
+                    )
+                end)
+                self._visual_anim = anim
+            end
+            self._visual_anim:forward(0)
+        end
     end
     local foreground = style:foreground_for(state)
     local shadow_color = state == 'hover' and style.hover_shadow_color or nil

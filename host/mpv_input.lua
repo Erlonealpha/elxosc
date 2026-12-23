@@ -57,6 +57,7 @@ end
 local INPUT_SECTION = 'elxosc-input'
 local WHEEL_SECTION = 'elxosc-wheel'
 local NAVIGATION_SECTION = 'elxosc-navigation'
+local TEXT_INPUT_SECTION = 'elxosc-text-input'
 local BINDING_FLAGS = 'allow-hide-cursor'
 local owned_sections = {}
 
@@ -69,13 +70,14 @@ local owned_sections = {}
 ---@field region_snapshot         (fun(self: MpInputOwner): RegionSnapshot)?
 
 ---@class host.MpInputOptions
----@field owner           MpInputOwner                                 receives structured pointer events
----@field get_viewport    fun(): Rect                                  returns the current root-space viewport
----@field notify_activity fun(x: number?, y: number?, viewport: Rect?) informs application visibility policies
----@field notify_leave    fun()?                                       informs application when the pointer leaves the window
----@field request_frame   fun()                                        schedules a frame after input
----@field get_can_pop     (fun(): boolean)?                            whether an ESC action is currently claimed
----@field handle_key      (fun(event: KeyEvent): boolean)?             dispatches a structured key event
+---@field owner                MpInputOwner                                 receives structured pointer events
+---@field get_viewport         fun(): Rect                                  returns the current root-space viewport
+---@field notify_activity      fun(x: number?, y: number?, viewport: Rect?) informs application visibility policies
+---@field notify_leave         fun()?                                       informs application when the pointer leaves the window
+---@field request_frame        fun()                                        schedules a frame after input
+---@field get_can_pop          (fun(): boolean)?                            whether an ESC action is currently claimed
+---@field get_wants_text_input (fun(): boolean)?                            whether a text input holds keyboard focus
+---@field handle_key           (fun(event: KeyEvent): boolean)?             dispatches a structured key event
 
 ---@class host.MpInput: std.object
 ---@field owner                 MpInputOwner
@@ -84,6 +86,7 @@ local owned_sections = {}
 ---@field notify_leave          fun()
 ---@field request_frame         fun()
 ---@field get_can_pop           fun(): boolean
+---@field get_wants_text_input  fun(): boolean
 ---@field handle_key            fun(event: KeyEvent): boolean?
 ---@field hover                 boolean
 ---@field _regions              PointerRegion[]
@@ -97,6 +100,8 @@ local owned_sections = {}
 ---@field _input_sections       string[]
 ---@field _wheel_sections       string[]
 ---@field _navigation_enabled   boolean
+---@field _text_input_enabled   boolean
+---@field _text_input_bindings  string[]
 ---@field _pressed_section      string?
 ---@field _buttons              table<PointerButton, true>
 ---@field _cancelled_buttons    table<PointerButton, true>
@@ -129,6 +134,8 @@ function MpInput:__init(options)
     self.notify_leave = type(options.notify_leave) == 'function' and options.notify_leave or function () end
     self.request_frame = options.request_frame
     self.get_can_pop = type(options.get_can_pop) == 'function' and options.get_can_pop or function () return false end
+    self.get_wants_text_input = type(options.get_wants_text_input) == 'function' and options.get_wants_text_input
+        or function () return false end
     self.handle_key = type(options.handle_key) == 'function' and options.handle_key or function () return false end
     self.x, self.y = huge, huge
     self.hover = false
@@ -144,6 +151,8 @@ function MpInput:__init(options)
     self._input_sections = {}
     self._wheel_sections = {}
     self._navigation_enabled = false
+    self._text_input_enabled = false
+    self._text_input_bindings = {}
     self._pressed_section = nil
     self._buttons = {}
     self._mouse_callback = nil
@@ -507,18 +516,109 @@ function MpInput:_define_navigation_section(section)
     }, section, 'force')
 end
 
+local TEXT_INPUT_PRINTABLE_KEYS = {
+    { 'a', 'a' }, { 'b', 'b' }, { 'c', 'c' }, { 'd', 'd' }, { 'e', 'e' }, { 'f', 'f' }, { 'g', 'g' }, { 'h', 'h' },
+    { 'i', 'i' }, { 'j', 'j' }, { 'k', 'k' }, { 'l', 'l' }, { 'm', 'm' }, { 'n', 'n' }, { 'o', 'o' }, { 'p', 'p' },
+    { 'q', 'q' }, { 'r', 'r' }, { 's', 's' }, { 't', 't' }, { 'u', 'u' }, { 'v', 'v' }, { 'w', 'w' }, { 'x', 'x' },
+    { 'y', 'y' }, { 'z', 'z' }, { 'A', 'A' }, { 'B', 'B' }, { 'C', 'C' }, { 'D', 'D' }, { 'E', 'E' }, { 'F', 'F' },
+    { 'G', 'G' }, { 'H', 'H' }, { 'I', 'I' }, { 'J', 'J' }, { 'K', 'K' }, { 'L', 'L' }, { 'M', 'M' }, { 'N', 'N' },
+    { 'O', 'O' }, { 'P', 'P' }, { 'Q', 'Q' }, { 'R', 'R' }, { 'S', 'S' }, { 'T', 'T' }, { 'U', 'U' }, { 'V', 'V' },
+    { 'W', 'W' }, { 'X', 'X' }, { 'Y', 'Y' }, { 'Z', 'Z' }, { '0', '0' }, { '1', '1' }, { '2', '2' }, { '3', '3' },
+    { '4', '4' }, { '5', '5' }, { '6', '6' }, { '7', '7' }, { '8', '8' }, { '9', '9' }, { '-', '-' }, { '_', '_' },
+    { '.', '.' }, { ',', ',' }, { ':', ':' }, { ';', ';' }, { '/', '/' }, { '\\', '\\' }, { '+', '+' }, { '=', '=' },
+    { '!', '!' }, { '@', '@' }, { 'SHARP', '#' }, { '$', '$' }, { '%', '%' }, { '^', '^' }, { '&', '&' }, { '*', '*' },
+    { '(', '(' }, { ')', ')' }, { '[', '[' }, { ']', ']' }, { '{', '{' }, { '}', '}' }, { '<', '<' }, { '>', '>' },
+    { '?', '?' }, { '~', '~' }, { '`', '`' }, { "'", "'" }, { '"', '"' }, { '|', '|' }, { 'KP0', '0' }, { 'KP1', '1' },
+    { 'KP2', '2' }, { 'KP3', '3' }, { 'KP4', '4' }, { 'KP5', '5' }, { 'KP6', '6' }, { 'KP7', '7' }, { 'KP8', '8' },
+    { 'KP9', '9' }, { 'KP_DEC', '.' }, { 'KP_ADD', '+' }, { 'KP_SUBTRACT', '-' }, { 'KP_MULTIPLY', '*' },
+    { 'KP_DIVIDE', '/' }
+}
+
+---@param section string
+function MpInput:_define_text_input_section(section)
+    self:_register_section(section)
+    local function bind_spec(key_name, handler, repeatable)
+        return { key = key_name, handler = handler, repeatable = repeatable == true }
+    end
+    local function space_handler()
+        self:_dispatch_key('SPACE', nil, ' ')
+    end
+    local function bs_handler()
+        self:_dispatch_key('BS')
+    end
+    local function del_handler()
+        self:_dispatch_key('DEL')
+    end
+    local function left_handler()
+        self:_dispatch_key('LEFT')
+    end
+    local function right_handler()
+        self:_dispatch_key('RIGHT')
+    end
+    local function home_handler()
+        self:_dispatch_key('HOME')
+    end
+    local function end_handler()
+        self:_dispatch_key('END')
+    end
+    local specs = {
+        bind_spec('SPACE', space_handler, true), bind_spec('BS', bs_handler, true), bind_spec('DEL', del_handler, true),
+        bind_spec('KP_DEL', del_handler, true), bind_spec('LEFT', left_handler, true),
+        bind_spec('KP_LEFT', left_handler, true), bind_spec('RIGHT', right_handler, true),
+        bind_spec('KP_RIGHT', right_handler, true), bind_spec('HOME', home_handler, false),
+        bind_spec('KP_HOME', home_handler, false), bind_spec('END', end_handler, false),
+        bind_spec('KP_END', end_handler, false), bind_spec('ENTER', function () self:_dispatch_key('ENTER') end, false),
+        bind_spec('KP_ENTER', function () self:_dispatch_key('KP_ENTER') end, false),
+        bind_spec('ESC', function () self:_dispatch_key('ESC') end, false),
+        bind_spec('Ctrl+a', function () self:_dispatch_key('a', { ctrl = true }) end, false),
+        bind_spec('Ctrl+A', function () self:_dispatch_key('A', { ctrl = true }) end, false)
+    }
+    for _, entry in ipairs(TEXT_INPUT_PRINTABLE_KEYS) do
+        local bind_key = entry[1]
+        local char = entry[2]
+        local function char_handler()
+            self:_dispatch_key(bind_key, nil, char)
+        end
+        specs[#specs + 1] = bind_spec(bind_key, char_handler, true)
+    end
+    local add_key_binding = rawget(mp, 'add_key_binding')
+    local get_script_name = rawget(mp, 'get_script_name')
+    if type(add_key_binding) == 'function' and type(get_script_name) == 'function' then
+        local script_name = get_script_name()
+        local lines = {}
+        local names = {}
+        for index, spec in ipairs(specs) do
+            local binding_name = '__elxosc_text_input_' .. tostring(index)
+            add_key_binding(nil, binding_name, spec.handler, spec.repeatable and { repeatable = true } or nil)
+            names[#names + 1] = binding_name
+            lines[#lines + 1] = spec.key .. ' script-binding ' .. script_name .. '/' .. binding_name
+        end
+        self._text_input_bindings = names
+        mp.commandv('define-section', section, table.concat(lines, '\n'), 'force')
+        return
+    end
+    local bindings = {}
+    for index, spec in ipairs(specs) do
+        bindings[index] = { spec.key, spec.handler }
+    end
+    mp.set_key_bindings(bindings, section, 'force')
+end
+
 function MpInput:_bind_keys()
     self:_define_input_section(INPUT_SECTION)
     self:_define_wheel_section(WHEEL_SECTION)
     self:_define_navigation_section(NAVIGATION_SECTION)
+    self:_define_text_input_section(TEXT_INPUT_SECTION)
     mp.disable_key_bindings(INPUT_SECTION)
     mp.disable_key_bindings(WHEEL_SECTION)
     mp.disable_key_bindings(NAVIGATION_SECTION)
+    mp.disable_key_bindings(TEXT_INPUT_SECTION)
 end
 
 ---@param key       string
 ---@param modifiers InputModifiers?
-function MpInput:_dispatch_key(key, modifiers)
+---@param text      string?
+function MpInput:_dispatch_key(key, modifiers, text)
     if self._shutdown then
         return
     end
@@ -526,6 +626,7 @@ function MpInput:_dispatch_key(key, modifiers)
         key = key,
         type = 'press',
         modifiers = modifiers,
+        text = text,
         timestamp = mp.get_time()
     })
     if self.handle_key(event) then
@@ -664,6 +765,19 @@ function MpInput:_sync_navigation()
     end
 end
 
+function MpInput:_sync_text_input()
+    local wants_text = self.get_wants_text_input() == true
+    if wants_text == self._text_input_enabled then
+        return
+    end
+    self._text_input_enabled = wants_text
+    if wants_text then
+        mp.enable_key_bindings(TEXT_INPUT_SECTION, BINDING_FLAGS)
+    else
+        self:_disable_section(TEXT_INPUT_SECTION)
+    end
+end
+
 --- Synchronize RenderOwner regions with mpv sections and mouse areas.
 function MpInput:update_regions()
     if self._shutdown then
@@ -675,6 +789,7 @@ function MpInput:update_regions()
         self._buttons = {}
     end
     self:_sync_navigation()
+    self:_sync_text_input()
     local snapshot = self.owner.region_snapshot and self.owner:region_snapshot()
         or RegionSnapshot({ generation = 0, regions = self.owner:pointer_regions() })
     local viewport = self:_viewport_rect()
@@ -725,10 +840,19 @@ function MpInput:shutdown()
     self._input_sections = {}
     self._wheel_sections = {}
     self._navigation_enabled = false
+    self._text_input_enabled = false
     self:_clear_owned_sections()
     self:_disable_section(INPUT_SECTION)
     self:_disable_section(WHEEL_SECTION)
     self:_disable_section(NAVIGATION_SECTION)
+    self:_disable_section(TEXT_INPUT_SECTION)
+    local remove_key_binding = rawget(mp, 'remove_key_binding')
+    if type(remove_key_binding) == 'function' and #self._text_input_bindings > 0 then
+        for _, binding_name in ipairs(self._text_input_bindings) do
+            pcall(remove_key_binding, binding_name)
+        end
+    end
+    self._text_input_bindings = {}
 end
 
 M.MpInput = MpInput

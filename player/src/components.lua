@@ -30,6 +30,8 @@ local M = {
     PlayerControlRole = theme_mod.PlayerControlRole,
     PlayerControlBar = controls_mod.PlayerControlBar,
     PlayerControlButton = controls_mod.PlayerControlButton,
+    PlayerExtensionPopup = controls_mod.PlayerExtensionPopup,
+    PlayerExtensionPopupRow = controls_mod.PlayerExtensionPopupRow,
     PlayerTimeDisplay = text_mod.PlayerTimeDisplay,
     PlayerTimeWidth = text_mod.PlayerTimeWidth,
     PlayerHoverText = text_mod.PlayerHoverText,
@@ -46,6 +48,7 @@ local M = {
     PlayerScope = context_mod.PlayerScope,
     AutoHide = auto_hide_mod.AutoHide,
     AutoHideController = auto_hide_mod.AutoHideController,
+    AutoHideScope = auto_hide_mod.AutoHideScope,
     PlayerIcons = icon_mod
 }
 

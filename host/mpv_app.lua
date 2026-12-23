@@ -185,6 +185,9 @@ function App:_initialize(root_widget, options)
         get_can_pop = function ()
             return self:_can_handle_key()
         end,
+        get_wants_text_input = function ()
+            return self:_wants_text_input()
+        end,
         handle_key = function (event)
             return self:_handle_key(event)
         end
@@ -192,8 +195,9 @@ function App:_initialize(root_widget, options)
 end
 
 ---@class host._KeyboardTarget: State
----@field can_handle_key? fun(self: self, event: KeyEvent?): boolean
----@field handle_key?     fun(self: self, event: KeyEvent): boolean
+---@field can_handle_key?   fun(self: self, event: KeyEvent?): boolean
+---@field wants_text_input? fun(self: self): boolean
+---@field handle_key?       fun(self: self, event: KeyEvent): boolean
 
 --- Cache traversal order, while querying live State capabilities every time.
 ---@return _KeyboardTarget[]
@@ -274,6 +278,16 @@ function App:_can_handle_key()
     end
     local navigation = self:_navigation_state()
     return navigation ~= nil and navigation:can_pop() or false
+end
+
+---@return boolean
+function App:_wants_text_input()
+    for _, state in ipairs(self:_keyboard_targets()) do
+        if state and type(state.wants_text_input) == 'function' and state:wants_text_input() == true then
+            return true
+        end
+    end
+    return false
 end
 
 ---@return Rect

@@ -17,7 +17,13 @@ Source modules load as `src.render.*`; the host-independent collector is
   schedule_prepare/cancel_prepare/flush_prepare manage ordered, coalesced local
   preparation after layout and before paint. The queue requests a frame; a callback
   marks its changed output. Its snapshot preserves later work and runs other callbacks
-  after a failure.
+  after a failure. `add_pointer_down_listener(callback)` provides a lightweight
+  root-level observer used by focus managers to blur on outside pointer-down
+  without interfering with hit-testing or capture, paired with
+  `add_pointer_up_listener(callback)` (both cleared on `RenderOwner:dispose()`).
+  `debug_paint_bounds()` / `set_debug_paint_bounds(enabled)` toggles a debug
+  overlay that draws container/leaf bounding rects and leaf centerlines for
+  alignment inspection.
 - `region_snapshot.lua` — immutable copies of one root's effective pointer regions;
   `RenderOwner:region_snapshot()` caches one snapshot per input generation.
 - `pipeline_owner.lua` — canonical `PipelineOwner` name; exports the same class as
@@ -34,12 +40,16 @@ Source modules load as `src.render.*`; the host-independent collector is
 - `renderer_binding.lua` — RendererBinding role facade; it resolves to the shared WidgetsBinding
   composition and creates per-tree PipelineOwner copies.
 - Layout boxes — padding, align, flex, stack/positioned, sized/constrained/overflow/fitted boxes.
+- `anchored_position.lua` — `RenderAnchoredPosition` lays out floating content
+  relative to an anchor rect with automatic viewport flipping, edge clamping,
+  and transparent hit-testing outside the floating child.
 - Visual boxes — decorated/custom paint/text, offset, `TransformBox`, and
   `LayoutScaleBox`.
 - `RenderDecoratedBox` accepts backend-neutral border, blur and shadow intent;
   the ASS backend lowers it to static tags.
 - `slider.lua` — controlled numeric Slider with padded track, thumb/overlay,
-  discrete steps, secondary track, disabled styles and start/change/end callbacks.
+  discrete steps, secondary track, disabled styles, optional track hover indicator
+  tick + formatted hover value preview pill, and start/change/end callbacks.
 - `progress_indicator.lua` — read-only linear progress, determinate fill and
   indeterminate phase paint; ticker ownership belongs to its Widget State.
 - Both numeric render controls require explicit visual configuration. Palette

@@ -323,3 +323,16 @@ Scrolling and virtualization offline suites live in `test_scroll_core.lua`,
 guard), and `test_list_view.lua` (1,000-item `ListView.builder` virtualization
 and `demo.ScrollableShowcase` mount checks); `real_host/test_player_extensions.py`
 verifies `elxosc-demo scroll` in a real mpv process.
+
+Controls enhancement offline suites live in `test_popover.lua` (`RenderAnchoredPosition`,
+`Popover` triggers/delays/groups/barrier/ESC/scale/zero-idle, `AutoHide` keep-visible
+leases, and `PlayerExtensionPopup` inside `ConfigScope`), `test_text_field.lua`
+(`KeyEvent.text`, `FocusManager`/`FocusRoot`, `TextField` editing/paint/zero-idle,
+host `elxosc-text-input` lifecycle, and settings inline editors), and
+`test_controls_enhancement.lua` (`Collapsible`, `Dropdown`, `SegmentedButton`,
+`Slider` hover indicator/value, `Switch`/`Checkbox`/`ButtonBase` micro-animations,
+and settings/Demo integration). Real-host coverage in `real_host/test_elxosc.py`
+verifies hovering `player-extension-popup-trigger` and opening Demo from
+`player.controls.extension_popup`; `real_host/test_player_extensions.py` verifies
+reordered right-bar button clicks, `elxosc-text-input` focus capture & blur
+shortcut restoration, and Overlay `Dropdown` selection in a live `mpv.net` session.

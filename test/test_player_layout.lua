@@ -1002,31 +1002,71 @@ F.test('persistent progress uses seekable cache ranges instead of a continuous b
             }
         }
     })
+    local DefaultApp = require('player.src.app').DefaultApp
+    local AutoHideController = require('player.src.auto_hide').AutoHideController
+    local auto_hide_ctrl = AutoHideController(true)
+    local function find_persistent_bar(root_el)
+        for _, el in ipairs(find_widget_elements(root_el, Timeline)) do
+            if el.widget.key == 'player-persistent-progress' then
+                return el
+            end
+        end
+        return nil
+    end
     local owner, binding = mount(WidgetsApp({
             player_theme = PlayerThemeData({
                 persistent_progress = true,
                 persistent_buffer = true
             }),
             display = DisplaySnapshot({ width = 1280, height = 720, initialized = true }),
-            child = PlayerScope({ store = store, child = Main() })
+            child = PlayerScope({
+                store = store,
+                child = DefaultApp({ auto_hide_controller = auto_hide_ctrl })
+            })
         }))
-    local bars = find_widget_elements(binding.root_element, Timeline)
-    local persistent
-    for _, element in ipairs(bars) do
-        if element.widget.height == 17 then
-            persistent = element.widget
-            break
-        end
-    end
-    F.ok(persistent ~= nil, 'persistent progress bar mounts')
+    F.eq(
+        find_persistent_bar(binding.root_element), nil, 'persistent progress stays hidden while AutoHide OSC is visible'
+    )
+
+    auto_hide_ctrl:set_visible(false)
+    binding:flush_build()
+    owner:layout()
+    local persistent_el = find_persistent_bar(binding.root_element)
+    F.ok(persistent_el ~= nil, 'persistent progress mounts when AutoHide is hidden')
+    local persistent = persistent_el and persistent_el.widget or nil
     if persistent == nil then
         return
     end
+    F.eq(persistent.height, 4, 'persistent progress uses compact 4px default height')
+    F.eq(persistent.flush_bottom, true, 'persistent progress draws flush against bottom edge')
+    local ro = persistent_el:first_render_object()
+    local tx = ro:paint_transform_to(owner.root)
+    F.close(tx.ty + ro.size.height, 720, 'persistent progress sits flush at viewport bottom', 0.5)
     F.eq(persistent.buffered, 0, 'persistent cache does not use a continuous fill')
     F.close(persistent.ranges[1].start, 0.1, 'persistent cache range start')
     F.close(persistent.ranges[1]['end'], 0.4, 'persistent cache range end')
     owner:flush_prepare()
     owner:paint(AssCanvas())
+
+    -- Chapter marker default color is distinct from seekbar progress, and triangle draws top+bottom isosceles pair
+    local default_theme = PlayerThemeData()
+    F.ok(
+        default_theme.chapter_marker_color ~= default_theme.seekbar_progress_color,
+        'default chapter_marker_color is distinct from seekbar_progress_color'
+    )
+    local tri_owner, tri_binding = mount(Timeline({
+            progress = 0.5,
+            height = 16,
+            marker_style = 'triangle',
+            markers = { { fraction = 0.25, current = false } }
+        }))
+    local tri_canvas = RecordCanvas()
+    tri_owner:paint(tri_canvas)
+    F.eq(
+        tri_canvas:count('draw_path'), 2,
+        'triangle chapter marker paints both upper inverted and lower upright triangles'
+    )
+    tri_binding:dispose()
 end)
 
 F.test('available thumbfast requests previews and keeps the time fallback path separate', function ()

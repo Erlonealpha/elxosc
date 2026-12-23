@@ -279,8 +279,8 @@ local function copy_meta_value(value, active, allow_fn)
     return copy
 end
 
----@param meta table<string, any>?
----@return table<string, any>?
+---@param meta config._ConfigMetaFields?
+---@return config._ConfigMetaFields?
 function M.copy_meta(meta)
     if meta == nil then
         return nil
@@ -288,7 +288,7 @@ function M.copy_meta(meta)
     if type(meta) ~= 'table' then
         raise(std.TypeError('config item meta must be a table'))
     end
-    return copy_meta_value(meta, {}, false) --[[@as table<string, any>]]
+    return copy_meta_value(meta, {}, false) --[[@as config._ConfigMetaFields]]
 end
 
 ---@param raw any
@@ -306,6 +306,24 @@ local function parse_boolean_string(raw)
     end
     return nil
 end
+
+---@class config._ConfigBuiltinMetaFields
+---@field key?                 string
+---@field label?               string
+---@field description?         string
+---@field group?               string
+---@field order?               number
+---@field control?             string
+---@field unit?                string
+---@field restart_required?    boolean
+---@field visible_when?        config._VisibleWhen
+---@field choice_labels?       table<any, string>
+---@field choice_descriptions? table<any, string>
+---@field presets?             ConfigValue[]
+---@field extra?               table<string, any>
+
+---@class config._ConfigMetaFields: config._ConfigBuiltinMetaFields
+---@field [string] any
 
 ---@class config._ConfigItemOptions
 ---@field key?         string
@@ -328,7 +346,7 @@ end
 ---@field choices?     ConfigValue[]
 ---@field validate?    fun(value: ConfigValue): boolean, string?
 ---@field coerce?      fun(raw: any): any, string?
----@field meta?        table<string, any>
+---@field meta?        config._ConfigMetaFields
 
 ---@class config.ConfigItem: std.object
 ---@field key                 string
@@ -353,7 +371,7 @@ end
 ---@field private _aliases    string[]
 ---@field private _choices    ConfigValue[]?
 ---@field private _choice_set table<ConfigValue, true>?
----@field private _meta       table<string, any>?
+---@field private _meta       config._ConfigMetaFields?
 ---@overload fun(options: _ConfigItemOptions): self
 local ConfigItem = std.class.new('ConfigItem')
 
@@ -686,7 +704,7 @@ function ConfigItem:get_choices()
     return copy
 end
 
----@return table<string, any>?
+---@return config._ConfigMetaFields?
 function ConfigItem:get_meta()
     return M.copy_meta(self._meta)
 end

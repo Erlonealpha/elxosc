@@ -97,9 +97,10 @@ F.test('Define launcher closes, disposes and reopens Demo within one runtime', f
     F.eq(fake.log['elxosc-demo'], nil, 'closed Demo removes its message handler')
     F.eq(fake.props['user-data/elxosc-demo-open'], 'false', 'close publishes launcher state')
     F.eq(fake.bindings_enabled_sections['elxosc-navigation'], nil, 'closed Demo leaves ESC unclaimed')
-    local button = interactive_rect(app, 'demo-launch-button')
-    F.close((button.left + button.right) / 2, 1280 - 127 * 1.5, 'launcher is immediately left of the pin button')
-    F.close((button.top + button.bottom) / 2, 720 - 40 * 1.5, 'launcher shares the bottom control row')
+    local trigger = interactive_rect(app, 'player-extension-popup-trigger')
+    F.close((trigger.left + trigger.right) / 2, 1280 - 127 * 1.5, 'extension popup trigger sits next to pin button')
+    F.close((trigger.top + trigger.bottom) / 2, 720 - 40 * 1.5, 'extension popup trigger shares bottom control row')
+    click(app, 'player-extension-popup-trigger')
     click(app, 'demo-launch-button')
     local reopened = find_element(app.binding.root_element, function (candidate)
         return candidate.widget.__class == Demo

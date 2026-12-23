@@ -331,33 +331,6 @@ local function default_controller(theme, actions, snapshot, title, layout_geomet
         layout_geometry.controller,
         panel(theme, theme.controller_color, theme.controller_border_color, theme.controller_blur_radius, false)
     )
-    if layout_geometry.visibility.persistent_progress then
-        children[#children + 1] = positioned(
-            layout_geometry.persistent_progress,
-            PlayerChannelBuilder({
-                channel = theme.persistent_buffer and 'timeline' or 'progress',
-                builder = function (selected)
-                    local progress = type(selected) == 'table' and selected.progress or 0
-                    local active_ranges = theme.persistent_buffer and type(selected) == 'table' and selected.ranges
-                        or {}
-                    return Timeline({
-                        progress = progress,
-                        buffered = 0,
-                        height = theme.persistent_progress_height,
-                        handle_size = 0,
-                        track_color = ColorTransparent,
-                        buffered_color = theme.seekbar_buffer_color,
-                        progress_color = theme.seekbar_progress_color,
-                        handle_color = theme.seekbar_progress_color,
-                        range_color = theme.seek_range_color,
-                        ranges = active_ranges,
-                        range_expand = 0,
-                        enabled = false
-                    })
-                end
-            })
-        )
-    end
     local chapter_seek_callback
     if actions:has('set_chapter') and duration ~= nil and duration > 0 then
         chapter_seek_callback = function (fraction)
@@ -724,6 +697,7 @@ local function default_controller(theme, actions, snapshot, title, layout_geomet
                 track_inset = 0,
                 thumb_radius = 8 * 0.45 * 0.8,
                 overlay_radius = 0,
+                show_hover_indicator = false,
                 hit_expand = theme.volume_hit_expand,
                 inactive_color = ColorTransparent,
                 active_color = theme.volume_progress_color,

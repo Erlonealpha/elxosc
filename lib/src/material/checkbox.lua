@@ -8,6 +8,8 @@ local color_mod = require 'src.foundation.color'
 local geometry_mod = require 'src.foundation.geometry'
 local paint_mod = require 'src.painting.paint'
 local path_mod = require 'src.painting.path'
+local animation_mod = require 'src.animation.controller'
+local curve_mod = require 'src.animation.curve'
 local custom_paint_mod = require 'src.widgets.custom_paint'
 local gesture_mod = require 'src.widgets.gesture_detector'
 local widget_mod = require 'src.widgets.framework'
@@ -24,6 +26,8 @@ local Rect = geometry_mod.Rect
 local Paint = paint_mod.Paint
 local Style = paint_mod.Style
 local Path = path_mod.Path
+local AnimationController = animation_mod.AnimationController
+local Curves = curve_mod.Curves
 local CustomPaint = custom_paint_mod.CustomPaint
 local GestureDetector = gesture_mod.GestureDetector
 local StatefulWidget = widget_mod.StatefulWidget
@@ -40,6 +44,34 @@ local DEFAULT_SIZE = 18
 local DEFAULT_BORDER_RADIUS = 3
 local DEFAULT_BORDER_WIDTH = 2
 local DEFAULT_HIT_EXPAND = 6
+local DEFAULT_ANIM_DURATION = 0.12
+local KAPPA = 0.5522847498307936
+
+---@param path   Path
+---@param rect   Rect
+---@param radius number
+local function add_rrect_ccw(path, rect, radius)
+    local left, top, right, bottom = rect.left, rect.top, rect.right, rect.bottom
+    local rad = math.min(math.max(0, radius or 0), math.min(right - left, bottom - top) * 0.5)
+    if rad <= 0 then
+        path:move_to(left, top)
+        path:line_to(left, bottom)
+        path:line_to(right, bottom)
+        path:line_to(right, top)
+        path:close()
+        return
+    end
+    local ctrl = rad * KAPPA
+    path:move_to(left + rad, top)
+    path:cubic_to(left + rad - ctrl, top, left, top + rad - ctrl, left, top + rad)
+    path:line_to(left, bottom - rad)
+    path:cubic_to(left, bottom - rad + ctrl, left + rad - ctrl, bottom, left + rad, bottom)
+    path:line_to(right - rad, bottom)
+    path:cubic_to(right - rad + ctrl, bottom, right, bottom - rad + ctrl, right, bottom - rad)
+    path:line_to(right, top + rad)
+    path:cubic_to(right, top + rad - ctrl, right - rad + ctrl, top, right - rad, top)
+    path:close()
+end
 
 ---@param value any
 ---@return boolean
@@ -176,9 +208,11 @@ function Checkbox:__init(options)
 end
 
 ---@class material.CheckboxState: State
----@field widget  Checkbox
----@field hovered boolean
----@field pressed boolean
+---@field widget        Checkbox
+---@field hovered       boolean
+---@field pressed       boolean
+---@field fill_progress number
+---@field private _anim AnimationController?
 ---@overload fun(): self
 local CheckboxState = std.class.new('CheckboxState', State)
 
@@ -186,6 +220,14 @@ function CheckboxState:__init()
     std.super(CheckboxState, self, State).__init(self)
     self.hovered = false
     self.pressed = false
+    self.fill_progress = 0
+    self._anim = nil
+end
+
+function CheckboxState:init_state()
+    local widget = self.widget
+    local filled = widget.value == true or (widget.tristate and widget.value == nil)
+    self.fill_progress = filled and 1 or 0
 end
 
 ---@param old_widget Checkbox
@@ -195,7 +237,43 @@ function CheckboxState:did_update_widget(old_widget)
         self.hovered = false
         self.pressed = false
     end
-    local _ = old_widget
+    local was_filled = old_widget.value == true or (old_widget.tristate and old_widget.value == nil)
+    local is_filled = widget.value == true or (widget.tristate and widget.value == nil)
+    if is_filled ~= was_filled then
+        local scheduler = self.context and self.context.owner and self.context.owner.scheduler
+        if scheduler == nil then
+            self.fill_progress = is_filled and 1 or 0
+        else
+            if self._anim == nil then
+                local anim = AnimationController(scheduler, {
+                    duration = DEFAULT_ANIM_DURATION,
+                    value = self.fill_progress,
+                    curve = Curves.ease_out
+                })
+                anim:add_listener(function (controller)
+                    local owner = self.context and self.context.owner
+                    if self:is_mounted() and not (owner and owner._state_lock_depth > 0) then
+                        self:set_state(function ()
+                            self.fill_progress = controller.value
+                        end)
+                    end
+                end)
+                self._anim = anim
+            end
+            if is_filled then
+                self._anim:forward()
+            else
+                self._anim:reverse()
+            end
+        end
+    end
+end
+
+function CheckboxState:dispose()
+    if self._anim ~= nil then
+        self._anim:dispose()
+        self._anim = nil
+    end
 end
 
 ---@param context BuildContext
@@ -241,7 +319,7 @@ function CheckboxState:build(context)
     local enabled = widget.enabled
     local checked = widget.value == true
     local mixed = widget.tristate and widget.value == nil
-    local filled = checked or mixed
+    local fill_progress = math.max(0, math.min(1, self.fill_progress))
     local hovered = enabled and self.hovered
     local pressed = enabled and self.pressed
 
@@ -257,15 +335,29 @@ function CheckboxState:build(context)
                 canvas:draw_rrect(overlay, border_radius + 3, Paint(hover_color, Style.FILL))
             end
 
-            if filled then
-                local fill_color = enabled and active_color or disabled_color
-                canvas:draw_rrect(box_rect, border_radius, Paint(fill_color, Style.FILL))
-            elseif border_width > 0 then
+            if fill_progress < 0.999 and border_width > 0 then
                 local stroke_color = enabled and border_color or disabled_color
-                canvas:draw_rrect(box_rect, border_radius, Paint(stroke_color, Style.STROKE, border_width))
+                local inset = math.min(border_width, math.min(box_size.width, box_size.height) * 0.5)
+                if inset > 0 and box_size.width > inset * 2 and box_size.height > inset * 2 then
+                    local frame = Path()
+                    frame:add_rrect(box_rect, border_radius)
+                    local inner_rect = Rect.from_ltwh(
+                        offset.x + inset, offset.y + inset, box_size.width - inset * 2, box_size.height - inset * 2
+                    )
+                    add_rrect_ccw(frame, inner_rect, math.max(0, border_radius - inset))
+                    canvas:draw_path(frame, Paint(stroke_color, Style.FILL))
+                else
+                    canvas:draw_rrect(box_rect, border_radius, Paint(stroke_color, Style.FILL))
+                end
+            end
+            if fill_progress > 0.01 then
+                local base_fill = enabled and active_color or disabled_color
+                local fill_color = fill_progress >= 0.999 and base_fill
+                    or Color(base_fill.r, base_fill.g, base_fill.b, base_fill.a * fill_progress)
+                canvas:draw_rrect(box_rect, border_radius, Paint(fill_color, Style.FILL))
             end
 
-            if checked then
+            if fill_progress > 0.05 and checked then
                 local mark = Path()
                 local offset_x = offset.x
                 local offset_y = offset.y
@@ -278,15 +370,19 @@ function CheckboxState:build(context)
                 mark:line_to(offset_x + box_width * 0.42, offset_y + box_height * 0.78)
                 mark:line_to(offset_x + box_width * 0.14, offset_y + box_height * 0.55)
                 mark:close()
-                canvas:draw_path(mark, Paint(check_color, Style.FILL))
-            elseif mixed then
+                local mark_color = fill_progress >= 0.999 and check_color
+                    or Color(check_color.r, check_color.g, check_color.b, check_color.a * fill_progress)
+                canvas:draw_path(mark, Paint(mark_color, Style.FILL))
+            elseif fill_progress > 0.05 and mixed then
                 local dash_height = math.max(2, box_size.height * 0.12)
                 local dash_inset = box_size.width * 0.22
+                local mark_color = fill_progress >= 0.999 and check_color
+                    or Color(check_color.r, check_color.g, check_color.b, check_color.a * fill_progress)
                 canvas:draw_rect(
                     Rect.from_ltwh(
                         offset.x + dash_inset, offset.y + (box_size.height - dash_height) * 0.5,
                         box_size.width - dash_inset * 2, dash_height
-                    ), Paint(check_color, Style.FILL)
+                    ), Paint(mark_color, Style.FILL)
                 )
             end
         end

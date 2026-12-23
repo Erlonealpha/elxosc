@@ -472,6 +472,27 @@ F.test('PlayerSettingsPanel handles unsaved close guard, ESC, restart_required, 
     local panel_state = panel_el.state --[[@as player.PlayerSettingsPanelState]]
     F.eq(panel_state.restart_keys['core.demo.enabled'], true, 'tracks modified restart_required key')
 
+    -- Reverting the restart_required key back to its baseline clears the restart badge
+    store:set('core.demo.enabled', true, { actor = 'user_ui', source = 'user_ui' })
+    binding:flush_build()
+    owner:layout()
+    F.eq(panel_state.restart_keys['core.demo.enabled'], nil, 'reverting restart_required key clears restart badge')
+
+    -- Re-modify and discard_unsaved -> also clears restart badge
+    store:set('core.demo.enabled', false, { actor = 'user_ui', source = 'user_ui' })
+    binding:flush_build()
+    owner:layout()
+    F.eq(panel_state.restart_keys['core.demo.enabled'], true, 're-modifying sets restart badge again')
+    store:discard_unsaved({ actor = 'user_ui', source = 'reset', clear_transient = true })
+    binding:flush_build()
+    owner:layout()
+    F.eq(panel_state.restart_keys['core.demo.enabled'], nil, 'discard_unsaved clears restart badge')
+
+    -- Re-modify for the ESC / unsaved-dialog assertions below
+    store:set('core.demo.enabled', false, { actor = 'user_ui', source = 'user_ui' })
+    binding:flush_build()
+    owner:layout()
+
     -- Press ESC while dirty -> opens unsaved-changes confirmation dialog instead of closing
     F.eq(panel_state:handle_key('ESC'), true, 'ESC handled by settings panel')
     binding:flush_build()

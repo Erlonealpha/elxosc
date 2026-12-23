@@ -11,6 +11,7 @@ local export = exports.export
 local get = exports.get
 
 export('render', require 'src.render.align', true)
+export('render', require 'src.render.anchored_position', true)
 export('render', require 'src.render.constrained_box', true)
 export('render', require 'src.render.custom_paint', true)
 export('render', require 'src.render.decorated_box', true)
@@ -49,6 +50,7 @@ export('render', {
 
 ---@class mod.render:
 --- mod.src.render.align,
+--- mod.src.render.anchored_position,
 --- mod.src.render.constrained_box,
 --- mod.src.render.custom_paint,
 --- mod.src.render.decorated_box,

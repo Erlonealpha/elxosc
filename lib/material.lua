@@ -26,6 +26,7 @@ export('material', require 'src.material.checkbox', true)
 export('material', require 'src.material.checkbox_list_tile', true)
 export('material', require 'src.material.dialog', true)
 export('material', require 'src.material.divider', true)
+export('material', require 'src.material.dropdown', true)
 export('material', require 'src.material.elevated_button', true)
 export('material', require 'src.material.filled_button', true)
 export('material', require 'src.material.icon_button', true)
@@ -34,10 +35,12 @@ export('material', require 'src.material.list_tile', true)
 export('material', require 'src.material.outlined_button', true)
 export('material', require 'src.material.progress_indicator', true).show('LinearProgressIndicator')
 export('material', require 'src.material.scrollbar', true)
+export('material', require 'src.material.segmented_button', true)
 export('material', require 'src.material.slider', true).show('Slider')
 export('material', require 'src.material.switch', true)
 export('material', require 'src.material.switch_list_tile', true)
 export('material', require 'src.material.text_button', true)
+export('material', require 'src.material.text_field', true)
 export('material', require 'src.material.theme', true)
 export('material', require 'src.material.tooltip', true)
 
@@ -69,6 +72,7 @@ export('material', values, true)
 --- mod.src.material.checkbox_list_tile,
 --- mod.src.material.dialog,
 --- mod.src.material.divider,
+--- mod.src.material.dropdown,
 --- mod.src.material.elevated_button,
 --- mod.src.material.filled_button,
 --- mod.src.material.icon_button,
@@ -76,9 +80,11 @@ export('material', values, true)
 --- mod.src.material.list_tile,
 --- mod.src.material.outlined_button,
 --- mod.src.material.scrollbar,
+--- mod.src.material.segmented_button,
 --- mod.src.material.switch,
 --- mod.src.material.switch_list_tile,
 --- mod.src.material.text_button,
+--- mod.src.material.text_field,
 --- mod.src.material.theme,
 --- mod.src.material.tooltip
 ---@field Slider                  material.Slider
