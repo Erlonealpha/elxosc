@@ -203,8 +203,12 @@ over IPC and checks interactive double-click capture against a lower native
 fallback section. The fallback records delivery without changing fullscreen.
 This retains native section selection coverage; it does not prove every user's
 input.conf precedence or desktop clicks. These tests are not pixel-level OSD checks.
-The Demo launcher test loads generated paused media and clicks the injected right
-control and Close Demo button. Demo, timeline drag, extension buttons and text
+The Demo launcher test loads generated paused media and hovers the extension popup
+trigger before clicking Demo inside the popup and Close Demo. Both presets are
+resized to check that the settings target disappears and returns at scale 1.5.
+Offline, `test_player_layout.lua` covers custom shells, replacement hit targets,
+role sizes and switching presets during a drag; `test_main_layout.lua` counts
+builds on media updates. Demo, timeline drag, extension buttons and text
 consumers send direct move/down/up events through a test-only bridge installed
 in the staged App. The bridge isolates physical mouse observers and position
 refresh, retains production activity/capture/dispatch and frame scheduling, and

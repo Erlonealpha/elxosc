@@ -90,6 +90,12 @@ end
 F.section('player layout: theme and geometry')
 
 F.test('player component extraction preserves public module identity', function ()
+    local catalog = {}
+    for _, package in ipairs(require('player.package_catalog').collect()) do
+        catalog[package.name] = package.exports
+    end
+    F.eq(catalog['player.shell'].ShellBuilder, require('player.src.shell').ShellBuilder, 'canonical shell class')
+    F.eq(catalog['player.layout'].geometry_for, player_layout_mod.geometry_for, 'canonical compatibility entry')
     F.eq(
         require('player.src.geometry').geometry_for, player_layout_mod.geometry_for,
         'geometry remains the same function through the compatibility entry'
@@ -336,8 +342,14 @@ F.test('reduced geometry has its independent seek/title/chapter arrangement', fu
     })
     F.eq(g.seekbar_background, Rect(100, 644, 1180, 646), 'reduced seekbar background')
     F.eq(g.seekbar, Rect(100, 637, 1180, 653), 'reduced seekbar paint box')
-    F.eq(g.title, Rect(25, 588, 1135, 623), 'reduced title width')
-    F.eq(g.chapter, Rect(25, 576, 145, 595), 'reduced chapter box')
+    F.eq(g.title, Rect(25, 588, 1255, 623), 'absent description releases its space to the title')
+    F.eq(g.chapter, Rect(25, 569, 145, 588), 'chapter clears the title instead of overlapping it')
+    local described = player_layout_mod.geometry_for('reduced', 1280, 720, { has_description = true })
+    F.eq(described.title, Rect(25, 588, 1123, 623), 'description reserves its own column and gap')
+    F.eq(described.description.left, 1135, 'long text stays separated without moving the preview anchor')
+    local tiny = player_layout_mod.geometry_for('reduced', 60, 360, { has_description = true })
+    F.ok(tiny.title:width() > 0 and tiny.description:width() > 0, 'column gap shrinks before exhausting text space')
+    F.eq(tiny.description.right, 35, 'narrow columns stay inside the inset')
     F.eq(g.center.chapter_prev, Rect(565, 668, 595, 692), 'reduced chapter placement')
 end)
 
@@ -511,6 +523,16 @@ F.test('idle player state keeps the same player controls as playback with a disa
         end
     end
     F.ok(has_down, 'idle state retains interactive player controls for consistency')
+end)
+
+F.test('the description slot prefers Matroska text to file size and respects explicit overrides', function ()
+    local metadata = require 'player.src.metadata'
+    local store = PlayerStore({ metadata = { DESCRIPTION = 'Chapter notes' }, file_size = 10240 })
+    F.eq(metadata.description(store:get()), 'Chapter notes', 'uppercase description precedes file size')
+    store:patch({ metadata = { description = 'Existing', DESCRIPTION = 'Chapter notes' } })
+    F.eq(metadata.description(store:get()), 'Existing', 'lowercase metadata retains priority')
+    store:patch({ description = 'Override' })
+    F.eq(metadata.description(store:get()), 'Override', 'direct description retains priority')
 end)
 
 F.test('description preview opens an in-tree panel and keeps the full text', function ()
@@ -1169,6 +1191,226 @@ F.test('available thumbfast requests previews and keeps the time fallback path s
         end
     end
     F.eq(remaining_frames, 0, 'leaving removes the in-tree thumbnail frame')
+end)
+
+F.test('shell declarations reject unsupported content before mounting', function ()
+    local shell = require 'player.src.shell'
+    F.raises(function ()
+        shell.base():group('right', { 'play' })
+    end, 'Shell.right', 'positions must belong to their group')
+    F.raises(function ()
+        local sparse = { 'audio', 'subtitle' }
+        sparse[1] = nil
+        shell.base():group('left', sparse)
+    end, 'dense list', 'holes cannot silently truncate groups')
+    F.raises(function ()
+        shell.base():row({ 'title' }, 0):freeze()
+    end, 'missing seekbar', 'a preset requires a timeline')
+    F.raises(function ()
+        shell.base():row({ 'seekbar' }, 0):row({ 'seekbar' }, 4):freeze()
+    end, 'duplicate position seekbar', 'one location per position')
+    F.raises(function ()
+        shell.base():row({ 'seekbar', 'title' }, 0):freeze()
+    end, 'seekbar requires', 'only time labels may flank a track')
+    F.raises(function ()
+        shell.base():row({ 'seekbar' }, 0):row({ 'time_left' }, 4):freeze()
+    end, 'time labels', 'time controls require a supported time row')
+    for _, invalid in ipairs({ -1, 0 / 0, math.huge }) do
+        F.raises(function ()
+            shell.base():row({ 'seekbar' }, invalid)
+        end, 'Shell.gap', 'invalid gap')
+    end
+end)
+
+F.test('short viewports reserve the top bar and prefer a usable track over labels', function ()
+    local compute = player_layout_mod.geometry_for
+    for _, preset in ipairs({ 'original', 'reduced' }) do
+        local short = compute(preset, 640, 80, { top_bar_visible = true })
+        F.ok(
+            short.center.play and short.center.play.top >= short.window_controls.bottom,
+            'play fits below the window actions when the bottom margin shrinks'
+        )
+        local limited = compute(preset, 640, 125, { top_bar_visible = true })
+        local expand = limited.seekbar_expand
+        F.ok(expand > 0 and expand <= PlayerThemeData().seekbar_hit_expand, 'keep the available hit margin')
+        F.ok(
+            limited.visibility.seekbar and limited.seekbar.top - expand >= limited.window_controls.bottom,
+            'track is kept clear of the top bar'
+        )
+        F.ok(limited.seekbar.bottom + expand <= limited.center.play.top, 'expanded track clears playback')
+        local tiny = compute(preset, 50, 100, {})
+        F.ok(not tiny.visibility.seekbar, 'zero available width never adds a seek target')
+    end
+    F.ok(not compute('original', 640, 125, {}).visibility.time_row, 'times yield to the track')
+end)
+
+F.test('custom thresholds and zero gaps still respect occupied space', function ()
+    local shell = require 'player.src.shell'
+    local resolve = require('player.src.geometry').resolve
+    local limits = { settings = 600 }
+    local preset = shell.base()
+        :spacing(0, 40)
+        :group('left', { 'volume_slider' })
+        :thresholds(limits)
+        :row({ 'time_left', 'time_right' }, 0, true)
+        :row({ 'seekbar' }, 5)
+        :freeze()
+    limits.settings = 0
+    local narrow = resolve(preset(), 599.5, 360, { settings_button = true })
+    F.eq(narrow.hidden.settings, 'space', 'a missing jump pair cannot discount custom thresholds')
+    local wide = resolve(preset(), 600, 360, { settings_button = true })
+    F.ok(wide.visibility.settings, 'the declared threshold is inclusive')
+    F.eq(wide.volume.left, 0, 'first slider does not subtract spacing for a missing neighbour')
+    F.ok(wide.time_left.bottom <= wide.center.play.top, 'zero row gap clears the controls')
+end)
+
+F.test('shell uses actual role sizes and reserves the track across optional rows', function ()
+    local shell = require 'player.src.shell'
+    local resolve = require('player.src.geometry').resolve
+    local spec = shell.base():row({ 'title' }, 34):row({ 'chapter' }, 0):row({ 'seekbar' }, 5):freeze()()
+    local theme = PlayerThemeData({
+        side_button_cell_size = 28,
+        side_button_spacing = 12,
+        window_control_width = 56,
+        volume_hit_expand = 30
+    })
+    local g = resolve(spec, 1280, 720, { theme = theme, left_control_count = 2, has_chapter = false })
+    F.eq(g.side.subtitle.left - g.side.audio.left, 40, 'side step follows the theme')
+    F.eq(g.side.left_controls:width(), 68, 'extensions use the same step')
+    F.eq(g.window_controls:width(), 176, 'three themed cells and two gaps fit in the window group')
+    F.ok(g.window_title.right <= g.window_controls.left, 'the window title releases space')
+    F.ok(g.volume.left - g.volume_expand >= g.side.volume.right, 'slider expansion respects mute')
+    F.eq(g.hidden.chapter, 'disabled', 'an absent chapter releases its slot')
+    local short = resolve(spec, 640, 145, { theme = theme })
+    F.ok(short.visibility.seekbar and not short.visibility.title, 'a nonadjacent track takes precedence')
+    for _, preset in ipairs({ 'original', 'reduced' }) do
+        for _, scale in ipairs({ 0.5, 1, 1.5, 3 }) do
+            local result = player_layout_mod.geometry_for(preset, 1280 / scale, 720 / scale, { theme = theme })
+            F.close(result.center.play.left + result.center.play:width() / 2, 640 / scale, 'play stays centered')
+            F.ok(result.seekbar.bottom + result.seekbar_expand <= result.center.play.top, 'seek clears play')
+        end
+    end
+end)
+
+F.test('narrow layouts release stale settings hits and restore them when widened', function ()
+    local opens = 0
+    local actions = HostActions({
+        open_settings = function ()
+            opens = opens + 1
+        end
+    })
+    local store = PlayerStore({ time_pos = 1, duration = 100 })
+    local function app(width, height, preset)
+        return WidgetsApp({
+            display = DisplaySnapshot({ width = width, height = height, initialized = true }),
+            actions = actions,
+            child = PlayerScope({ store = store, child = Main({ scale = 1.5, layout_option = preset }) })
+        })
+    end
+    local owner, tree = mount(app(1280, 720, 'original'))
+    local function resize_and_click(width, height, preset)
+        owner:set_viewport(Constraints.tight(width, height))
+        tree:set_root_widget(app(width, height, preset))
+        tree:flush_build()
+        owner:layout()
+        local point = geometry.Offset(width - 127 * 1.5, height - 60)
+        owner:dispatch_pointer('down', point, 'left')
+        owner:dispatch_pointer('up', point, 'left')
+    end
+    for index, preset in ipairs({ 'original', 'reduced' }) do
+        resize_and_click(640, 360, preset)
+        F.eq(opens, index - 1, 'the previous settings position no longer responds')
+        resize_and_click(1280, 720, preset)
+        F.eq(opens, index, 'settings opens after widening')
+    end
+    tree:dispose()
+end)
+
+F.test('a third preset reflows shared content and a replacement only receives hits inside its slot', function ()
+    local shell = require 'player.src.shell'
+    local resolve = require('player.src.geometry').resolve
+    local widgets = require 'widgets'
+    local visuals = require 'player.src.visuals'
+    local items = { 'chapter', 'title' }
+    local builder = shell.base()
+        :spacing(25, 40, 8)
+        :group('right', { 'settings', 'fullscreen' })
+        :row({ 'time_left', 'time_right' }, 28, true)
+        :row({ 'seekbar' }, 5)
+        :row(items, 16)
+    local preset = builder:freeze()
+    items[1] = 'description'
+    builder:spacing(60, 50)
+    local spec = preset()
+    spec.groups.right[1] = 'loop'
+    local g = resolve(preset(), 1280, 720, { settings_button = true })
+    F.eq(g.chapter.right + 8, g.title.left, 'chapter and title use the declared column gap')
+    F.eq(g.seekbar.top, 618, 'a single row gap moves the track six logical pixels')
+    F.eq(g.right.settings.right, 1255, 'frozen group is independent of the builder and returned arrays')
+    F.ok(g.right.fullscreen.right < g.right.settings.left, 'edge order comes from the preset')
+    local clicks = 0
+    local function fill(child)
+        return widgets.Stack({ children = visuals.fill(g.placements, { title = child }) })
+    end
+    local owner, tree = mount(fill(widgets.SizedBox.shrink()))
+    F.eq(#owner:pointer_regions(), 0, 'the skeleton adds no interaction')
+    tree:set_root_widget(fill(require('material').GestureDetector(widgets.SizedBox.shrink(), {
+                on_tap = function ()
+                    clicks = clicks + 1
+                end
+            })))
+    tree:flush_build()
+    owner:layout()
+    for _, x in ipairs({ g.title.left - 1, g.title.left + 1, g.title.right + 1 }) do
+        local point = geometry.Offset(x, g.title.top + 5)
+        owner:dispatch_pointer('down', point, 'left')
+        owner:dispatch_pointer('up', point, 'left')
+    end
+    F.eq(clicks, 1, 'only the replacement title receives a click')
+    tree:dispose()
+end)
+
+F.test('changing the preset during a drag keeps capture and both time toggles', function ()
+    local store = PlayerStore({ time_pos = 12.25, duration = 100, percent_pos = 12.25, chapter_title = 'Opening' })
+    local seeks = {}
+    local actions = HostActions({
+        seek_to = function (seconds)
+            seeks[#seeks + 1] = seconds
+        end
+    })
+    local function app(preset)
+        return WidgetsApp({
+            display = DisplaySnapshot({ width = 1280, height = 720, initialized = true }),
+            actions = actions,
+            child = PlayerScope({ store = store, child = Main({ layout_option = preset }) })
+        })
+    end
+    local owner, tree = mount(app('original'))
+    local time = require('player.src.text_controls').PlayerTimeDisplay
+    local times = find_widget_elements(tree.root_element, time)
+    local target = find_widget_element(tree.root_element, Timeline).render_object
+    for _, x in ipairs({ 40, 1240 }) do
+        owner:dispatch_pointer('down', geometry.Offset(x, 636), 'left')
+        owner:dispatch_pointer('up', geometry.Offset(x, 636), 'left')
+        tree:flush_build()
+        owner:layout()
+    end
+    owner:dispatch_pointer('down', geometry.Offset(200, 620), 'left')
+    owner:dispatch_pointer('move', geometry.Offset(400, 620))
+    for _, preset in ipairs({ 'reduced', 'original' }) do
+        tree:set_root_widget(app(preset))
+        tree:flush_build()
+        owner:layout()
+        local current = find_widget_elements(tree.root_element, time)
+        F.eq(current[1], times[1], 'elapsed element survives reflow')
+        F.eq(current[2], times[2], 'remaining element survives reflow')
+        F.ok(current[1].state.show_milliseconds and current[2].state.show_remaining, 'local toggles retained')
+        F.eq(find_widget_element(tree.root_element, Timeline).render_object, target, 'drag target retained')
+        F.ok(owner:has_pointer_capture(), 'capture survives reflow')
+    end
+    owner:dispatch_pointer('up', geometry.Offset(640, 620), 'left')
+    F.ok(not owner:has_pointer_capture() and #seeks > 0, 'drag finishes on the same timeline')
+    tree:dispose()
 end)
 
 F.test('time displays use click-local toggles for milliseconds', function ()

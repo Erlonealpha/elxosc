@@ -294,9 +294,11 @@ end
 
 ---@param item_rect Rect
 ---@param child     Widget?
+---@param key       string?
 ---@return Widget
-local function positioned(item_rect, child)
+local function positioned(item_rect, child, key)
     return Positioned({
+        key = key,
         left = item_rect.left,
         top = item_rect.top,
         width = item_rect:width(),
@@ -332,7 +334,8 @@ end
 ---@param actions  HostActions
 ---@return Widget
 ---@param snapshot PlayerSnapshot?
-local function default_window_controls(theme, actions, snapshot)
+---@param slots    ShellPlacement[]
+local function default_window_controls(theme, actions, snapshot, slots)
     local window_role = theme:role('window')
     ---@param name        string
     ---@param icon_name   ModernXIconName
@@ -348,36 +351,40 @@ local function default_window_controls(theme, actions, snapshot)
             style
         )
     end
-    return Stack({
-        children = {
-            Positioned({
-                left = 10,
-                top = 0,
-                width = theme.window_control_width,
-                height = theme.window_control_height,
-                child = control('minimize', 'minimize', 'minimize', Color.hex('#53A4FC'))
-            }),
-            Positioned({
-                left = 54,
-                top = 0,
-                width = theme.window_control_width,
-                height = theme.window_control_height,
-                child = control(
-                    'fullscreen', snapshot and snapshot:get('fullscreen') == true and 'fullscreen_exit' or 'fullscreen',
-                    'toggle_fullscreen', Color.hex('#53A4FC')
-                )
-            }),
-            Positioned({
-                left = 98,
-                top = 0,
-                width = theme.window_control_width,
-                height = theme.window_control_height,
-                child = control('close', 'close', 'close', Color.hex('#E81123'))
-            })
-        }
-    })
+    local children = {}
+    for _, slot in ipairs(slots) do
+        local name = slot.name
+        local action = name == 'fullscreen' and 'toggle_fullscreen' or name
+        ---@type ModernXIconName
+        local icon = name == 'minimize' and 'minimize' or name == 'close' and 'close'
+            or snapshot and snapshot:get('fullscreen') == true and 'fullscreen_exit' or 'fullscreen'
+        local hover = name == 'close' and Color.hex('#E81123') or Color.hex('#53A4FC')
+        children[#children + 1] = positioned(slot.bounds, control(name, icon, action, hover), name)
+    end
+    return Stack({ children = children })
 end
 
+-- Resolve only a placement's own content. A second layer can share its bounds
+-- (for example a seek preview), without another copy of its coordinates.
+---@param slots    ShellPlacement[]
+---@param content  table<string, Widget>
+---@param overlays table<string, Widget>?
+---@return Widget[]
+local function fill(slots, content, overlays)
+    local children = {}
+    for _, slot in ipairs(slots) do
+        local name = slot.name
+        if content[name] then
+            children[#children + 1] = positioned(slot.bounds, content[name], 'shell-' .. name)
+        end
+        if overlays and overlays[name] then
+            children[#children + 1] = positioned(slot.bounds, overlays[name], 'shell-overlay-' .. name)
+        end
+    end
+    return children
+end
+
+M.fill = fill
 M.idle_view = idle_view
 M.text_style = text_style
 M.panel = panel

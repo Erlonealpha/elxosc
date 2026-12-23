@@ -5,7 +5,7 @@
 ---@using elxosc.player
 
 local std = require 'elxlibs.std'
-local geometry = require 'src.foundation.geometry'
+local data_mod = require 'player.src.data'
 local ambient_mod = require 'src.widgets.ambient'
 local actions_mod = require 'player.src.actions'
 local layout_widgets = require 'widgets'
@@ -141,16 +141,12 @@ function PlayerLayout:build(context)
     local description = player_metadata.description(snapshot)
     local is_url = player_metadata.is_url(snapshot)
     local layout_geometry = geometry_for(self.layout_option, viewport_width, viewport_height, {
-        controller_height = self.theme.controller_height,
-        window_bar_height = self.theme.window_bar_height,
-        window_control_box_width = self.theme.window_control_box_width,
-        window_control_height = self.theme.window_control_height,
-        seekbar_height = self.theme.seekbar_height,
-        progress_bar_height = self.theme.progress_bar_height,
-        persistent_progress_height = self.theme.persistent_progress_height,
-        volume_width = self.theme.volume_width,
-        side_button_cell_size = self.theme.side_button_cell_size,
-        side_button_spacing = self.theme.side_button_spacing,
+        theme = self.theme,
+        scale = scale,
+        top_bar_visible = self.top_bar_visible,
+        window_title = self.title_bar ~= nil or self.theme.window_title,
+        window_controls = self.window_controls ~= nil or self.theme.window_controls,
+        custom_window = self.window_controls ~= nil,
         left_control_count = self.left_controls and self.left_controls:control_count() or 0,
         right_control_count = effective_right_controls and effective_right_controls:control_count() or 0,
         jump_buttons = self.theme.jump_buttons and not self.theme.compact_mode,
@@ -168,17 +164,17 @@ function PlayerLayout:build(context)
         show_chapter_title = self.theme.show_chapter_title,
         persistent_progress = self.theme.persistent_progress,
         has_description = description ~= '',
+        has_chapter = data_mod.current_chapter_title(snapshot) ~= '',
         is_url = is_url
     })
-    layout_geometry.scale = scale
 
     local title_bar = self.title_bar
-    if title_bar == nil and self.theme.window_title then
+    if title_bar == nil and layout_geometry.visibility.window_title then
         title_bar = default_title_bar(self.theme, self.title)
     end
     local window_controls = self.window_controls
-    if window_controls == nil and self.theme.window_controls then
-        window_controls = default_window_controls(self.theme, self.actions, snapshot)
+    if window_controls == nil and layout_geometry.visibility.window_controls then
+        window_controls = default_window_controls(self.theme, self.actions, snapshot, layout_geometry.window)
     end
 
     local children = {}
@@ -189,26 +185,23 @@ function PlayerLayout:build(context)
                 self.theme, self.theme.window_color, self.theme.window_border_color, self.theme.window_blur_radius, true
             )
         )
-        if title_bar then
-            children[#children + 1] = positioned(layout_geometry.window_title, title_bar)
+        if title_bar and layout_geometry.visibility.window_title then
+            children[#children + 1] = positioned(layout_geometry.window_title, title_bar, 'window-title')
         end
-        if window_controls then
-            children[#children + 1] = positioned(layout_geometry.window_controls, window_controls)
+        if window_controls and layout_geometry.visibility.window_controls then
+            children[#children + 1] = positioned(layout_geometry.window_controls, window_controls, 'window-controls')
         end
     end
 
     if self.bottom then
         children[#children + 1] = positioned(layout_geometry.controller, self.bottom)
     else
-        local controller = default_controller(self.theme, self.actions, snapshot, self.title, layout_geometry, context)
+        local extensions = { left_controls = self.left_controls, right_controls = effective_right_controls }
+        local controller = default_controller(
+            self.theme, self.actions, snapshot, self.title, layout_geometry, context, extensions
+        )
         for _, child in ipairs(controller) do
             children[#children + 1] = child
-        end
-        if self.left_controls and layout_geometry.visibility.left_controls then
-            children[#children + 1] = positioned(layout_geometry.side.left_controls, self.left_controls)
-        end
-        if effective_right_controls and layout_geometry.visibility.right_controls then
-            children[#children + 1] = positioned(layout_geometry.right.right_controls, effective_right_controls)
         end
     end
 

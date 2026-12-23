@@ -4,6 +4,7 @@ from pathlib import Path
 import time
 import wave
 from direct_input import DirectInput
+from test_ass_text_probe import resize_viewport
 
 import pytest
 
@@ -57,6 +58,36 @@ def wait_for_navigation_key(client, process, log, enabled, timeout=5):
         time.sleep(0.05)
     pytest.fail(f"navigation ESC enabled={enabled} not reached; "
                 f"host log:\n{log.read_text(errors='replace')}")
+
+
+@pytest.mark.real_host
+@pytest.mark.parametrize('preset', ['original', 'reduced'])
+def test_settings_target_recovers_after_narrow_window(real_host_factory, tmp_path, preset):
+    script = Path(__file__).parents[2] / 'main.lua'
+    opts = tmp_path / 'config' / 'script-opts' / 'elxosc.conf'
+    opts.parent.mkdir(parents=True, exist_ok=True)
+    opts.write_text(f'player.layout.layout_option={preset}\nplayer.layout.scale=1.5\n'
+                    'player.auto_hide.enabled=no\n', encoding='utf-8')
+    media = tmp_path / 'settings.wav'
+    with wave.open(str(media), 'wb') as stream:
+        stream.setparams((1, 2, 48000, 0, 'NONE', 'not compressed'))
+        stream.writeframes(bytes(48000 * 2 * 12))
+    with real_host_factory(f'--script={script}', '--force-window=yes', '--geometry=1280x720',
+                           direct_input=True) as (client, _, process, log):
+        opened = 'user-data/elxosc-settings-open'
+        wait_for_property(client, process, log, opened, 'false')
+        client.command('set_property', 'pause', True)
+        client.command('loadfile', str(media))
+        wait_for_property(client, process, log, 'idle-active', False)
+        with DirectInput(process, client) as pointer:
+            for width, height, expected in [(640, 360, 'false'), (1280, 720, 'true')]:
+                viewport = resize_viewport(client, process, log, width, height)
+                x, y = round(viewport['w'] - 127 * 1.5), viewport['h'] - 60
+                pointer.move(x, y)
+                time.sleep(0.25)
+                pointer.click(x, y)
+                time.sleep(0.15)
+                wait_for_property(client, process, log, opened, expected)
 
 
 @pytest.mark.real_host

@@ -71,6 +71,9 @@ the same classes as `player.src.*`; internal State and assembly helpers stay in 
   shape environment, then checks every actual whole label. Observed width cannot
   shrink within that template; replacement environments reset it. Candidates are
   not a universal proportional-font upper bound. Helpers retain at most 32 templates.
+- `src/shell.lua` declares ordered player regions, control groups and media rows.
+  Presets are frozen before use. Geometry assigns space before mounted content
+  reads actions, snapshots and labels. These positions are not Define slots.
 - `src/layout.lua`, `geometry.lua`, `controls.lua`, `visuals.lua`, `data.lua`,
   `description.lua`, `text_controls.lua`, `theme.lua`: default shell, media policy
   and decoupled role lookup (`PlayerTheme.role(context, role)` / `PlayerThemeData:role`

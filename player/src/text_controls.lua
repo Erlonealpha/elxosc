@@ -10,6 +10,7 @@ local widget_mod = require 'src.widgets.framework'
 local widget_state_mod = require 'src.widgets.state'
 local context_mod = require 'player.src.context'
 local hover_text_mod = require 'src.widgets.hover_text'
+local SizedBox = require('widgets').SizedBox
 local data_mod = require 'player.src.data'
 local ambient_mod = require 'src.widgets.ambient'
 local text_layout_mod = require 'src.text.text_layout'
@@ -93,6 +94,7 @@ end
 ---@alias player._PlayerHoverTextOptions _HoverTextOptions
 
 ---@class player._PlayerTimeDisplayOptions
+---@field max_width           number?
 ---@field selector            PlayerSelectorFunction?
 ---@field channel             string?
 ---@field value               number?
@@ -111,6 +113,7 @@ end
 ---@field key                 any?
 
 ---@class player.PlayerTimeDisplay: StatefulWidget
+---@field max_width           number?
 ---@field selector            PlayerSelectorFunction?
 ---@field channel             string?
 ---@field equals?             fun(left: any?, right: any?): boolean
@@ -135,6 +138,7 @@ local PlayerTimeDisplay = std.class.new('PlayerTimeDisplay', StatefulWidget)
 function PlayerTimeDisplay:__init(options)
     options = options or {}
     self.key = options.key
+    self.max_width = options.max_width
     self.value = options.value
     self.selector = options.selector
     self.channel = options.channel
@@ -349,7 +353,7 @@ function PlayerTimeDisplayState:build(context)
     local scope = ambient_mod.TextLayoutScope.maybe_of(context)
     local layout = scope and scope.layout or text_layout_mod.get_default()
     local width = layout and self._time_width:resolve(layout, label, widget.style) or 0
-    return HoverText({
+    local content = HoverText({
         text = label,
         style = widget.style,
         alignment = widget.alignment,
@@ -367,6 +371,10 @@ function PlayerTimeDisplayState:build(context)
             end)
         end
     })
+    if widget.max_width and width > widget.max_width then
+        return SizedBox({ width = widget.max_width, child = content })
+    end
+    return content
 end
 
 ---@return PlayerTimeDisplayState

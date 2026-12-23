@@ -213,13 +213,21 @@ end
 ---@param actions         HostActions
 ---@param snapshot        PlayerSnapshot?
 ---@param title           string
----@param layout_geometry table<string, any>
+---@param layout_geometry ShellLayout
 ---@param context         BuildContext
+---@param extensions      { left_controls: PlayerControlBar?, right_controls: PlayerControlBar? }?
 ---@return Widget[]
-local function default_controller(theme, actions, snapshot, title, layout_geometry, context)
+local function default_controller(theme, actions, snapshot, title, layout_geometry, context, extensions)
     local labels = localization_mod.PlayerLocalizations.of(context)
     local tr = labels.translate
     local children = {}
+    ---@type table<string, Widget>
+    local content = {
+        left_controls = extensions and extensions.left_controls,
+        right_controls = extensions and extensions.right_controls
+    }
+    ---@type table<string, Widget>
+    local overlays = {}
     ---@param interaction _PlayerControlInteraction?
     ---@param item_rect   Rect
     ---@return _PlayerControlInteraction?
@@ -334,78 +342,77 @@ local function default_controller(theme, actions, snapshot, title, layout_geomet
         layout_geometry.controller,
         panel(theme, theme.controller_color, theme.controller_border_color, theme.controller_blur_radius, false)
     )
-    local chapter_seek_callback
-    if actions:has('set_chapter') and duration ~= nil and duration > 0 then
-        chapter_seek_callback = function (fraction)
-            local chapter = nearest_chapter(snapshot, fraction, duration)
-            if chapter ~= nil then
-                actions:set_chapter(chapter)
+    if layout_geometry.visibility.seekbar then
+        local chapter_seek_callback
+        if actions:has('set_chapter') and duration ~= nil and duration > 0 then
+            chapter_seek_callback = function (fraction)
+                local chapter = nearest_chapter(snapshot, fraction, duration)
+                if chapter ~= nil then
+                    actions:set_chapter(chapter)
+                end
             end
         end
-    end
-    local seek_callback
-    if duration ~= nil and duration > 0
-        and (snapshot == nil or snapshot:get('media_loaded') ~= false) and actions:has('seek_to') then
-        seek_callback = drag_seek_callback(
-            context, actions, snapshot, duration, theme.mouse_seek_pause and actions:has('set_pause')
-        )
-    end
-    local media = media_identity(snapshot)
-    local timeline_key = media ~= nil and ValueKey(media) or nil
-    local seekbar = PlayerChannelBuilder({
-        channel = 'timeline',
-        builder = function (selected)
-            local progress = type(selected) == 'table' and selected.progress or 0
-            local active_ranges = type(selected) == 'table' and merge_ranges(selected.ranges, true) or sponsors
-            return Timeline({
-                key = timeline_key,
-                progress = progress,
-                buffered = 0,
-                height = theme.progress_bar_height,
-                track_color = theme.seekbar_track_color,
-                buffered_color = theme.seekbar_buffer_color,
-                progress_color = theme.seekbar_progress_color,
-                handle_color = theme.seekbar_progress_color,
-                hover_track_color = nil,
-                hover_buffered_color = nil,
-                hover_progress_color = nil,
-                hover_handle_color = nil,
-                hover_handle_size = 0.8,
-                range_expand = 0,
-                hover_expand = theme.seekbar_hit_expand,
-                seek_mode = theme.seekbar_keyframes and 'keyframe' or 'exact',
-                markers = markers,
-                ranges = active_ranges,
-                marker_color = theme.chapter_marker_color,
-                current_marker_color = theme.chapter_marker_current_color,
-                range_color = theme.seek_range_color,
-                marker_style = theme.chapter_marker_style,
-                on_seek = seek_callback,
-                on_context_seek = chapter_seek_callback,
-                enabled = seek_callback ~= nil
-            })
+        local seek_callback
+        if duration ~= nil and duration > 0
+            and (snapshot == nil or snapshot:get('media_loaded') ~= false) and actions:has('seek_to') then
+            seek_callback = drag_seek_callback(
+                context, actions, snapshot, duration, theme.mouse_seek_pause and actions:has('set_pause')
+            )
         end
-    })
-    children[#children + 1] = positioned(layout_geometry.seekbar, seekbar)
-    local tooltip_style = TextStyle({
-        font_size = theme.time_font_size,
-        color = theme.title_color,
-        blur_radius = 1,
-        outline_width = 0.5,
-        outline_color = ColorBlack,
-        wrap = false
-    })
-    local text_layout_scope = TextLayoutScope.maybe_of(context)
-    local text_layout_service = text_layout_scope and text_layout_scope.layout or text_layout_mod.get_default()
-    ---@type string?
-    local cached_thumb_chapter
-    ---@type number?
-    local cached_thumb_width
-    ---@type Paragraph?
-    local cached_thumb_paragraph
-    children[#children + 1] = positioned(
-        layout_geometry.seekbar,
-        PlayerTimeTooltip({
+        local media = media_identity(snapshot)
+        local timeline_key = media ~= nil and ValueKey(media) or nil
+        local seekbar = PlayerChannelBuilder({
+            channel = 'timeline',
+            builder = function (selected)
+                local progress = type(selected) == 'table' and selected.progress or 0
+                local active_ranges = type(selected) == 'table' and merge_ranges(selected.ranges, true) or sponsors
+                return Timeline({
+                    key = timeline_key,
+                    progress = progress,
+                    buffered = 0,
+                    height = theme.progress_bar_height,
+                    track_color = theme.seekbar_track_color,
+                    buffered_color = theme.seekbar_buffer_color,
+                    progress_color = theme.seekbar_progress_color,
+                    handle_color = theme.seekbar_progress_color,
+                    hover_track_color = nil,
+                    hover_buffered_color = nil,
+                    hover_progress_color = nil,
+                    hover_handle_color = nil,
+                    hover_handle_size = 0.8,
+                    range_expand = 0,
+                    hover_expand = layout_geometry.seekbar_expand,
+                    seek_mode = theme.seekbar_keyframes and 'keyframe' or 'exact',
+                    markers = markers,
+                    ranges = active_ranges,
+                    marker_color = theme.chapter_marker_color,
+                    current_marker_color = theme.chapter_marker_current_color,
+                    range_color = theme.seek_range_color,
+                    marker_style = theme.chapter_marker_style,
+                    on_seek = seek_callback,
+                    on_context_seek = chapter_seek_callback,
+                    enabled = seek_callback ~= nil
+                })
+            end
+        })
+        content.seekbar = seekbar
+        local tooltip_style = TextStyle({
+            font_size = theme.time_font_size,
+            color = theme.title_color,
+            blur_radius = 1,
+            outline_width = 0.5,
+            outline_color = ColorBlack,
+            wrap = false
+        })
+        local text_layout_scope = TextLayoutScope.maybe_of(context)
+        local text_layout_service = text_layout_scope and text_layout_scope.layout or text_layout_mod.get_default()
+        ---@type string?
+        local cached_thumb_chapter
+        ---@type number?
+        local cached_thumb_width
+        ---@type Paragraph?
+        local cached_thumb_paragraph
+        overlays.seekbar = PlayerTimeTooltip({
             child = SizedBox({
                 width = layout_geometry.seekbar:width(),
                 height = layout_geometry.seekbar:height()
@@ -418,7 +425,7 @@ local function default_controller(theme, actions, snapshot, title, layout_geomet
             anchor_top = layout_geometry.seekbar.top,
             anchor_width = layout_geometry.seekbar:width(),
             anchor_height = layout_geometry.seekbar:height(),
-            expand = theme.seekbar_hit_expand,
+            expand = layout_geometry.seekbar_expand,
             offset_x = 0,
             gap = 0,
             position_for_point = thumbfast_enabled and thumbfast_center or nil,
@@ -517,7 +524,7 @@ local function default_controller(theme, actions, snapshot, title, layout_geomet
                     end
                 end or nil
         })
-    )
+    end
 
     local label_style = TextStyle({
         font_size = theme.time_font_size,
@@ -550,128 +557,96 @@ local function default_controller(theme, actions, snapshot, title, layout_geomet
                 end
             end
         })
-        children[#children + 1] = positioned(
-            layout_geometry.title, Container({ alignment = Offset(0, 0.5), child = title_child })
-        )
+        content.title = Container({ alignment = Offset(0, 0.5), child = title_child })
     end
-    local time_left_widget = PlayerTimeDisplay({
-        channel = 'progress',
-        selector = time_value,
-        value = snapshot_number(snapshot, 'time_pos'),
-        duration = duration,
-        show_milliseconds = theme.time_ms,
-        unicode_minus = theme.unicode_minus,
-        fixed = theme.time_format == 'fixed',
-        toggle_mode = 'milliseconds',
-        style = label_style,
-        hover_color = theme.hover_color,
-        hover_shadow_color = theme.hover_glow_color,
-        hover_shadow_radius = theme.button_glow_amount,
-        alignment = Offset(0, 0.5)
+    local chapter = layout_geometry.visibility.chapter and current_chapter_title(snapshot, labels) or ''
+    local chapter_child
+    local chapter_style = TextStyle({
+        font_size = theme.time_font_size,
+        color = theme.chapter_color,
+        outline_width = 1,
+        outline_color = ColorBlack,
+        wrap = false,
+        max_lines = 1,
+        overflow = 'ellipsis'
     })
-    local time_right_widget = PlayerTimeDisplay({
-        channel = 'progress',
-        selector = time_value,
-        value = snapshot_number(snapshot, 'time_pos'),
-        duration = duration,
-        show_remaining = not theme.time_total,
-        unicode_minus = theme.unicode_minus,
-        fixed = theme.time_format == 'fixed',
-        toggle_mode = 'remaining',
-        suffix = player_metadata.is_live(snapshot) and ' • LIVE' or '',
-        style = label_style,
-        hover_color = theme.hover_color,
-        hover_shadow_color = theme.hover_glow_color,
-        hover_shadow_radius = theme.button_glow_amount,
-        alignment = Offset(1, 0.5)
-    })
-    if layout_geometry.layout_option == 'original' then
+    if chapter ~= '' then
+        chapter_child = PlayerHoverText({
+            text = chapter,
+            style = chapter_style,
+            alignment = Offset(0, 0.5),
+            hover_color = theme.hover_color,
+            hover_shadow_color = theme.hover_glow_color,
+            hover_shadow_radius = theme.button_glow_amount,
+            on_tap = function ()
+                if actions:has('show_message') then
+                    actions:show_message(tr('controls.chapters'))
+                end
+            end
+        })
+        if not layout_geometry.inline_chapter then
+            content.chapter = chapter_child
+        end
+    end
+    if layout_geometry.visibility.time_row then
+        local left = layout_geometry.time_left
+        local right = layout_geometry.time_right
+        local time_limit = left and right
+            and (layout_geometry.inline_chapter and (right.right - left.left) * 0.4 or left:width())
+        local time_left_widget = PlayerTimeDisplay({
+            key = 'elapsed',
+            max_width = time_limit,
+            channel = 'progress',
+            selector = time_value,
+            value = snapshot_number(snapshot, 'time_pos'),
+            duration = duration,
+            show_milliseconds = theme.time_ms,
+            unicode_minus = theme.unicode_minus,
+            fixed = theme.time_format == 'fixed',
+            toggle_mode = 'milliseconds',
+            style = label_style,
+            hover_color = theme.hover_color,
+            hover_shadow_color = theme.hover_glow_color,
+            hover_shadow_radius = theme.button_glow_amount,
+            alignment = Offset(0, 0.5)
+        })
+        local time_right_widget = PlayerTimeDisplay({
+            key = 'remaining',
+            max_width = time_limit,
+            channel = 'progress',
+            selector = time_value,
+            value = snapshot_number(snapshot, 'time_pos'),
+            duration = duration,
+            show_remaining = not theme.time_total,
+            unicode_minus = theme.unicode_minus,
+            fixed = theme.time_format == 'fixed',
+            toggle_mode = 'remaining',
+            suffix = player_metadata.is_live(snapshot) and ' • LIVE' or '',
+            style = label_style,
+            hover_color = theme.hover_color,
+            hover_shadow_color = theme.hover_glow_color,
+            hover_shadow_radius = theme.button_glow_amount,
+            alignment = Offset(1, 0.5)
+        })
         local row_children = { time_left_widget }
-        local chapter = layout_geometry.visibility.chapter and current_chapter_title(snapshot, labels) or ''
-        if chapter ~= '' then
-            local chapter_style = TextStyle({
-                font_size = theme.time_font_size,
-                color = theme.chapter_color,
-                outline_width = 1,
-                outline_color = ColorBlack,
-                wrap = false,
-                max_lines = 1,
-                overflow = 'ellipsis'
-            })
+        if layout_geometry.inline_chapter and chapter_child then
             row_children[#row_children + 1] = Text(' • ', { style = chapter_style })
-            row_children[#row_children + 1] = Expanded(PlayerHoverText({
-                    text = chapter,
-                    style = chapter_style,
-                    alignment = Offset(0, 0.5),
-                    hover_color = theme.hover_color,
-                    hover_shadow_color = theme.hover_glow_color,
-                    hover_shadow_radius = theme.button_glow_amount,
-                    on_tap = function ()
-                        if actions:has('show_message') then
-                            actions:show_message(tr('controls.chapters'))
-                        end
-                    end
-                }))
+            row_children[#row_children + 1] = Expanded(chapter_child)
             row_children[#row_children + 1] = SizedBox({ width = 12 })
         else
             row_children[#row_children + 1] = Expanded(SizedBox.shrink())
         end
         row_children[#row_children + 1] = time_right_widget
-        children[#children + 1] = positioned(
-            Rect.from_ltwh(
-                layout_geometry.time_left.left, layout_geometry.time_left.top,
-                max(0, layout_geometry.time_right.right - layout_geometry.time_left.left),
-                layout_geometry.time_left:height()
-            ),
-            Row({
-                cross_alignment = 'center',
-                children = row_children
-            })
-        )
-    else
-        children[#children + 1] = positioned(layout_geometry.time_left, Container({ child = time_left_widget }))
-        children[#children + 1] = positioned(layout_geometry.time_right, Container({ child = time_right_widget }))
-        if layout_geometry.visibility.chapter then
-            local chapter = current_chapter_title(snapshot, labels)
-            if chapter ~= '' then
-                local chapter_style = TextStyle({
-                    font_size = theme.time_font_size,
-                    color = theme.chapter_color,
-                    outline_width = 1,
-                    outline_color = ColorBlack,
-                    wrap = false,
-                    max_lines = 1,
-                    overflow = 'ellipsis'
-                })
-                children[#children + 1] = positioned(
-                    layout_geometry.chapter,
-                    Container({
-                        alignment = Offset(0, 0.5),
-                        child = PlayerHoverText({
-                            text = chapter,
-                            style = chapter_style,
-                            hover_color = theme.hover_color,
-                            hover_shadow_color = theme.hover_glow_color,
-                            hover_shadow_radius = theme.button_glow_amount,
-                            on_tap = function ()
-                                if actions:has('show_message') then
-                                    actions:show_message(tr('controls.chapters'))
-                                end
-                            end
-                        })
-                    })
-                )
-            end
-        end
+        content.time_row = Row({ cross_alignment = 'center', children = row_children })
     end
 
-    if layout_geometry.visibility.volume_control and layout_geometry.visibility.volume_slider then
+    if layout_geometry.volume_background then
         children[#children + 1] = positioned(
             layout_geometry.volume_background, Container({ color = theme.volume_track_color })
         )
     end
-    if layout_geometry.visibility.volume_control and layout_geometry.visibility.volume_slider
-        and actions:has('set_volume') then
+    local slider_bounds = layout_geometry.volume
+    if slider_bounds and actions:has('set_volume') then
         local volume = snapshot_number(snapshot, 'volume') or 0
         local volume_max = snapshot_number(snapshot, 'volume_max') or 100
         volume_max = volume_max > 0 and volume_max or 100
@@ -691,62 +666,54 @@ local function default_controller(theme, actions, snapshot, title, layout_geomet
             end
             return clamp_fraction(fraction) * volume_max
         end
-        children[#children + 1] = positioned(
-            layout_geometry.volume,
-            GestureDetector(Slider({
-                value = volume_to_fraction(volume),
-                height = 8,
-                track_height = 2,
-                track_inset = 0,
-                thumb_radius = 8 * 0.45 * 0.8,
-                overlay_radius = 0,
-                show_hover_indicator = false,
-                hit_expand = theme.volume_hit_expand,
-                inactive_color = ColorTransparent,
-                active_color = theme.volume_progress_color,
-                thumb_color = theme.volume_progress_color,
-                on_changed = function (fraction)
-                    actions:set_volume(fraction_to_volume(fraction))
-                end
-            }), {
-                expand = theme.volume_hit_expand,
-                on_wheel = function (_, delta)
-                    delta = type(delta) == 'table' and delta.y or delta
-                    local next_volume = max(0, min(volume_max, volume + (delta > 0 and 5 or -5)))
-                    actions:set_volume(next_volume)
-                end
+        content.volume_slider = GestureDetector(Slider({
+            value = volume_to_fraction(volume),
+            height = 8,
+            track_height = 2,
+            track_inset = 0,
+            thumb_radius = 8 * 0.45 * 0.8,
+            overlay_radius = 0,
+            show_hover_indicator = false,
+            hit_expand = layout_geometry.volume_expand,
+            inactive_color = ColorTransparent,
+            active_color = theme.volume_progress_color,
+            thumb_color = theme.volume_progress_color,
+            on_changed = function (fraction)
+                actions:set_volume(fraction_to_volume(fraction))
+            end
+        }), {
+            expand = layout_geometry.volume_expand,
+            on_wheel = function (_, delta)
+                delta = type(delta) == 'table' and delta.y or delta
+                local next_volume = max(0, min(volume_max, volume + (delta > 0 and 5 or -5)))
+                actions:set_volume(next_volume)
+            end
+        })
+        overlays.volume_slider = PlayerTooltip({
+            child = SizedBox({
+                width = slider_bounds:width(),
+                height = slider_bounds:height()
+            }),
+            enabled = true,
+            follow_pointer = true,
+            bounds_width = layout_geometry.viewport:width(),
+            bounds_height = layout_geometry.viewport:height(),
+            anchor_left = slider_bounds.left,
+            anchor_top = slider_bounds.top,
+            anchor_width = slider_bounds:width(),
+            anchor_height = slider_bounds:height(),
+            text_for_point = function (point)
+                return string.format('%d%%', math.floor(fraction_to_volume(point.x / slider_bounds:width()) + 0.5))
+            end,
+            style = TextStyle({
+                font_size = theme.time_font_size,
+                color = theme.title_color,
+                blur_radius = 1,
+                outline_width = 0.5,
+                outline_color = ColorBlack,
+                wrap = false
             })
-        )
-        children[#children + 1] = positioned(
-            layout_geometry.volume,
-            PlayerTooltip({
-                child = SizedBox({
-                    width = layout_geometry.volume:width(),
-                    height = layout_geometry.volume:height()
-                }),
-                enabled = true,
-                follow_pointer = true,
-                bounds_width = layout_geometry.viewport:width(),
-                bounds_height = layout_geometry.viewport:height(),
-                anchor_left = layout_geometry.volume.left,
-                anchor_top = layout_geometry.volume.top,
-                anchor_width = layout_geometry.volume:width(),
-                anchor_height = layout_geometry.volume:height(),
-                text_for_point = function (point)
-                    return string.format(
-                        '%d%%', math.floor(fraction_to_volume(point.x / layout_geometry.volume:width()) + 0.5)
-                    )
-                end,
-                style = TextStyle({
-                    font_size = theme.time_font_size,
-                    color = theme.title_color,
-                    blur_radius = 1,
-                    outline_width = 0.5,
-                    outline_color = ColorBlack,
-                    wrap = false
-                })
-            })
-        )
+        })
     end
 
     ---@param name        string
@@ -759,12 +726,9 @@ local function default_controller(theme, actions, snapshot, title, layout_geomet
     local function add_center(name, action_name, icon_name, icon_size, color, callback, interaction)
         local item_rect = layout_geometry.center[name]
         if item_rect then
-            children[#children + 1] = positioned(
-                item_rect,
-                icon_control(
-                    theme, actions, name, action_name, icon_name, item_rect, icon_size, color, callback, nil,
-                    bounded_interaction(interaction, item_rect)
-                )
+            content[name] = icon_control(
+                theme, actions, name, action_name, icon_name, item_rect, icon_size, color, callback, nil,
+                bounded_interaction(interaction, item_rect)
             )
         end
     end
@@ -998,13 +962,9 @@ local function default_controller(theme, actions, snapshot, title, layout_geomet
     local function add_side(name, action_name, icon_name, interaction)
         local item_rect = layout_geometry.side[name]
         if item_rect and layout_geometry.visibility[name] then
-            children[#children + 1] = positioned(
-                item_rect,
-                icon_control(
-                    theme, actions, name, action_name, icon_name, item_rect, theme.side_button_size,
-                    theme.side_button_color, interaction and interaction.on_click or nil, nil,
-                    bounded_interaction(interaction, item_rect)
-                )
+            content[name] = icon_control(
+                theme, actions, name, action_name, icon_name, item_rect, theme.side_button_size, theme.side_button_color,
+                interaction and interaction.on_click or nil, nil, bounded_interaction(interaction, item_rect)
             )
         end
     end
@@ -1190,14 +1150,14 @@ local function default_controller(theme, actions, snapshot, title, layout_geomet
         local item_rect = layout_geometry.right[name]
         if item_rect and layout_geometry.visibility[name] then
             local action = item.action
-            children[#children + 1] = positioned(
-                item_rect,
-                icon_control(
-                    theme, actions, name, action, item.icon, item_rect, theme.side_button_size, theme.side_button_color,
-                    item.callback, nil, bounded_interaction(item, item_rect)
-                )
+            content[name] = icon_control(
+                theme, actions, name, action, item.icon, item_rect, theme.side_button_size, theme.side_button_color,
+                item.callback, nil, bounded_interaction(item, item_rect)
             )
         end
+    end
+    for _, child in ipairs(visuals_mod.fill(layout_geometry.placements, content, overlays)) do
+        children[#children + 1] = child
     end
     return children
 end

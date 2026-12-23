@@ -168,6 +168,7 @@
 ---@field ['player.mpv_config_schema'] mod.player.src.mpv_config_schema
 ---@field ['player.render.timeline'] mod.player.src.render.timeline
 ---@field ['player.settings_panel'] mod.player.src.settings_panel
+---@field ['player.shell'] mod.player.src.shell
 ---@field ['player.text_controls'] mod.player.src.text_controls
 ---@field ['player.theme'] mod.player.src.theme
 ---@field ['player.timeline'] mod.player.src.timeline
@@ -359,6 +360,7 @@ local Builtins = {}
 ---@overload fun(name: 'player.mpv_config_schema'): mod.player.src.mpv_config_schema
 ---@overload fun(name: 'player.render.timeline'): mod.player.src.render.timeline
 ---@overload fun(name: 'player.settings_panel'): mod.player.src.settings_panel
+---@overload fun(name: 'player.shell'): mod.player.src.shell
 ---@overload fun(name: 'player.text_controls'): mod.player.src.text_controls
 ---@overload fun(name: 'player.theme'): mod.player.src.theme
 ---@overload fun(name: 'player.timeline'): mod.player.src.timeline

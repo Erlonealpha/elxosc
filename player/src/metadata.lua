@@ -159,7 +159,7 @@ end
 ---@param snapshot PlayerSnapshot?
 ---@return string
 function M.description(snapshot)
-    local explicit = first_text(snapshot, { 'description', 'media_description' }, { 'description' })
+    local explicit = first_text(snapshot, { 'description', 'media_description' }, { 'description', 'DESCRIPTION' })
     if explicit then
         return explicit
     end

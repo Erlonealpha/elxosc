@@ -10,6 +10,37 @@
 几何定位标题栏、窗口控制、底部 metadata、时间线和播放控制。
 [应用构成](../PLAYER.md#应用构成)
 
+### 外壳与填充
+
+播放器内部先声明顶栏、媒体行、中央对称组和两侧组，再把已组装的内容填入位置。
+`original` 把经过时间、弹性章节和剩余时间放在同一行；`reduced` 把时间放到轨道两端，章节独立。
+预设选择只负责取出冻结的声明，既不执行动作，也不访问挂载中的上下文。内容可以使用当前位置的
+约束、实际文字度量和动作；不以预设名选择布局。背景、轨道及其预览共用区域，描述浮层最后合成。
+
+播放键保持在视口中央，两侧各自消费剩余空间。格宽、间距来自角色；可选项放不下时释放位置，
+成对导航按钮共同进退，扩展组整体收起。禁用控件可以保留视觉占位。极小窗口不创建零宽轨道输入。
+回归用独立几何基线、内容替换及第三份测试声明验证，并覆盖预设切换、空组、热更新及实际指针命中。
+
+播放器内部用 `shell.base()` 取得共用控制组与默认显示阈值。媒体行从控制行往上排，第二个参数是与下方带的间距，第三个参数为真时把时间和可选章节合成一行。以下示例把章节移到标题旁：
+
+```lua
+local shell = require 'player.src.shell'
+local preset = shell.base()
+    :row({ 'time_left', 'time_right' }, 28, true)
+    :row({ 'seekbar' }, 5)
+    :row({ 'chapter', 'title' }, 16)
+    :freeze()
+local layout = require('player.src.geometry').resolve(preset(), 1280, 720, { has_chapter = true })
+```
+
+`:group` 替换一组的顺序，`:spacing` 设置水平内距、底部控制行中心距及可选的媒体文字列间距。
+同排标题、描述和独立章节之间默认留 12 逻辑像素；空间不足时缩小间距，单列不留空隙。
+`:thresholds` 替换两侧的宽度门槛。
+内置预设沿用渐进显示策略：跳转和章节导航每少一对，门槛下调 100 逻辑像素；实际空间始终是硬限制。
+另设门槛时默认按声明的宽度生效，只有显式传入第二个参数才会按缺席的导航组下调。
+`:freeze()` 校验并复制声明；工厂每次返回独立副本，内置预设各取一次供解析器复用。
+`visuals.fill` 按位置名填入组件，浮层复用同一边界。扩展仍经 Define 登记；位置名不增加 Slot。
+
 ## ModernX 默认播放器
 
 默认播放器采用 ModernX 的产品行为，但不复制其 mpv/ASS 单体实现。默认能力包括：
@@ -102,30 +133,29 @@ WindowLayer 的 State 由各自的 entry 持有。
 ## 扩展按钮
 
 左右按钮可以来自多个 scope。使用默认位置和优先级时按登记顺序追加，显式顺序遵循
-[插槽与贡献顺序](DEFINE.md#插槽与贡献顺序)。每个按钮占 24×24 逻辑按钮格、45 逻辑像素
-步长。左侧从音量控件后向内追加，右侧从置顶按钮左侧向内追加，后续右侧内置控件向左
-顺移。空贡献不占空间；组与中央播放控件之间保留 21px，空间不足时隐藏该组。
+[插槽与贡献顺序](DEFINE.md#插槽与贡献顺序)。按钮格与间距取自 side 角色，默认 24×24、步长 45 逻辑像素。
+左侧从音量控件后向内追加。右侧从外向内为全屏、循环、置顶、设置、扩展组、信息、截图、下载。
+快捷弹出栏入口在扩展组靠设置的一端。空贡献不占空间；组与中央播放控件之间默认保留 21px，空间不足时隐藏该组。
 按钮继承 Main scale、AutoHide 和默认控制器生命周期。贡献内容自己管理运行时行为。
 原 `player.controls.extra_right_control` 单按钮入口已移除。
 
 `PlayerControlBar` 拷贝 `children`，负责固定按钮格；`PlayerControlButton` 提供图标、点击
 回调与 enabled 状态，复用 Main 的主题、hover/pressed/glow/disabled 样式。直接构造 Main
 时可使用 `left_controls`/`right_controls` 传入 PlayerControlBar；默认入口先组装 SlotWrap。
-开发 Demo 使用右侧追加入口。
 
 Main 标题栏、窗口控制和底部播放器骨架不是扩展的隐式 target；它们只能
 由播放器入口或未来另行批准的应用组合提供。
 
 ## 开发 Demo
 
-`main.lua` 的 `demo_enabled` 开关默认开启。入口发布受保护的 `development-demo` 模块，
+`main.lua` 在启动时读取 `core.demo.enabled`。启用时，入口发布受保护的 `development-demo` 模块，
 再执行单次 Define payload，向 `app.window_layer` 贡献 `DemoLauncher`，向
-`player.controls.right` 追加按钮。两个 Widget 由 Define 构造，共享一个 runtime controller。
+`player.controls.extension_popup` 追加按钮。两个 Widget 由 Define 构造，共享一个 runtime controller。
 `player.src.composition.build_app()` 组装默认根。封存后，入口将 `build_app_description()`
 提供的 Slot 描述与贡献组装，再更新 App 的根。
 开发 scope 保留一个 starter 至初始化窗口关闭，其他脚本可以在 seal 前登记贡献。
 
-点击置顶按钮左侧的 Demo 图标打开演示。**Close Demo** 移除页面并释放 Demo State 和消息，
+悬停在设置旁的快捷入口，再点击弹出栏中的 Demo 图标。**Close Demo** 移除页面并释放 Demo State 和消息，
 重新打开时创建新的 Demo。关闭时 WindowLayer 没有页面，打开时拦截传向下方播放器的背景点击。
 按钮继承 Main 的字号、颜色、glow、scale、AutoHide 和右侧按钮间距。
 
@@ -135,6 +165,8 @@ handle，返回结果经 `RouteResult` 更新首页 State。首页的 ESC 交回
 [操作与验证](../../../test/README.md#demo-navigation)
 
 ## 文本命中与时间占位
+
+描述优先取快照的显式描述，再读媒体标签 `description` 或 Matroska 常见的 `DESCRIPTION`，最后才回退到艺术家、日期和文件大小等信息。
 
 播放器时间/描述/文件大小预览保留原Positioned区域及锚点，区域内Align将loose约束
 传给内容GestureDetector。自然内容与明确时间占位决定hitbox，长串按可用宽度裁剪。

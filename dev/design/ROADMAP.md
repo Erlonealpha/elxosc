@@ -60,8 +60,8 @@ Gesture arena 和完整 modal key policy 仍需设计。
 默认 Main、AutoHide、thumbfast、扩展按钮、最小 Page/Popup、独立三层配置系统（含范围级多后端存储路由、
 `mpv.conf`/`mpvnet.conf` 顶层安全读写与 Define `config.use_storage`）、`Scrollable`/`Scrollbar`/`ListView`
 有限视口滚动、内置 `core.*`/`player.*` 全量配置热更新、两栏滚动设置面板（含 `TextField`/`Dropdown`/`SegmentedButton`/`Collapsible`）
-以及底部右侧通用快捷扩展弹出栏（`player.controls.extension_popup`）均已提供；后续播放器方向
-包括播放器样式基调演进（统一主题、流式可配置壳层）、右键菜单（`MenuAnchor`）
+以及底部右侧通用快捷扩展弹出栏（`player.controls.extension_popup`）均已提供。Main 的完整和精简预设
+共用[流式外壳](details/PLAYER_CONTROLS.md#外壳与填充)。后续播放器方向包括统一主题、右键菜单（`MenuAnchor`）
 与播放列表界面、字幕 `sub-pos` 避让及全局快捷键兼容。新产品与第三方 UI 集成应明确 capability、资源所有权和人工审阅范围。
 
 当前数据更新已有 snapshot/Store/Provider/State 链路与内部高频只读通道（`progress`、`timeline`）；

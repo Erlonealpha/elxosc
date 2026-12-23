@@ -866,6 +866,15 @@ F.test('DefaultApp narrows snapshot dependencies for progress, cache ranges and 
         cache_state = { ['seekable-ranges'] = { { start = 0, ['end'] = 30 } } }
     })
     local shell_builds, auto_hide_builds, time_builds = 0, 0, 0
+    local layout = require('player.src.layout').PlayerLayout
+    local original_build = layout.build
+    local layout_builds = 0
+    ---@param self    elxosc.player.PlayerLayout
+    ---@param context elxosc.BuildContext
+    layout.build = function (self, context)
+        layout_builds = layout_builds + 1
+        return original_build(self, context)
+    end
     local orig_shell = app_source.Main._build_shell
     local auto_hide_state_cls = AutoHide({ child = Text('x') }):create_state().__class
     local orig_auto_hide_build = auto_hide_state_cls.build
@@ -906,6 +915,7 @@ F.test('DefaultApp narrows snapshot dependencies for progress, cache ranges and 
         local auto_hide_el = find_widget_element(binding.root_element, AutoHide)
         F.eq(auto_hide_el.widget.top_hover_enabled, false, 'framed window starts with top hover disabled')
         shell_builds, auto_hide_builds, time_builds = 0, 0, 0
+        layout_builds = 0
 
         -- Sub-second progress updates keep shell, AutoHide and integer time labels clean.
         store:replace(store:get():copy({ time_pos = 12.4, percent_pos = 12.4, playtime_remaining = 87.6 }))
@@ -939,6 +949,7 @@ F.test('DefaultApp narrows snapshot dependencies for progress, cache ranges and 
         owner:layout()
         F.eq(time_builds, 1, 'crossing a second rebuilds only the changed time label')
         F.eq(shell_builds, 0, 'crossing a second still keeps Main shell clean')
+        F.eq(layout_builds, 0, 'progress and buffer updates never enter PlayerLayout or resolve geometry')
 
         -- Window fullscreen transition still updates AutoHide top_hover_enabled.
         store:replace(store:get():copy({ fullscreen = true }))
@@ -946,6 +957,7 @@ F.test('DefaultApp narrows snapshot dependencies for progress, cache ranges and 
         owner:layout()
         auto_hide_el = find_widget_element(binding.root_element, AutoHide)
         F.eq(auto_hide_builds, 1, 'fullscreen toggle rebuilds AutoHide once')
+        F.eq(layout_builds, 1, 'changed window controls resolve the layout once')
         F.eq(auto_hide_el.widget.top_hover_enabled, true, 'fullscreen enables top hover zone')
 
         binding:dispose()
@@ -953,6 +965,7 @@ F.test('DefaultApp narrows snapshot dependencies for progress, cache ranges and 
     end)
 
     app_source.Main._build_shell = orig_shell
+    layout.build = original_build
     auto_hide_state_cls.build = orig_auto_hide_build
     time_display_state_cls.build = orig_time_build
     if not ok then

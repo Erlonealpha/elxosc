@@ -20,7 +20,7 @@ ConfigScope（宿主提供 ConfigStore 时）
                     └── PlayerSettingsOverlay（按需挂载独立 Navigator + 设置面板）
 ```
 
-Main 拥有标题、窗口控制、媒体信息、时间线和播放按钮。扩展提供 Extension 和 WindowLayer
+Main 通过播放器外壳组合标题、窗口控制、媒体信息、时间线和播放按钮。完整与精简是同一外壳的行与分组预设，紧凑模式独立控制跳转语义。扩展提供 Extension 和 WindowLayer
 的内容。AutoHide 只作用于 Main，其他 Entry 持有各自的 State。
 [默认布局与可见性](details/PLAYER_CONTROLS.md)
 
