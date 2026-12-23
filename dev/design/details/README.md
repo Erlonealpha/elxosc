@@ -4,6 +4,7 @@
 | --- | --- |
 | 模块入口、collector、catalog 与兼容路径 | [模块加载与导出](MODULE_LOADING.md) |
 | Widget 状态、构建、Key 和 Provider | [Widget 运行时](WIDGET_RUNTIME.md) |
+| 语言标签、资源域与逐键回退 | [界面语言](LOCALIZATION.md) |
 | 基础组件与 Material 样式 | [控件](WIDGET_CONTROLS.md) |
 | Entry 遮挡、页面和返回结果 | [Overlay 与导航](NAVIGATION.md) |
 | 初始化事务、Slot 和扩展包 | [Define](DEFINE.md) |

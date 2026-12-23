@@ -46,6 +46,7 @@ local function submit_playback_command(command)
 end
 
 ---@class host._MpvActionsDefaultOptions
+---@field translate?           fun(key: string): string
 ---@field player_context?      MpPlayerContext
 ---@field timeline_async_seek? boolean
 ---@field open_settings?       fun()
@@ -54,6 +55,9 @@ end
 ---@return player.HostActions
 function M.default(options)
     options = options or {}
+    local function translate(key, fallback)
+        return options.translate and options.translate(key) or fallback
+    end
     local player_context = options.player_context
     local seek_to_async, set_pause_async
     if options.timeline_async_seek ~= false and type(mp.command_native_async) == 'function' then
@@ -224,17 +228,17 @@ function M.default(options)
             if player_context then
                 local current = player_context.store:get():capability('download')
                 if current.status == 'loading' then
-                    runtime_mp.commandv('show-text', 'Download in progress')
+                    runtime_mp.commandv('show-text', translate('download.progress', 'Download in progress'))
                     return
                 end
                 if current.status == 'available' and current.detail == 'downloaded' then
-                    runtime_mp.commandv('show-text', 'Already downloaded')
+                    runtime_mp.commandv('show-text', translate('download.already', 'Already downloaded'))
                     return
                 end
             end
             if type(runtime_mp.command_native_async) ~= 'function' then
                 set_capability('unavailable', 'async subprocess API unavailable')
-                runtime_mp.commandv('show-text', 'Download unavailable')
+                runtime_mp.commandv('show-text', translate('download.unavailable', 'Download unavailable'))
                 return
             end
             set_capability('loading', 'downloading')
@@ -272,10 +276,11 @@ function M.default(options)
             },
                 function (success, result, error_message)
                     if success and type(result) == 'table' and (result.status == nil or result.status == 0) then
-                        finish('available', 'downloaded', nil, 'Download completed')
+                        finish('available', 'downloaded', nil, translate('download.completed', 'Download completed'))
                     else
                         finish(
-                            'error', 'download failed', tostring(error_message or 'download failed'), 'Download failed'
+                            'error', 'download failed', tostring(error_message or 'download failed'),
+                            translate('download.failed', 'Download failed')
                         )
                     end
                 end)

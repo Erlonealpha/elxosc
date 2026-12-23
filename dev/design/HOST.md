@@ -2,6 +2,8 @@
 
 ## 接线与资源所有权
 
+语言包由宿主在启动时发现，扩展域在 Define 初始化期登记。[界面语言与资源域](details/LOCALIZATION.md)
+
 `host.mpv_app.App` 持有帧时钟、树、输入、显示和呈现资源。`host.mpv_player_app`
 负责媒体观察、受控动作、主题和播放器 activity 路由。每个观察器、adapter 和 timer
 只有一个所有者，负责正常退出和初始化失败时的清理。

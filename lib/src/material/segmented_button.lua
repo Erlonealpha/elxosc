@@ -10,6 +10,8 @@ local geometry = require 'src.foundation.geometry'
 local color_mod = require 'src.foundation.color'
 local paint_mod = require 'src.painting.paint'
 local text_style_mod = require 'src.text.text_style'
+local text_layout_mod = require 'src.text.text_layout'
+local ambient_mod = require 'src.widgets.ambient'
 local curve_mod = require 'src.animation.curve'
 local animation_mod = require 'src.animation.controller'
 local framework_mod = require 'src.widgets.framework'
@@ -111,6 +113,30 @@ function SegmentedButton:__init(options)
     self.height = options.height
     self.animation_duration = options.animation_duration
     self.theme = seg_theme --[[@as SegmentedButtonThemeData?]]
+end
+
+--- Equal-width cells must accommodate every selection without resizing.
+---@param context   BuildContext
+---@param segments  material.SegmentItem[]
+---@param font_size number?
+---@return number?
+function SegmentedButton.measure_width(context, segments, font_size)
+    local scope = ambient_mod.TextLayoutScope.maybe_of(context)
+    local layout = (scope and scope.layout) or text_layout_mod.get_default()
+    if not layout then
+        return nil
+    end
+    if not font_size then
+        local theme = Theme.maybe_of(context)
+        local inherited = theme and theme.data.segmented_button_theme
+        font_size = inherited and inherited.font_size or 11
+    end
+    local style = TextStyle({ font_size = font_size, bold = true })
+    local width = 52
+    for _, item in ipairs(segments) do
+        width = max(width, layout:measure_line(item.label, style) + 18)
+    end
+    return width * #segments
 end
 
 ---@class material._SegmentedButtonVisuals
@@ -254,15 +280,9 @@ function SegmentedButtonState:build(context)
     local widget = self.widget --[[@as material.SegmentedButton]]
     local visuals = self:_resolve_visuals(context)
     local count = #widget.segments
-    local seg_w = widget.width ~= nil and (widget.width / count) or 64
-    if widget.width == nil then
-        local max_chars = 0
-        for _, item in ipairs(widget.segments) do
-            max_chars = max(max_chars, #item.label)
-        end
-        seg_w = max(52, max_chars * (visuals.font_size * 0.62) + 18)
-    end
-    local total_w = seg_w * count
+    local total_w = widget.width or SegmentedButton.measure_width(context, widget.segments, visuals.font_size)
+        or 64 * count
+    local seg_w = total_w / count
     local height = visuals.height
     local selected_idx = find_selected_index(widget.segments, widget.value)
 

@@ -69,6 +69,13 @@ reordering or normal formatting changes can also produce differences and need
 review. The command is read-only; exit 1 indicates token differences and 2 an
 input/tool error. Annotation findings alone do not set a failing exit code.
 
+## Language pack template
+
+Run `python tools/generate_locale.py` from the project root to update
+[the English template](../locales/en.json) from the player and Material catalogs.
+It uses LuaJIT and the same bootstrap as the Lua suite. Pass `--check` to detect
+drift without writing. The command only targets the repository template.
+
 ## Extension metadata
 
 `generate_meta.py` derives package/type hints from the three owning catalogs and

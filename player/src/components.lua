@@ -15,11 +15,13 @@ local actions_mod = require 'player.src.actions'
 local icon_mod = require 'player.src.icon_map'
 local auto_hide_mod = require 'player.src.auto_hide'
 local ambients_mod = require 'player.src.ambients'
+local localizations_mod = require 'player.src.localizations'
 
 ---@class mod.player.src.components: mod.player.src.theme, mod.player.src.extension_controls, mod.player.src.text_controls, mod.player.src.tooltip, mod.player.src.timeline
 local M = {
     Main = app_mod.Main,
     PlayerApp = ambients_mod.PlayerApp,
+    PlayerLocalizations = localizations_mod.PlayerLocalizations,
     PlayerMain = app_mod.Main,
     WindowLayer = app_mod.WindowLayer,
     DefaultApp = app_mod.DefaultApp,

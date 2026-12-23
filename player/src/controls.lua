@@ -86,6 +86,7 @@ local positioned = visuals_mod.positioned
 
 ---@class mod.player.src.controls
 local M = {}
+local localization_mod = require 'player.src.localizations'
 
 ---@param snapshot PlayerSnapshot?
 ---@return number?
@@ -216,6 +217,8 @@ end
 ---@param context         BuildContext
 ---@return Widget[]
 local function default_controller(theme, actions, snapshot, title, layout_geometry, context)
+    local labels = localization_mod.PlayerLocalizations.of(context)
+    local tr = labels.translate
     local children = {}
     ---@param interaction _PlayerControlInteraction?
     ---@param item_rect   Rect
@@ -543,7 +546,7 @@ local function default_controller(theme, actions, snapshot, title, layout_geomet
                 if actions:has('show_stats') then
                     actions:show_stats()
                 elseif actions:has('show_message') then
-                    actions:show_message('Player information unavailable')
+                    actions:show_message(tr('controls.info_unavailable'))
                 end
             end
         })
@@ -584,7 +587,7 @@ local function default_controller(theme, actions, snapshot, title, layout_geomet
     })
     if layout_geometry.layout_option == 'original' then
         local row_children = { time_left_widget }
-        local chapter = layout_geometry.visibility.chapter and current_chapter_title(snapshot) or ''
+        local chapter = layout_geometry.visibility.chapter and current_chapter_title(snapshot, labels) or ''
         if chapter ~= '' then
             local chapter_style = TextStyle({
                 font_size = theme.time_font_size,
@@ -605,7 +608,7 @@ local function default_controller(theme, actions, snapshot, title, layout_geomet
                     hover_shadow_radius = theme.button_glow_amount,
                     on_tap = function ()
                         if actions:has('show_message') then
-                            actions:show_message('Chapter list')
+                            actions:show_message(tr('controls.chapters'))
                         end
                     end
                 }))
@@ -629,7 +632,7 @@ local function default_controller(theme, actions, snapshot, title, layout_geomet
         children[#children + 1] = positioned(layout_geometry.time_left, Container({ child = time_left_widget }))
         children[#children + 1] = positioned(layout_geometry.time_right, Container({ child = time_right_widget }))
         if layout_geometry.visibility.chapter then
-            local chapter = current_chapter_title(snapshot)
+            local chapter = current_chapter_title(snapshot, labels)
             if chapter ~= '' then
                 local chapter_style = TextStyle({
                     font_size = theme.time_font_size,
@@ -652,7 +655,7 @@ local function default_controller(theme, actions, snapshot, title, layout_geomet
                             hover_shadow_radius = theme.button_glow_amount,
                             on_tap = function ()
                                 if actions:has('show_message') then
-                                    actions:show_message('Chapter list')
+                                    actions:show_message(tr('controls.chapters'))
                                 end
                             end
                         })
@@ -780,17 +783,17 @@ local function default_controller(theme, actions, snapshot, title, layout_geomet
                 on_right_click = actions:has('playlist_shuffle')
                     and function ()
                         actions:playlist_shuffle()
-                        show_message('Playlist shuffled')
+                        show_message(tr('controls.shuffled'))
                     end or nil,
                 on_shift_click = function (button)
                     if button == 'left' and actions:has('select_playlist') then
                         actions:select_playlist()
                     elseif button == 'left' then
-                        show_message('Playlist selector unavailable')
+                        show_message(tr('controls.playlist_unavailable'))
                     elseif button == 'right' and actions:has('playlist_first') then
                         actions:playlist_first()
                     elseif button == 'right' then
-                        show_message('Playlist first-item action unavailable')
+                        show_message(tr('controls.first_unavailable'))
                     end
                 end
             }
@@ -807,17 +810,17 @@ local function default_controller(theme, actions, snapshot, title, layout_geomet
                 on_right_click = actions:has('playlist_shuffle')
                     and function ()
                         actions:playlist_shuffle()
-                        show_message('Playlist shuffled')
+                        show_message(tr('controls.shuffled'))
                     end or nil,
                 on_shift_click = function (button)
                     if button == 'left' and actions:has('select_playlist') then
                         actions:select_playlist()
                     elseif button == 'left' then
-                        show_message('Playlist selector unavailable')
+                        show_message(tr('controls.playlist_unavailable'))
                     elseif button == 'right' and actions:has('playlist_last') then
                         actions:playlist_last()
                     elseif button == 'right' then
-                        show_message('Playlist last-item action unavailable')
+                        show_message(tr('controls.last_unavailable'))
                     end
                 end
             }
@@ -835,7 +838,7 @@ local function default_controller(theme, actions, snapshot, title, layout_geomet
             elseif delta > 0 and actions:has('chapter_next') then
                 actions:chapter_next()
             else
-                show_message('Chapter navigation unavailable')
+                show_message(tr('controls.navigation_unavailable'))
             end
         end
         add_center(
@@ -853,11 +856,11 @@ local function default_controller(theme, actions, snapshot, title, layout_geomet
                     if button == 'left' and actions:has('select_chapter') then
                         actions:select_chapter()
                     elseif button == 'left' then
-                        show_message('Chapter selector unavailable')
+                        show_message(tr('controls.chapter_unavailable'))
                     elseif button == 'right' and actions:has('chapter_next') then
                         actions:chapter_next()
                     elseif button == 'right' then
-                        show_message('Chapter navigation unavailable')
+                        show_message(tr('controls.navigation_unavailable'))
                     end
                 end,
                 soft_repeat = theme.chapter_softrepeat
@@ -878,11 +881,11 @@ local function default_controller(theme, actions, snapshot, title, layout_geomet
                     if button == 'left' and actions:has('select_chapter') then
                         actions:select_chapter()
                     elseif button == 'left' then
-                        show_message('Chapter selector unavailable')
+                        show_message(tr('controls.chapter_unavailable'))
                     elseif button == 'right' and actions:has('chapter_next') then
                         actions:chapter_next()
                     elseif button == 'right' then
-                        show_message('Chapter navigation unavailable')
+                        show_message(tr('controls.navigation_unavailable'))
                     end
                 end,
                 soft_repeat = theme.chapter_softrepeat
@@ -940,7 +943,7 @@ local function default_controller(theme, actions, snapshot, title, layout_geomet
             on_right_click = actions:has('playlist_shuffle')
                 and function ()
                     actions:playlist_shuffle()
-                    show_message('Playlist shuffled')
+                    show_message(tr('controls.shuffled'))
                 end or nil,
             on_shift_click = theme.loop_in_pause and is_paused and function ()
                     if actions:has('toggle_loop') then
@@ -963,7 +966,7 @@ local function default_controller(theme, actions, snapshot, title, layout_geomet
         if next_id ~= nil and actions:has('set_track') then
             actions:set_track(kind, next_id)
             if actions:has('show_message') then
-                actions:show_message(track_list_message(snapshot, kind))
+                actions:show_message(track_list_message(snapshot, kind, labels))
             end
             return
         end
@@ -977,7 +980,7 @@ local function default_controller(theme, actions, snapshot, title, layout_geomet
             actions:cycle_subtitle_reverse()
         end
         if actions:has('show_message') then
-            actions:show_message(track_list_message(snapshot, kind))
+            actions:show_message(track_list_message(snapshot, kind, labels))
         end
     end
     ---@param kind PlayerTrackKind
@@ -1020,15 +1023,15 @@ local function default_controller(theme, actions, snapshot, title, layout_geomet
             if button == 'left' and actions:has('select_audio_track') then
                 actions:select_audio_track()
             elseif button == 'left' then
-                show_message('Audio selector unavailable')
+                show_message(tr('controls.audio_unavailable'))
             elseif button == 'right' and actions:has('load_audio_track') then
                 actions:load_audio_track()
             elseif button == 'right' then
-                show_message('External audio-track loader unavailable')
+                show_message(tr('controls.audio_loader'))
             end
         end,
-        tooltip = track_tooltip(snapshot, 'audio'),
-        disabled_tooltip = 'No audio available'
+        tooltip = track_tooltip(snapshot, 'audio', labels),
+        disabled_tooltip = tr('controls.no_audio')
     })
     add_side('subtitle', nil, 'subtitle', {
         enabled = has_track_data('sub') and (actions:has('set_track') or actions:has('cycle_subtitle')),
@@ -1045,13 +1048,13 @@ local function default_controller(theme, actions, snapshot, title, layout_geomet
             if button == 'left' and actions:has('select_subtitle') then
                 actions:select_subtitle()
             elseif button == 'left' then
-                show_message('Subtitle selector unavailable')
+                show_message(tr('controls.subtitle_unavailable'))
             elseif button == 'right' then
                 cycle_track('sub', 1)
             end
         end,
-        tooltip = track_tooltip(snapshot, 'sub'),
-        disabled_tooltip = 'No subtitles available'
+        tooltip = track_tooltip(snapshot, 'sub', labels),
+        disabled_tooltip = tr('controls.no_subtitles')
     })
     local volume = snapshot_number(snapshot, 'volume') or 0
     local volume_icon
@@ -1070,7 +1073,7 @@ local function default_controller(theme, actions, snapshot, title, layout_geomet
             if actions:has('select_audio_device') then
                 actions:select_audio_device()
             else
-                show_message('Audio-device selector unavailable')
+                show_message(tr('controls.device_unavailable'))
             end
         end,
         on_wheel = function (delta)
@@ -1090,26 +1093,26 @@ local function default_controller(theme, actions, snapshot, title, layout_geomet
     local download_available = yt_dlp_available
         and (download_capability == nil or download_capability.status == 'available'
             or download_capability.status == 'error')
-    local download_tooltip = 'Download'
+    local download_tooltip = tr('download.start')
     if yt_dlp_capability == nil then
-        download_tooltip = 'Download unavailable'
+        download_tooltip = tr('download.unavailable')
     elseif yt_dlp_capability.status == 'loading' then
-        download_tooltip = 'Download capability is loading'
+        download_tooltip = tr('download.loading')
     elseif yt_dlp_capability.status == 'error' then
-        download_tooltip = 'Download unavailable: '
-            .. (yt_dlp_capability.error or yt_dlp_capability.detail or 'probe failed')
+        local reason = yt_dlp_capability.error or yt_dlp_capability.detail or 'probe failed'
+        download_tooltip = tr('download.reason', { reason = reason })
     elseif not yt_dlp_available then
-        download_tooltip = 'Download unavailable'
+        download_tooltip = tr('download.unavailable')
     elseif download_capability then
         if download_capability.status == 'loading' then
-            download_tooltip = 'Downloading...'
+            download_tooltip = tr('download.busy')
         elseif download_capability.status == 'available' and download_capability.detail == 'downloaded' then
-            download_tooltip = 'Already downloaded'
+            download_tooltip = tr('download.already')
         elseif download_capability.status == 'error' then
-            download_tooltip = 'Download failed: '
-                .. (download_capability.error or download_capability.detail or 'unavailable')
+            local reason = download_capability.error or download_capability.detail or 'unavailable'
+            download_tooltip = tr('download.error', { reason = reason })
         elseif download_capability.status == 'unavailable' then
-            download_tooltip = 'Download unavailable'
+            download_tooltip = tr('download.unavailable')
         end
     end
     local right_icons = {
@@ -1122,13 +1125,13 @@ local function default_controller(theme, actions, snapshot, title, layout_geomet
             name = 'loop',
             action = 'toggle_loop',
             icon = snapshot and snapshot:get('loop_file') == true and 'loop_on' or 'loop',
-            tooltip = snapshot and snapshot:get('loop_file') == true and 'Disable loop' or 'Loop'
+            tooltip = snapshot and snapshot:get('loop_file') == true and tr('controls.loop_off') or tr('controls.loop')
         },
         {
             name = 'ontop',
             action = 'toggle_ontop',
             icon = snapshot and snapshot:get('ontop') == true and 'pinned' or 'unpinned',
-            tooltip = snapshot and snapshot:get('ontop') == true and 'Unpin window' or 'Keep on top'
+            tooltip = snapshot and snapshot:get('ontop') == true and tr('controls.unpin') or tr('controls.pin')
         },
         {
             name = 'info',
@@ -1140,8 +1143,8 @@ local function default_controller(theme, actions, snapshot, title, layout_geomet
                 end
             end,
             enabled = actions:has('show_stats') and stats_available,
-            tooltip = 'Player information',
-            disabled_tooltip = 'Information unavailable'
+            tooltip = tr('controls.info'),
+            disabled_tooltip = tr('controls.no_info')
         },
         {
             name = 'screenshot',
@@ -1153,8 +1156,8 @@ local function default_controller(theme, actions, snapshot, title, layout_geomet
                 end
             end,
             enabled = actions:has('screenshot'),
-            tooltip = 'Screenshot',
-            disabled_tooltip = 'Screenshot unavailable'
+            tooltip = tr('controls.screenshot'),
+            disabled_tooltip = tr('controls.no_screenshot')
         },
         {
             name = 'download',
@@ -1166,7 +1169,7 @@ local function default_controller(theme, actions, snapshot, title, layout_geomet
                 if actions:has('download') and source then
                     actions:download(source)
                 elseif actions:has('show_message') then
-                    actions:show_message('Download URL unavailable')
+                    actions:show_message(tr('download.url'))
                 end
             end,
             enabled = actions:has('download') and is_url and download_available,
@@ -1178,8 +1181,8 @@ local function default_controller(theme, actions, snapshot, title, layout_geomet
             action = 'open_settings',
             icon = 'settings',
             enabled = actions:has('open_settings'),
-            tooltip = 'Settings',
-            disabled_tooltip = 'Settings unavailable'
+            tooltip = labels.settings_tooltip,
+            disabled_tooltip = labels.settings_unavailable
         }
     }
     for _, item in ipairs(right_icons) do

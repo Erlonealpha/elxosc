@@ -1,5 +1,13 @@
 # Configuration System (`config/`)
 
+The UI layer accepts a `localize(item, merged, external)` resolver after descriptor
+merging. It operates on presentation data. Groups use `group_id` or the original
+group name for identity, ordering and fold state. Without either, a standalone
+`group_key` is qualified by the default group (including the extension scope).
+The [player resolver](../locales/README.md#扩展初始化和升级)
+supports `label_key`, `description_key`, `group_key`, `choice_keys` and an optional
+`locale_domain`. External literals override implicit and embedded translation keys.
+
 `config/` owns the host-independent configuration data and management layers.
 `require 'config'` collects the core schema, backend, registry, and store APIs
 with zero `mp` and zero UI/Widget dependencies.

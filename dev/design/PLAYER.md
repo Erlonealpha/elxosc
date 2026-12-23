@@ -51,6 +51,8 @@ Main 拥有标题、窗口控制、媒体信息、时间线和播放按钮。扩
 
 ## 配置和对外接口热更新
 
+界面语言偏好使用 `core.locale`。应用在设置和主界面的共同祖先提供语言环境。分类、分组和控件用稳定标识保存状态。[语言包约定](details/LOCALIZATION.md)
+
 内置 `core.*` 与 `player.*` 全量 Schema 由 `player/src/config_schema.lua` 注册，默认值与
 现有播放器基线等价。`PlayerThemeConfigBridge` 仅响应喂入 `PlayerThemeData` 的配置键变更并
 派生新不可变主题实例；`Main` 与 `DefaultApp` 分别通过 `ConfigWatch` 精准监听

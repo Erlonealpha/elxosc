@@ -24,6 +24,7 @@
 ---@field ['foundation.geometry'] mod.src.foundation.geometry
 ---@field ['foundation.key'] mod.src.foundation.key
 ---@field ['foundation.key_event'] mod.src.foundation.key_event
+---@field ['foundation.locale'] mod.src.foundation.locale
 ---@field ['foundation.pointer_event'] mod.src.foundation.pointer_event
 ---@field ['foundation.transform'] mod.src.foundation.transform
 ---@field ['painting.canvas'] mod.src.painting.canvas
@@ -93,6 +94,7 @@
 ---@field ['widgets.icon'] mod.src.widgets.icon
 ---@field ['widgets.key'] mod.src.widgets.key
 ---@field ['widgets.list_view'] mod.src.widgets.list_view
+---@field ['widgets.localizations'] mod.src.widgets.localizations
 ---@field ['widgets.navigation'] mod.src.widgets.navigation
 ---@field ['widgets.offset_box'] mod.src.widgets.offset_box
 ---@field ['widgets.overflow'] mod.src.widgets.overflow
@@ -134,6 +136,7 @@
 ---@field ['material.icon_button'] mod.src.material.icon_button
 ---@field ['material.icons'] mod.src.material.icons
 ---@field ['material.list_tile'] mod.src.material.list_tile
+---@field ['material.localizations'] mod.src.material.localizations
 ---@field ['material.outlined_button'] mod.src.material.outlined_button
 ---@field ['material.progress_indicator'] mod.src.material.progress_indicator
 ---@field ['material.scrollbar'] mod.src.material.scrollbar
@@ -160,6 +163,7 @@
 ---@field ['player.geometry'] mod.player.src.geometry
 ---@field ['player.icon_map'] mod.player.src.icon_map
 ---@field ['player.layout'] mod.player.src.layout
+---@field ['player.localizations'] mod.player.src.localizations
 ---@field ['player.metadata'] mod.player.src.metadata
 ---@field ['player.mpv_config_schema'] mod.player.src.mpv_config_schema
 ---@field ['player.render.timeline'] mod.player.src.render.timeline
@@ -181,6 +185,7 @@
 ---@field ['define.package_catalog'] mod.define.package_catalog
 ---@field ['mp'] host.MpPackage
 ---@field ['config'] host.ConfigPackage
+---@field ['i18n'] host.I18nPackage
 ---@field ['std'] elxstd
 
 --- Describes names available in a Define payload, without declaring editor globals.
@@ -210,6 +215,7 @@ local Builtins = {}
 ---@overload fun(name: 'foundation.geometry'): mod.src.foundation.geometry
 ---@overload fun(name: 'foundation.key'): mod.src.foundation.key
 ---@overload fun(name: 'foundation.key_event'): mod.src.foundation.key_event
+---@overload fun(name: 'foundation.locale'): mod.src.foundation.locale
 ---@overload fun(name: 'foundation.pointer_event'): mod.src.foundation.pointer_event
 ---@overload fun(name: 'foundation.transform'): mod.src.foundation.transform
 ---@overload fun(name: 'painting.canvas'): mod.src.painting.canvas
@@ -279,6 +285,7 @@ local Builtins = {}
 ---@overload fun(name: 'widgets.icon'): mod.src.widgets.icon
 ---@overload fun(name: 'widgets.key'): mod.src.widgets.key
 ---@overload fun(name: 'widgets.list_view'): mod.src.widgets.list_view
+---@overload fun(name: 'widgets.localizations'): mod.src.widgets.localizations
 ---@overload fun(name: 'widgets.navigation'): mod.src.widgets.navigation
 ---@overload fun(name: 'widgets.offset_box'): mod.src.widgets.offset_box
 ---@overload fun(name: 'widgets.overflow'): mod.src.widgets.overflow
@@ -320,6 +327,7 @@ local Builtins = {}
 ---@overload fun(name: 'material.icon_button'): mod.src.material.icon_button
 ---@overload fun(name: 'material.icons'): mod.src.material.icons
 ---@overload fun(name: 'material.list_tile'): mod.src.material.list_tile
+---@overload fun(name: 'material.localizations'): mod.src.material.localizations
 ---@overload fun(name: 'material.outlined_button'): mod.src.material.outlined_button
 ---@overload fun(name: 'material.progress_indicator'): mod.src.material.progress_indicator
 ---@overload fun(name: 'material.scrollbar'): mod.src.material.scrollbar
@@ -346,6 +354,7 @@ local Builtins = {}
 ---@overload fun(name: 'player.geometry'): mod.player.src.geometry
 ---@overload fun(name: 'player.icon_map'): mod.player.src.icon_map
 ---@overload fun(name: 'player.layout'): mod.player.src.layout
+---@overload fun(name: 'player.localizations'): mod.player.src.localizations
 ---@overload fun(name: 'player.metadata'): mod.player.src.metadata
 ---@overload fun(name: 'player.mpv_config_schema'): mod.player.src.mpv_config_schema
 ---@overload fun(name: 'player.render.timeline'): mod.player.src.render.timeline
@@ -367,6 +376,7 @@ local Builtins = {}
 ---@overload fun(name: 'define.package_catalog'): mod.define.package_catalog
 ---@overload fun(name: 'mp'): host.MpPackage
 ---@overload fun(name: 'config'): host.ConfigPackage
+---@overload fun(name: 'i18n'): host.I18nPackage
 ---@overload fun(name: 'std'): elxstd
 function Builtins.import_as(name)
 end

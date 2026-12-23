@@ -683,6 +683,14 @@ F.test(
                 }
             },
             {
+                key = 'ext.test.uneven_enum',
+                type = 'enum',
+                choices = { 'a', 'b', 'c' },
+                default = 'a',
+                access = 'public',
+                meta = { choice_labels = { b = 'Very wide label' } }
+            },
+            {
                 key = 'ext.test.long_enum',
                 type = 'enum',
                 choices = { 'gap', 'bar', 'single-bar', 'triangle' },
@@ -714,6 +722,8 @@ F.test(
                 })), false)
 
         local short_ctrl = find_by_key(tree.root_element, 'cfg-ctrl-ext.test.short_enum')
+        local uneven = find_by_key(tree.root_element, 'cfg-ctrl-ext.test.uneven_enum')
+        F.ok(uneven and std.isinstance(uneven.widget, Dropdown), 'one wide label exceeds the equal-cell budget')
         local long_ctrl = find_by_key(tree.root_element, 'cfg-ctrl-ext.test.long_enum')
         local slider_ctrl = find_by_key(tree.root_element, 'cfg-ctrl-ext.test.ratio')
         F.ok(

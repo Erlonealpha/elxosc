@@ -121,9 +121,10 @@ end
 
 ---@param snapshot PlayerSnapshot?
 ---@return string
-local function current_chapter_title(snapshot)
+---@param labels   player.PlayerLabels?
+local function current_chapter_title(snapshot, labels)
     if snapshot and snapshot:get('buffering') == true then
-        return 'Buffering...'
+        return labels and labels.translate('media.buffering') or 'Buffering...'
     end
     local explicit = snapshot_text(snapshot, { 'chapter_title' }, '')
     if explicit ~= '' then
@@ -343,9 +344,11 @@ end
 ---@param snapshot PlayerSnapshot?
 ---@param kind     'audio' | 'sub'
 ---@return string
-local function track_tooltip(snapshot, kind)
-    local label = kind == 'audio' and 'Audio' or 'Subtitles'
-    local unavailable = kind == 'audio' and 'No audio available' or 'No subtitles available'
+---@param labels   player.PlayerLabels?
+local function track_tooltip(snapshot, kind, labels)
+    local label = labels and labels.translate('tracks.' .. kind) or (kind == 'audio' and 'Audio' or 'Subtitles')
+    local unavailable = labels and labels.translate(kind == 'audio' and 'controls.no_audio' or 'controls.no_subtitles')
+        or (kind == 'audio' and 'No audio available' or 'No subtitles available')
     local tracks = snapshot and snapshot:get('track_list') or nil
     if type(tracks) ~= 'table' then
         return label
@@ -364,7 +367,7 @@ local function track_tooltip(snapshot, kind)
         return unavailable
     end
     if selected == nil then
-        return label .. ' off'
+        return labels and labels.translate('tracks.off', { label = label }) or label .. ' off'
     end
     local selected_data = selected --[[@as table<string, any>]]
     local id = tonumber(selected_data.id)
@@ -384,11 +387,12 @@ end
 ---@param snapshot PlayerSnapshot?
 ---@param kind     'audio' | 'sub'
 ---@return string
-local function track_list_message(snapshot, kind)
-    local label = kind == 'audio' and 'Audio' or 'Subtitles'
+---@param labels   player.PlayerLabels?
+local function track_list_message(snapshot, kind, labels)
+    local label = labels and labels.translate('tracks.' .. kind) or (kind == 'audio' and 'Audio' or 'Subtitles')
     local tracks = snapshot and snapshot:get('track_list') or nil
     if type(tracks) ~= 'table' then
-        return label .. ': unavailable'
+        return labels and labels.translate('tracks.unavailable', { label = label }) or label .. ': unavailable'
     end
     local names = {}
     for index, track in ipairs(array_items(tracks)) do
@@ -401,9 +405,13 @@ local function track_list_message(snapshot, kind)
         end
     end
     if #names == 0 then
-        return label .. ': unavailable'
+        return labels and labels.translate('tracks.unavailable', { label = label }) or label .. ': unavailable'
     end
-    return label .. ': ' .. table.concat(names, ', ')
+    local tracks_text = table.concat(names, ', ')
+    if labels then
+        return labels.translate('tracks.list', { label = label, tracks = tracks_text })
+    end
+    return label .. ': ' .. tracks_text
 end
 
 ---@param snapshot PlayerSnapshot?

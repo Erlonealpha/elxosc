@@ -56,6 +56,7 @@ local FilledButton = material_mod.FilledButton
 local OutlinedButton = material_mod.OutlinedButton
 local TextButton = material_mod.TextButton
 local can_write = schema_mod.can_write
+local MaterialLocalizations = material_mod.MaterialLocalizations
 local ConfigWatch = scope_mod.ConfigWatch
 local ConfigStore = store_mod.ConfigStore
 
@@ -90,6 +91,7 @@ local STEPPER_ARROW_STYLE = ButtonStyle({
 ---@field key                  string
 ---@field label                string
 ---@field description?         string
+---@field group_id             string
 ---@field group                string
 ---@field order                number
 ---@field control?             string
@@ -106,6 +108,7 @@ local STEPPER_ARROW_STYLE = ButtonStyle({
 ---@field descriptor SettingsItemDescriptor
 
 ---@class config.SettingsGroup
+---@field id    string
 ---@field name  string
 ---@field items SettingsGroupItem[]
 
@@ -122,6 +125,7 @@ local STEPPER_ARROW_STYLE = ButtonStyle({
 ---@alias config.SettingsControlBuilder fun(ctx: SettingsControlContext): Widget
 
 ---@class config._SettingsBuildOptions
+---@field localize?          fun(item: ConfigItem, meta: table<string, any>, external?: table<string, any>)
 ---@field prefix?            string
 ---@field ignore_item_meta?  boolean
 ---@field descriptors?       table<string, table<string, any>>
@@ -177,6 +181,16 @@ function M.resolve_descriptor(item, options)
             merged[field_name] = field_value
         end
     end
+    local group_id = merged.group_id or merged.group
+    if type(group_id) ~= 'string' or group_id == '' then
+        group_id = default_group_for_key(item.key)
+        if type(merged.group_key) == 'string' and merged.group_key ~= '' then
+            group_id = group_id .. '::' .. merged.group_key
+        end
+    end
+    if options and options.localize then
+        options.localize(item, merged, external)
+    end
     local label = type(merged.label) == 'string' and merged.label ~= '' and merged.label or humanize_key(item.key)
     local group = type(merged.group) == 'string' and merged.group ~= '' and merged.group
         or default_group_for_key(item.key)
@@ -186,6 +200,7 @@ function M.resolve_descriptor(item, options)
         label = label,
         description = type(merged.description) == 'string' and merged.description or nil,
         group = group,
+        group_id = group_id,
         order = order,
         control = type(merged.control) == 'string' and merged.control or nil,
         unit = type(merged.unit) == 'string' and merged.unit or nil,
@@ -240,11 +255,11 @@ function M.collect_groups(store, options)
     for _, item in ipairs(items) do
         local descriptor = M.resolve_descriptor(item, options)
         if M.is_visible(descriptor, store) then
-            local bucket = groups_map[descriptor.group]
+            local bucket = groups_map[descriptor.group_id]
             if bucket == nil then
                 bucket = {}
-                groups_map[descriptor.group] = bucket
-                group_names[#group_names + 1] = descriptor.group
+                groups_map[descriptor.group_id] = bucket
+                group_names[#group_names + 1] = descriptor.group_id
             end
             bucket[#bucket + 1] = { item = item, descriptor = descriptor }
         end
@@ -286,7 +301,7 @@ function M.collect_groups(store, options)
                 end
                 return left.item.key < right.item.key
             end)
-            groups[#groups + 1] = { name = name, items = bucket }
+            groups[#groups + 1] = { id = name, name = assert(bucket[1]).descriptor.group, items = bucket }
         end
     end
     return groups
@@ -404,26 +419,30 @@ function SettingsTextEditorState:_commit(raw)
         local parsed = tonumber(raw)
         if parsed == nil or parsed ~= parsed or parsed == math.huge or parsed == -math.huge then
             self:set_state(function ()
-                self.error_text = 'Enter a valid number'
+                self.error_text = 'settings.invalid_number'
             end)
             return
         end
         local quantized = quantize_number(parsed, widget.item)
         local ok, err = widget.on_commit(quantized)
         self:set_state(function ()
-            self.error_text = ok and nil or (err or 'Invalid value')
+            self.error_text = not ok and (err or 'settings.invalid_value') or nil
         end)
         return
     end
     local ok, err = widget.on_commit(raw)
     self:set_state(function ()
-        self.error_text = ok and nil or (err or 'Invalid value')
+        self.error_text = not ok and (err or 'settings.invalid_value') or nil
     end)
 end
 
 ---@return Widget
-function SettingsTextEditorState:build()
+function SettingsTextEditorState:build(context)
     local widget = self.widget --[[@as config.SettingsTextEditor]]
+    local message = self.error_text
+    if message == 'settings.invalid_number' or message == 'settings.invalid_value' then
+        message = MaterialLocalizations.translate(context, message)
+    end
     return TextField({
         key = widget.field_key,
         value = widget.value,
@@ -431,7 +450,7 @@ function SettingsTextEditorState:build()
         width = widget.width,
         height = 28,
         placeholder = widget.placeholder,
-        error_text = self.error_text,
+        error_text = message,
         on_changed = function ()
             if self.error_text ~= nil then
                 self:set_state(function ()
@@ -589,24 +608,18 @@ function M.default_control_for(ctx)
         local labels = descriptor.choice_labels or {}
         local descriptions = descriptor.choice_descriptions or {}
         local choices = item:get_choices() or {}
-        local use_segmented = descriptor.control == 'segmented'
-        if not use_segmented and descriptor.control == nil and descriptor.choice_descriptions == nil and #choices >= 2
-            and #choices <= 3 then
-            use_segmented = true
-            for _, choice in ipairs(choices) do
-                local label = labels[choice] or tostring(choice)
-                if #label > 10 then
-                    use_segmented = false
-                    break
-                end
-            end
-        end
-        if use_segmented and #choices > 0 then
-            local segments = {}
+        local automatic = descriptor.control == nil and descriptor.choice_descriptions == nil
+            and #choices >= 2 and #choices <= 3
+        local segments = {}
+        if automatic or descriptor.control == 'segmented' then
             for index, choice in ipairs(choices) do
                 segments[index] = { value = choice, label = labels[choice] or tostring(choice) }
             end
+        end
+        local width = automatic and SegmentedButton.measure_width(ctx.context, segments) or nil
+        if #segments > 0 and (not automatic or (width and width <= 232)) then
             return SegmentedButton({
+                width = width,
                 key = 'cfg-ctrl-' .. item.key,
                 value = value,
                 segments = segments,
@@ -724,17 +737,22 @@ function M.settings_row_shell(ctx, control)
             style = TextStyle({ font_size = 14, bold = true, color = Color.rgba(0xF2F6FCFF) })
         })
     }
-    if inspect.dirty then
-        tags[#tags + 1] = status_tag('Modified', Color.rgba(0xC97A18FF))
-    end
-    if inspect.effective_layer == 'transient' then
-        tags[#tags + 1] = status_tag('Preview', Color.rgba(0x1E88E5FF))
-    end
-    if descriptor.restart_required then
-        tags[#tags + 1] = status_tag('Restart', Color.rgba(0x6D4C9FFF))
-    end
-    if inspect.access == 'readonly' then
-        tags[#tags + 1] = status_tag('Readonly', Color.rgba(0x546E7AFF))
+    local preview = inspect.effective_layer == 'transient'
+    local readonly = inspect.access == 'readonly'
+    if inspect.dirty or preview or descriptor.restart_required or readonly then
+        local tr = MaterialLocalizations.translator(ctx.context)
+        if inspect.dirty then
+            tags[#tags + 1] = status_tag(tr('settings.modified'), Color.rgba(0xC97A18FF))
+        end
+        if preview then
+            tags[#tags + 1] = status_tag(tr('settings.preview'), Color.rgba(0x1E88E5FF))
+        end
+        if descriptor.restart_required then
+            tags[#tags + 1] = status_tag(tr('settings.restart'), Color.rgba(0x6D4C9FFF))
+        end
+        if readonly then
+            tags[#tags + 1] = status_tag(tr('settings.readonly'), Color.rgba(0x546E7AFF))
+        end
     end
 
     local left_children = {
@@ -855,6 +873,16 @@ function M.build_setting_row(item, store, options)
     })
 end
 
+---@class config.EmptySettings: StatelessWidget
+---@overload fun(): self
+local EmptySettings = std.class.new('EmptySettings', framework_mod.StatelessWidget)
+
+function EmptySettings:build(context)
+    return Text(MaterialLocalizations.translate(context, 'settings.empty'), {
+        style = TextStyle({ font_size = 13, color = Color.rgba(0x9CB0C8FF) })
+    })
+end
+
 --- Build grouped settings sections with unified headers, dividers, and rows.
 ---@param store   ConfigStore
 ---@param options _SettingsBuildOptions?
@@ -874,9 +902,7 @@ function M.build_settings_sections(store, options)
         end
     end
     if #children == 0 then
-        children[1] = Text('No configuration items registered.', {
-            style = TextStyle({ font_size = 13, color = Color.rgba(0x9CB0C8FF) })
-        })
+        children[1] = EmptySettings()
     end
     return Column({
         main_axis_size = 'min',
@@ -907,10 +933,14 @@ function M.build_action_bar(options)
         store = options.store,
         any = true,
         only_effective = false,
-        builder = function (store)
+        builder = function (store, _, context)
+            local actions = MaterialLocalizations.of(context)
+            local function message(key, args)
+                return actions.translate('settings.' .. key, args)
+            end
             local dirty = store:dirty_keys()
             local dirty_count = #dirty
-            local summary = dirty_count > 0 and format('%d unsaved change(s)', dirty_count) or 'All changes saved'
+            local summary = dirty_count > 0 and message('unsaved', { count = dirty_count }) or message('clean')
             return Row({
                 cross_alignment = 'center',
                 spacing = 8,
@@ -923,7 +953,7 @@ function M.build_action_bar(options)
                         })),
                     TextButton({
                         key = 'cfg-action-reset',
-                        label = 'Reset',
+                        label = actions.reset,
                         on_click = function ()
                             local count
                             if prefix then
@@ -932,13 +962,13 @@ function M.build_action_bar(options)
                                 count = store:reset_all({ actor = actor, source = 'reset' })
                             end
                             if on_feedback then
-                                on_feedback(format('Reset %d item(s)', count))
+                                on_feedback(message('reset', { count = count }))
                             end
                         end
                     }),
                     OutlinedButton({
                         key = 'cfg-action-discard',
-                        label = 'Discard',
+                        label = actions.discard,
                         enabled = dirty_count > 0,
                         on_click = function ()
                             local count = store:discard_unsaved({
@@ -947,18 +977,20 @@ function M.build_action_bar(options)
                                 clear_transient = true
                             })
                             if on_feedback then
-                                on_feedback(format('Discarded %d change(s)', count))
+                                on_feedback(message('discarded', { count = count }))
                             end
                         end
                     }),
                     FilledButton({
                         key = 'cfg-action-save',
-                        label = 'Save',
+                        label = actions.save,
                         enabled = dirty_count > 0,
                         on_click = function ()
                             local ok, err = store:save()
                             if on_feedback then
-                                on_feedback(ok and 'Saved to backend' or ('Save failed: ' .. tostring(err)))
+                                on_feedback(
+                                    ok and message('saved') or message('save_failed', { error = tostring(err) })
+                                )
                             end
                         end
                     })

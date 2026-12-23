@@ -40,6 +40,7 @@ def package_types(root=ROOT):
     packages['player'] = 'elxosc.host.PlayerPackage'
     packages['mp'] = 'elxosc.host.MpPackage'
     packages['config'] = 'elxosc.host.ConfigPackage'
+    packages['i18n'] = 'elxosc.host.I18nPackage'
     packages['std'] = 'elxstd'
     return packages
 

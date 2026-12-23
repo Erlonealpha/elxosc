@@ -1,5 +1,12 @@
 # Define
 
+The host provides a protected [i18n package](../locales/README.md#扩展初始化和升级).
+During a payload, register the scope's defaults once, then inspect exact-tag user
+coverage. Failed payloads discard staged resources. A successful retry contributes
+only its own declaration. In build, use `local tr = i18n.translator(context)` for
+multiple keys or `i18n.translate(context, key)` for a single message. Changing
+the locale rebuilds consumers without rerunning the payload.
+
 `define/` owns host-independent initialization and Widget assembly.
 `require 'define'` collects the static API. Payloads use scope-bound imports and
 bind from DefineSession.

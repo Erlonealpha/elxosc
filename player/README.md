@@ -1,5 +1,17 @@
 # Player
 
+For installation and overrides see the [language pack guide](../locales/README.md).
+
+- `src/localizations.lua` builds the player and Material delegates, merges sealed
+  extension delegates, and watches `core.locale` above the navigator and overlays.
+  Use `local tr = PlayerLocalizations.translator(context)` in build for dynamic keys.
+  If you also need typed labels, get `labels = PlayerLocalizations.of(context)` and
+  reuse `labels.translate`. Pass the function to helpers and callbacks for that build.
+  Resolve asynchronous host feedback at delivery with `message`.
+- English settings use the schema metadata. `src/settings_zh_hans.lua` supplies
+  translated labels and descriptions. Keys address the full setting ID, never
+  its order or displayed title. Stored values and media metadata remain unchanged.
+
 `player/` owns media state, actions, AutoHide and the default player composition.
 It does not require mp. `require 'player'` returns explicit public components with
 the same classes as `player.src.*`; internal State and assembly helpers stay in sources.

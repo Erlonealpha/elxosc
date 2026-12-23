@@ -197,6 +197,7 @@ F.test('metadata can be detached, overridden externally, filtered by visible_whe
     store:set('player.flag', true)
 
     local custom_called = 0
+    local feedback
     local panel = ConfigScope({
         store = store,
         child = Column({
@@ -209,7 +210,12 @@ F.test('metadata can be detached, overridden externally, filtered by visible_whe
                         end
                     }
                 }),
-                settings_mod.build_action_bar({ store = store })
+                settings_mod.build_action_bar({
+                    store = store,
+                    on_feedback = function (message)
+                        feedback = message
+                    end
+                })
             }
         })
     })
@@ -224,6 +230,7 @@ F.test('metadata can be detached, overridden externally, filtered by visible_whe
     local save_btn = find_by_key(binding.root_element, 'cfg-action-save')
     F.ok(save_btn ~= nil, 'save button present')
     save_btn.widget.on_click()
+    F.eq(feedback, 'Saved to backend', 'feedback uses the labels captured during build')
     F.eq(store:is_dirty(), false, 'explicit Save cleared dirty state')
     F.eq(backend:snapshot()['player.dependent'], '15', 'explicit Save persisted to backend')
 

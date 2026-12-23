@@ -394,6 +394,16 @@ F.test(
         binding:flush_build()
         owner:layout()
         F.ok(panel_state.scroll_controller:offset() > 0, 'scroll controller advances offset cleanly')
+        local before_locale = panel_state.scroll_controller:offset()
+        local before_subscriptions = store:subscription_count()
+        for _, tag in ipairs({ 'zh-Hans', 'auto' }) do
+            store:set('core.locale', tag, { actor = 'user_ui', source = 'user_ui' })
+            binding:flush_build()
+            owner:layout()
+            F.eq(panel_state.active_category, 'timeline', 'locale keeps the category')
+            F.eq(panel_state.scroll_controller:offset(), before_locale, 'locale keeps an in-range offset')
+            F.eq(store:subscription_count(), before_subscriptions, 'no extra subscriptions on locale change')
+        end
 
         -- Switch to appearance and click color swatch control
         tap_key(owner, binding, 'player-settings-cat-appearance')
@@ -447,6 +457,133 @@ F.test(
         narrow_binding:dispose()
     end
 )
+
+F.test('translated extension sections keep independent identities and literal override precedence', function ()
+    local settings = require 'config.src.settings'
+    local resources = require 'player.src.localizations'
+    local store = ConfigStore({ backend = MemoryBackend() })
+    player_config_schema.register_defaults(store.registry)
+    local delegates = {}
+    for _, scope in ipairs({ 'alpha', 'beta' }) do
+        store.registry:register({
+            namespace = 'ext.' .. scope,
+            name = 'enabled',
+            type = 'boolean',
+            default = false,
+            meta = { group_id = scope, group = scope, group_key = 'group', label_key = 'toggle', label = 'Legacy' }
+        })
+        delegates[#delegates + 1] = widgets.LocalizationsDelegate({
+            domain = 'extension.' .. scope,
+            locales = {
+                en = { group = scope, toggle = 'Enable' },
+                ['zh-Hans'] = { group = '工具', toggle = '启用 ' .. scope }
+            }
+        })
+    end
+    store:seal({ silent = true })
+    local controller = PlayerSettingsController()
+    controller:open('extensions')
+    local opts = { prefix = 'ext' }
+    ---@class ExtensionSettingsProbe: StatelessWidget
+    ---@overload fun(): self
+    local Probe = std.class.new('ExtensionSettingsProbe', StatelessWidget)
+    function Probe:build(context)
+        opts.localize = resources.descriptor_resolver(context)
+        return PlayerSettingsOverlay({ controller = controller })
+    end
+    local owner, binding = mount(ConfigScope({
+            store = store,
+            child = PlayerApp({
+                languages = resources.with_extensions(nil, delegates),
+                display = DisplaySnapshot({ width = 1280, height = 720, initialized = true }),
+                child = Probe()
+            })
+        }))
+    local panel = find_by_key(binding.root_element, 'player-settings-panel-root')
+    local groups = settings.collect_groups(store, opts)
+    local key_only = { ignore_item_meta = true, prefix = 'ext', descriptors = {} }
+    for _, group in ipairs(groups) do
+        key_only.descriptors[group.items[1].item.key] = { group_key = 'group' }
+    end
+    key_only.localize = opts.localize
+    local initial_groups = settings.collect_groups(store, key_only)
+    panel.state:toggle_section('extensions::alpha', groups[1])
+    store:set('core.locale', 'zh-Hans', { actor = 'user_ui', source = 'user_ui' })
+    binding:flush_build()
+    owner:layout()
+    groups = settings.collect_groups(store, opts)
+    key_only.localize = opts.localize
+    local translated_groups = settings.collect_groups(store, key_only)
+    F.eq(#translated_groups, 2, 'key-only metadata keeps the two extension scopes separate')
+    for index, group in ipairs(translated_groups) do
+        F.eq(group.id, initial_groups[index].id, 'translation-only group identity retained')
+        F.eq(group.name, '工具', 'group key alone supplies the title')
+    end
+    F.eq(#groups, 2, 'identical titles do not merge groups')
+    for _, group in ipairs(groups) do
+        local body = find_by_key(binding.root_element, 'player-settings-group-body-' .. group.id)
+        F.eq(body.widget.expanded, group.id == 'beta', 'fold follows id')
+        F.eq(group.name, '工具', 'translated title')
+        F.eq(group.items[1].descriptor.label, '启用 ' .. group.id, 'domain follows extension')
+    end
+    local item = groups[1].items[1].item
+    opts.descriptors = { [item.key] = { label = 'Custom label' } }
+    F.eq(settings.resolve_descriptor(item, opts).label, 'Custom label', 'external literal wins')
+    F.eq(item:get_meta().label, 'Legacy', 'registered metadata unchanged')
+    binding:dispose()
+    F.eq(store:subscription_count(), 0, 'language and setting subscriptions disposed')
+end)
+
+F.test('language selection preserves panel state and the stored preference across fallback', function ()
+    local resources = require 'player.src.localizations'
+    local catalog = resources.catalog()
+    for key in pairs(catalog.en) do
+        F.ok(catalog['zh-Hans'][key] ~= nil, 'missing Simplified Chinese key: ' .. key)
+    end
+    local languages = resources.create({
+        auto = 'en',
+        names = { fr = 'Français' },
+        domains = {
+            player = { fr = { ['download.completed'] = 'Terminé' } }
+        }
+    })
+    local store = ConfigStore({ backend = MemoryBackend() })
+    player_config_schema.register_defaults(store.registry)
+    store:seal({ silent = true })
+    local controller = PlayerSettingsController()
+    controller:open('appearance')
+    local owner, binding = mount(ConfigScope({
+            store = store,
+            child = PlayerApp({
+                languages = languages,
+                display = DisplaySnapshot({ width = 1280, height = 720, initialized = true }),
+                child = PlayerSettingsOverlay({ controller = controller })
+            })
+        }))
+    local function dropdown()
+        binding:flush_build()
+        owner:layout()
+        return find_by_key(binding.root_element, 'cfg-ctrl-core.locale').widget
+    end
+    local state = find_by_key(binding.root_element, 'player-settings-panel-root').state
+    F.eq(dropdown().value, 'auto', 'starts automatic')
+    dropdown().on_changed('zh_Hans')
+    F.eq(dropdown().value, 'zh-Hans', 'normalized')
+    F.eq(dropdown().items[1].label, '自动', 'dropdown relabeled')
+    F.eq(find_by_key(binding.root_element, 'player-settings-panel-root').state, state, 'state retained')
+    F.eq(state.restart_keys['core.locale'], nil, 'no restart required')
+    store:discard_unsaved({ actor = 'user_ui', source = 'reset' })
+    F.eq(dropdown().value, 'auto', 'preview discarded')
+    dropdown().on_changed('fr')
+    F.ok(store:save(), 'save language')
+    F.eq(resources.message(languages, store, 'download.completed'), 'Terminé', 'async delivery')
+    F.eq(resources.message(nil, store, 'download.completed'), 'Download completed', 'uninstalled fallback')
+    F.eq(store:get('core.locale'), 'fr', 'fallback does not overwrite preference')
+    dropdown().on_changed('pt_BR')
+    local missing = dropdown()
+    F.eq(missing.items[#missing.items].label, 'pt-BR (unavailable)', 'missing preference visible')
+    binding:dispose()
+end)
 
 F.test('PlayerSettingsPanel handles unsaved close guard, ESC, restart_required, Discard, and Reset', function ()
     local backend = MemoryBackend()

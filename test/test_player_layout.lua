@@ -537,9 +537,13 @@ end)
 
 F.test('description panel selects and opens links through HostActions', function ()
     local opened
+    local feedback
     local description = 'Open https://example.test/one or https://example.test/two.'
     local store = PlayerStore({ description = description })
     local actions = HostActions({
+        show_message = function (message)
+            feedback = message
+        end,
         open_url = function (url)
             opened = url
         end
@@ -562,6 +566,17 @@ F.test('description panel selects and opens links through HostActions', function
     layer.state:handle_key({ key = 'TAB', type = 'press' })
     layer.state:handle_key({ key = 'ENTER', type = 'press' })
     F.eq(opened, 'https://example.test/two', 'selected link opens through the action')
+    store:patch({ description = 'Plain text without links' })
+    binding:flush_build()
+    owner:layout()
+    owner:dispatch_pointer('down', geometry.Offset(40, 590), 'left')
+    owner:dispatch_pointer('up', geometry.Offset(40, 590), 'left')
+    binding:flush_build()
+    owner:layout()
+    layer = assert(find_widget_element(binding.root_element, PlayerDescriptionLayer))
+    F.ok(layer.state.open, 'description panel reopens after the media description changes')
+    layer.state:handle_key({ key = 'ENTER', type = 'press' })
+    F.eq(feedback, 'No link is selected', 'Enter uses localized feedback outside build')
     F.ok(layer.state:handle_key({ key = 'ESC', type = 'press' }), 'ESC closes description panel')
     F.ok(not layer.state.open, 'description panel is closed')
 end)

@@ -6,6 +6,11 @@ outside the reusable layers.
 
 ## Public entry points
 
+- `mpv_locales.load(store)` reads [language packs](../locales/README.md) from
+  `~~/elxosc-locales` once at startup. `mpv_define` binds the protected `i18n`
+  package to each scope. The entry point passes a fresh snapshot of committed
+  delegates to the player when Define seals. No locale file is written.
+
 - `mpv_app.lua` — generic App lifecycle and frame loop; display/text root wrapper,
   explicit root/activity/dispose hooks.
 - `mpv_player_app.lua` — PlayerHostApp observer/action/scope/activity assembly.

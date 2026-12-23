@@ -7,6 +7,7 @@
 ---@using elxosc.player
 
 local color_mod = require 'src.foundation.color'
+local locale_mod = require 'src.foundation.locale'
 local player_theme_mod = require 'player.src.theme'
 
 local ipairs = ipairs
@@ -31,7 +32,7 @@ M.CATEGORIES = {
     {
         id = 'appearance',
         label = 'Appearance & Theme',
-        description = 'elxosc theme colors, controller surface, typography, and future language options.',
+        description = 'Interface language, theme colors, controller surface, and typography.',
         icon = 'palette',
         order = 10
     },
@@ -143,6 +144,31 @@ M.CATEGORIES = {
 
 ---@type config._ConfigItemOptions[]
 M.CORE_SPECS = {
+    {
+        namespace = 'core',
+        name = 'locale',
+        type = 'string',
+        default = 'auto',
+        access = 'public',
+        coerce = function (value)
+            if value == 'auto' then
+                return value
+            end
+            local tag = locale_mod.Locale.normalize(value)
+            if not tag then
+                return nil, 'Invalid interface language'
+            end
+            return tag
+        end,
+        meta = {
+            category = 'appearance',
+            group = 'Language',
+            order = 0,
+            label = 'Interface Language',
+            description = 'Choose the language of the elxosc interface.',
+            control = 'locale'
+        }
+    },
     {
         namespace = 'core.demo',
         name = 'enabled',

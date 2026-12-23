@@ -308,6 +308,12 @@ local function parse_boolean_string(raw)
 end
 
 ---@class config._ConfigBuiltinMetaFields
+---@field group_id?            string
+---@field locale_domain?       string
+---@field label_key?           string
+---@field description_key?     string
+---@field group_key?           string
+---@field choice_keys?         table<any, string>
 ---@field key?                 string
 ---@field label?               string
 ---@field description?         string

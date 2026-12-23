@@ -1,5 +1,8 @@
 # Material widgets
 
+`MaterialLocalizations.delegate` provides English and Simplified Chinese common actions. `MaterialLocalizations.of(context)` returns typed labels with the nearest overrides.
+For dynamic keys use `MaterialLocalizations.translator(context)` or reuse `labels.translate` from the typed view. Missing keys use the built-in English template only when needed.
+
 `require 'material'` reexports basic widgets and collects Theme/ThemeData,
 SliderThemeData, ProgressIndicatorThemeData, TooltipThemeData,
 DividerThemeData, CardThemeData, BadgeThemeData, ListTileThemeData,

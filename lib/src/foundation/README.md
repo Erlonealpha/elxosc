@@ -8,6 +8,8 @@ Source modules load as `src.foundation.*`; the host-independent collector is
 
 ## Public entry points
 
+- `locale.lua` — normalized language tags and ordered per-message fallback candidates.
+
 - `geometry.lua` — `Offset`, `Point`, `Size`, `Rect`, and `EdgeInsets`.
 - `color.lua` — immutable-by-convention RGBA `Color` values.
 - `anchor.lua` — nine paint anchors and box fractions.

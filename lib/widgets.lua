@@ -28,6 +28,7 @@ export('widgets', require 'src.widgets.hover_text', true)
 export('widgets', require 'src.widgets.icon', true)
 export('widgets', require 'src.widgets.key', true)
 export('widgets', require 'src.widgets.list_view', true)
+export('widgets', require 'src.widgets.localizations', true)
 export('widgets', require 'src.widgets.navigation', true)
 export('widgets', require 'src.widgets.offset_box', true)
 export('widgets', require 'src.widgets.overflow', true)
@@ -76,6 +77,7 @@ export('widgets', require 'src.widgets.widgets_binding', true)
 --- mod.src.widgets.icon,
 --- mod.src.widgets.key,
 --- mod.src.widgets.list_view,
+--- mod.src.widgets.localizations,
 --- mod.src.widgets.navigation,
 --- mod.src.widgets.offset_box,
 --- mod.src.widgets.overflow,

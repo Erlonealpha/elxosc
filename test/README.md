@@ -24,6 +24,16 @@ It records raw data in ignored `tmp/ass-text-probe-*.json`, checks finite Latin
 font-file references and keeps image bounds distinct from logical text size.
 It starts no production App and is not a player hover benchmark.
 
+Localization regressions cover locale matching, bound translators, lazy fallback,
+per-call arguments, retained callbacks and widget dependencies in
+`test_localizations.lua`, scoped registration in `test_host_define.lua`, and
+live selection, settings state, text input and controls in the player and UI tests.
+Run `python tools/generate_locale.py --check` to compare the translation template.
+`python -m pytest -q test/real_host/test_localizations.py` uses the checked-in
+[examples](../locales/README.md) in isolated configurations across three launches
+to verify discovery, conflicts, persistence, extension upgrades, agreement between
+bound and single-message lookups, and file integrity.
+
 ## Running
 
 `test_flutter_runtime/test_boundaries.lua` covers automatic layout isolation, loose dependency changes, resize,
@@ -166,7 +176,9 @@ python -m pytest -q test/real_host/test_player_extensions.py
 dependency without network access, add `--offline` before `run`. Set
 `ELXOSC_MPV_BINARY` to a full executable path (or a name on PATH) to select a
 host explicitly; otherwise the search is `mpvnet.com`, `mpv.com`, `mpv.exe`.
-When the workspace entry disables `demo_enabled`, set
+The current entry reads `core.demo.enabled` from the staged configuration and
+defaults to enabled. Leave `ELXOSC_TEST_DEMO_ENTRY` unset. For older entries
+with a literal `local demo_enabled = false` switch, set
 `ELXOSC_TEST_DEMO_ENTRY=1` to enable that recognized switch only in the temporary
 staged `main.lua`. The source file and Git index remain untouched; an unknown
 entry pattern fails explicitly. Run without this option to test the workspace

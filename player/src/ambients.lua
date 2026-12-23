@@ -12,6 +12,7 @@ local theme_mod = require 'src.material.theme'
 local app_mod = require 'src.widgets.app'
 local player_theme_mod = require 'player.src.theme'
 local player_config_schema = require 'player.src.config_schema'
+local localization_mod = require 'player.src.localizations'
 local config_scope_mod = require 'config.src.scope'
 local actions_mod = require 'player.src.actions'
 local layout_widgets = require 'widgets'
@@ -148,6 +149,7 @@ end
 -- == PlayerApp =============================================================
 
 ---@class player._PlayerAppOptions
+---@field languages?         PlayerLanguages
 ---@field child              Widget?
 ---@field theme              material.ThemeData?
 ---@field player_theme       PlayerThemeData?
@@ -157,6 +159,7 @@ end
 ---@field key                any?
 
 ---@class player.PlayerApp: StatelessWidget
+---@field languages          PlayerLanguages?
 ---@field child              Widget?
 ---@field theme              material.ThemeData
 ---@field player_theme       PlayerThemeData
@@ -169,6 +172,7 @@ local PlayerApp = std.class.new('PlayerApp', StatelessWidget)
 ---@param options _PlayerAppOptions?
 function PlayerApp:__init(options)
     options = options or {}
+    self.languages = options.languages
     self.key = options.key
     self.child = options.child
     self.theme = options.theme or ThemeData()
@@ -194,8 +198,8 @@ function PlayerApp:__init(options)
 end
 
 ---@return Widget?
-function PlayerApp:build()
-    return Theme({
+function PlayerApp:build(context)
+    local child = Theme({
         data = self.theme,
         child = PlayerThemeConfigBridge({
             base_theme = self.player_theme,
@@ -209,6 +213,7 @@ function PlayerApp:build()
             })
         })
     })
+    return localization_mod.wrap(self.languages, ConfigScope.maybe_of(context), child)
 end
 
 M.PlayerApp = PlayerApp

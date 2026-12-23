@@ -32,6 +32,7 @@ export('material', require 'src.material.filled_button', true)
 export('material', require 'src.material.icon_button', true)
 export('material', require 'src.material.icons', true)
 export('material', require 'src.material.list_tile', true)
+export('material', require 'src.material.localizations', true)
 export('material', require 'src.material.outlined_button', true)
 export('material', require 'src.material.progress_indicator', true).show('LinearProgressIndicator')
 export('material', require 'src.material.scrollbar', true)
@@ -78,6 +79,7 @@ export('material', values, true)
 --- mod.src.material.icon_button,
 --- mod.src.material.icons,
 --- mod.src.material.list_tile,
+--- mod.src.material.localizations,
 --- mod.src.material.outlined_button,
 --- mod.src.material.scrollbar,
 --- mod.src.material.segmented_button,

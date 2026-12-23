@@ -1,5 +1,9 @@
 # Basic widgets and runtime
 
+`Localizations` supplies a scoped Locale and `LocalizationsDelegate` resources. Listening lookups rebuild on changes, while `read` performs a one-time lookup. [Resource contract](../../../dev/design/details/LOCALIZATION.md)
+Use `local tr = Localizations.of(context):translator(domain)` to bind the domain once per build.
+Outside a widget tree, use `delegate:translator(locale)`. Both return a function taking a key, optional arguments and an optional literal fallback.
+
 `require 'widgets'` collects members from the flat `src.widgets.*` modules.
 `require 'src.widgets'` is a one-way alias for that collector. Sources import
 other sources directly; they do not load collectors, Material, player or Define.

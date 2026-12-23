@@ -30,15 +30,17 @@ local Column = layout_widgets.Column
 local Text = basic_widgets.Text
 
 -- Deterministic measurer: half the font size per character (see test_widget.lua).
----@class FixedLayout : TextLayout
+---@class FixedLayout: TextLayout
 ---@overload fun(): self
 local FixedLayout = std.class.new('FixedLayout', text_layout.TextLayout)
 function FixedLayout:line_width(line, style)
     return #line * style.font_size * 0.5
 end
-text_layout.set_default(FixedLayout() --[[@as TextLayout]])
+text_layout.set_default(
+    FixedLayout() --[[@as TextLayout]]
+)
 
---== the `mp` fake =========================================================
+-- == the `mp` fake =========================================================
 
 local mp_stub = require('mp_stub')
 mp_stub.install()
@@ -54,10 +56,12 @@ local MpDefine = mpv_define.MpDefine
 ---@param root Widget
 ---@return Widget
 local function scaffold(root)
-    return Column({ children = {
-        SlotWrap(SlotSpec({ id = 'slot', allow = { 'set' }, default_op = 'set' })),
-        root,
-    } })
+    return Column({
+        children = {
+            SlotWrap(SlotSpec({ id = 'slot', allow = { 'set' }, default_op = 'set' })),
+            root
+        }
+    })
 end
 
 ---@param widget Widget
@@ -84,11 +88,93 @@ local function dispatcher()
     return log
 end
 
---== the `mp` module =======================================================
+-- == the `mp` module =======================================================
 
 F.section('host define: the mp module')
 
-F.test('the module exposes props and is protected', function()
+F.test('automatic UI language respects frontend, message locale and explicit player choice', function ()
+    local locales = require 'host.mpv_locales'
+    local resources = require 'player.src.localizations'
+    local store = require('config.src.store').ConfigStore()
+    require('player.src.config_schema').register_defaults(store.registry)
+    local env = { LC_ALL = 'C.UTF-8', LC_MESSAGES = 'zh_CN.UTF-8', LANG = 'fr_CA@euro' }
+    local function detect()
+        return locales.detect(store, function (name) return env[name] end)
+    end
+    F.eq(detect(), 'en', 'C locale takes precedence over other variables')
+    env.LC_ALL = ''
+    F.eq(detect(), 'zh-CN', 'message locale wins over LANG')
+    env.LC_MESSAGES = ''
+    F.eq(detect(), 'fr-CA', 'strip locale modifier')
+    require('player.src.mpv_config_schema').register_mpvnet_defaults(store.registry)
+    store:seal({ silent = true })
+    F.eq(detect(), 'fr-CA', 'system is not a language tag')
+    store:set('mpvnet.language', 'zh_Hans', { actor = 'user_ui', source = 'user_ui' })
+    F.eq(detect(), 'zh-Hans', 'frontend wins over environment')
+    local languages = resources.create({ auto = detect(), names = {}, domains = {} })
+    F.eq(resources.message(languages, store, 'controls.settings'), '设置', 'automatic selection')
+    store:set('core.locale', 'en', { actor = 'user_ui', source = 'user_ui' })
+    F.eq(resources.message(languages, store, 'controls.settings'), 'Settings', 'manual choice wins')
+    F.eq(store:get('mpvnet.language'), 'zh_Hans', 'frontend preference unchanged')
+end)
+
+F.test('scoped language resources follow payload transactions and inspect only exact user messages', function ()
+    reset_fake()
+    local define = MpDefine({
+        language_packs = {
+            auto = 'en',
+            names = { fr = 'Français', de = 'Deutsch', it = 'Italiano' },
+            domains = { ['extension.alpha'] = { fr = { open = 'Personnel', count = '{n}' }, it = {} } }
+        }
+    })
+    local session = define.session
+    F.ok(session.modules:is_protected('i18n'), 'facade protected')
+    session:define_start()
+    session:define(
+        'alpha',
+        [[
+        import_as('i18n').register({ locales = { en = { open = 'Stale' } } })
+        error('reject this payload')
+    ]]
+    )
+    F.eq(#define.translations, 0, 'failed declarations rolled back')
+    session:define(
+        'alpha',
+        [[
+        lang = import_as('i18n')
+        local en = { open = 'Open', close = 'Close', count = '{count}' }
+        lang.register({ locales = { en = en, fr = { close = 'Fermer' } } })
+        en.open = 'Changed'
+        report = lang.inspect('FR')
+    ]]
+    )
+    session:define(
+        'beta', [[
+        import_as('i18n').register({ locales = { en = { open = 'Independent' } } })
+    ]]
+    )
+    session:define_end()
+    F.eq(#define.translations, 2, 'one committed delegate per scope')
+    local env = session:env_for('alpha')
+    F.eq(env.report.covered[1], 'open', 'direct coverage')
+    F.eq(env.report.missing[1], 'close', 'defaults do not count')
+    F.eq(env.report.invalid[1], 'count', 'parameter mismatch')
+    env.report.covered[1] = 'changed'
+    F.eq(env.lang.inspect('fr').covered[1], 'open', 'independent report')
+    F.ok(not env.lang.inspect('fr-CA').file_exists, 'no regional file')
+    F.ok(env.lang.inspect('de').file_exists and not env.lang.inspect('de').exists, 'no domain')
+    F.ok(env.lang.inspect('it').exists, 'present empty domain')
+    local Locale = require('src.foundation.locale').Locale
+    F.eq(define.translations[1]:translate(Locale('en'), 'open'), 'Open', 'copied declaration')
+    F.eq(define.translations[1]:translate(Locale('fr'), 'open'), 'Personnel', 'override')
+    F.eq(define.translations[2]:translate(Locale('fr'), 'open'), 'Independent', 'other scope isolated')
+    F.raises(function ()
+        env.lang.register({ locales = { en = {} } })
+    end, 'RuntimeError', 'no registration after commit')
+    define:shutdown()
+end)
+
+F.test('the module exposes props and is protected', function ()
     reset_fake()
     local define = MpDefine()
     local mp_env = {}
@@ -98,34 +184,34 @@ F.test('the module exposes props and is protected', function()
     F.eq(define.session.modules:is_protected('mp'), true, 'script cannot replace it')
 end)
 
-F.test('the loader installs scope-specific on_message / emit', function()
+F.test('the loader installs scope-specific on_message / emit', function ()
     reset_fake()
     local define = MpDefine()
     local mp_env = {}
     define.session.modules:import_into('mp', mp_env, 'scope_a')
-    mp_env.on_message(function() end)
+    mp_env.on_message(function () end)
     F.ok(fake.log['scope_a'] ~= nil, 'messages for the scope id are routed')
     mp_env.emit('hello', 'world')
     F.eq(fake.commands[1][1], 'script-message', 'emit uses script-message')
     F.eq(fake.commands[1][2], 'scope_a', 'addressed to the scope')
 end)
 
-F.test('on_prop forwards to mp.observe_property', function()
+F.test('on_prop forwards to mp.observe_property', function ()
     reset_fake()
     local define = MpDefine()
     local mp_env = {}
     define.session.modules:import_into('mp', mp_env, 'scope_a')
-    mp_env.on_prop('pause', function() end)
+    mp_env.on_prop('pause', function () end)
     F.eq(#fake.events, 1, 'observed once')
     F.eq(fake.events[1].name, 'pause', 'the requested property')
 end)
 
-F.test('on_prop returns a disposable observer', function()
+F.test('on_prop returns a disposable observer', function ()
     reset_fake()
     local define = MpDefine()
     local mp_env = {}
     define.session.modules:import_into('mp', mp_env, 'scope_a')
-    local callback = function() end
+    local callback = function () end
     local subscription = mp_env.on_prop('pause', callback)
     F.ok(subscription:is_active(), 'observer starts active')
     F.ok(subscription:dispose(), 'observer disposes')
@@ -133,12 +219,12 @@ F.test('on_prop returns a disposable observer', function()
     F.eq(fake.unobserved[1], callback, 'the original callback is unobserved')
 end)
 
-F.test('on_event returns a disposable observer', function()
+F.test('on_event returns a disposable observer', function ()
     reset_fake()
     local define = MpDefine()
     local mp_env = {}
     define.session.modules:import_into('mp', mp_env, 'scope_a')
-    local subscription = mp_env.on_event('file-loaded', function() end)
+    local subscription = mp_env.on_event('file-loaded', function () end)
     F.ok(subscription:is_active(), 'event observer starts active')
     F.ok(subscription:dispose(), 'event observer disposes')
     F.ok(not subscription:dispose(), 'event disposal is idempotent')
@@ -146,7 +232,7 @@ end)
 
 F.section('host define: player module')
 
-F.test('player module exposes read-only snapshots and subscriptions', function()
+F.test('player module exposes read-only snapshots and subscriptions', function ()
     reset_fake()
     local store = PlayerStore({ value = 1 })
     local define = MpDefine({ player_store = store })
@@ -155,7 +241,7 @@ F.test('player module exposes read-only snapshots and subscriptions', function()
 
     F.eq(player_env.get_snapshot().value, 1, 'current snapshot is readable')
     local updates = 0
-    local subscription = player_env.on_update(function(snapshot, previous)
+    local subscription = player_env.on_update(function (snapshot, previous)
         updates = updates + snapshot.value - previous.value
     end)
     store:replace({ value = 3 })
@@ -165,9 +251,9 @@ F.test('player module exposes read-only snapshots and subscriptions', function()
     F.eq(updates, 2, 'disposed subscription is silent')
 end)
 
---== the window ============================================================
+-- == the window ============================================================
 
-F.test('player import exposes explicit component identities and constructs Define content', function()
+F.test('player import exposes explicit component identities and constructs Define content', function ()
     reset_fake()
     local define = MpDefine({ builtins = {} })
     local exports = require('player')
@@ -179,34 +265,38 @@ F.test('player import exposes explicit component identities and constructs Defin
     F.eq(env.geometry_for, nil, 'internal geometry is excluded')
     F.eq(env.default_controller, nil, 'internal assembly helper is excluded')
     F.eq(env.PlayerStore, PlayerStore, 'player package exposes the canonical store class')
-    F.raises(function()
+    F.raises(function ()
         define.session.modules:publish('player', {})
     end, 'protected', 'player module remains protected')
     define:listen()
     local log = dispatcher()
     log.define_start()
-    log.define('extension', [[
+    log.define(
+        'extension',
+        [[
         import('player')
         button = PlayerControlButton({ icon = 'toggle_on' })
         bind('slot', PlayerTooltip({ text = 'extension', child = button }))
-    ]])
+    ]]
+    )
     log.define_end()
     local owner, tree = mount(define:assemble(scaffold(Text('root'))))
     F.ok(owner.root ~= nil, 'imported controls mount through Define')
-    F.eq(define.session:env_for('extension').button.__class, exports.PlayerControlButton,
-        'Define uses the canonical class')
+    F.eq(
+        define.session:env_for('extension').button.__class, exports.PlayerControlButton,
+        'Define uses the canonical class'
+    )
     tree:dispose()
     define:shutdown()
 end)
 
-F.test('host collects standard packages and keeps builtins independent of registry additions', function()
+F.test('host collects standard packages and keeps builtins independent of registry additions', function ()
     reset_fake()
     local define = MpDefine({ builtins = {} })
     for _, package in ipairs(require('host.package_catalog').collect()) do
         F.ok(define.session.modules:is_protected(package.name), 'protected package: ' .. package.name)
         if package.name ~= 'player' then
-            F.eq(define.session.modules:get(package.name), package.exports,
-                'canonical export table: ' .. package.name)
+            F.eq(define.session.modules:get(package.name), package.exports, 'canonical export table: ' .. package.name)
         end
     end
     F.eq(define.session.api.Text, nil, 'empty builtins override does not implicitly expose packages')
@@ -215,15 +305,26 @@ F.test('host collects standard packages and keeps builtins independent of regist
     define:shutdown()
 end)
 
-F.test('default scope imports components while retaining class factories and protocol', function()
+F.test('default scope imports components while retaining class factories and protocol', function ()
     reset_fake()
     local define = MpDefine()
-    for _, name in ipairs({ 'Text', 'Button', 'Color', 'Widget', 'PlayerScope', 'SlotSpec',
-        'material', 'widgets', 'player' }) do
+    for _, name in ipairs({
+        'Text',
+        'Button',
+        'Color',
+        'Widget',
+        'PlayerScope',
+        'SlotSpec',
+        'material',
+        'widgets',
+        'player'
+    }) do
         F.eq(define.session.api[name], nil, 'no implicit component or package: ' .. name)
     end
     define.session:define_start()
-    define.session:define('minimal', [[
+    define.session:define(
+        'minimal',
+        [[
         local widgets = require('widgets')
         local material = require('material')
         local host = import_as('mp')
@@ -238,7 +339,8 @@ F.test('default scope imports components while retaining class factories and pro
         mod('minimal.controls', { Control = Control })
         bind('slot', Control())
         host.set_prop('user-data/minimal-import', 'ready')
-    ]])
+    ]]
+    )
     local env = define.session:env_for('minimal')
     F.eq(env.Text, nil, 'local imports leave component names out of the scope')
     F.eq(env.widgets, nil, 'local packages are not injected')
@@ -252,14 +354,16 @@ F.test('default scope imports components while retaining class factories and pro
     define:shutdown()
 end)
 
-F.test('default Lua utilities run in scopes and std imports preserve member identity', function()
+F.test('default Lua utilities run in scopes and std imports preserve member identity', function ()
     reset_fake()
     local define = MpDefine()
     local canonical_std = std
     F.eq(define.session.api.std, nil, 'std is not a default builtin')
     F.eq(define.session.modules:get('std'), canonical_std, 'host registers the independent source table')
     define.session:define_start()
-    define.session:define('utilities', [[
+    define.session:define(
+        'utilities',
+        [[
         local imported_std = require('std')
         local namespaced_std = import_as('std')
         same_class = rawequal(imported_std.class, namespaced_std.class)
@@ -274,12 +378,16 @@ F.test('default Lua utilities run in scopes and std imports preserve member iden
         caught = not ok and type(value) == 'string'
         imported_std.version = 'scope copy'
         copy_is_local = namespaced_std.version ~= imported_std.version
-    ]])
-    define.session:define('other', [[
+    ]]
+    )
+    define.session:define(
+        'other',
+        [[
         local standard = require('std')
         canonical_version = standard.version
         class_new = standard.class.new
-    ]])
+    ]]
+    )
     local env = define.session:env_for('utilities')
     local other = define.session:env_for('other')
     F.eq(env.result, '5:3,7', 'selected functions and library tables execute')
@@ -295,38 +403,43 @@ F.test('default Lua utilities run in scopes and std imports preserve member iden
     define:shutdown()
 end)
 
-F.test('std remains explicitly importable with an empty builtins override', function()
+F.test('std remains explicitly importable with an empty builtins override', function ()
     reset_fake()
     local define = MpDefine({ builtins = {} })
     F.eq(define.session.api.std, nil, 'std package is independent of the builtins override')
     F.eq(define.session.api.math, nil, 'override replaces Lua library defaults')
     define.session:define_start()
-    define.session:define('std-package', [[
+    define.session:define(
+        'std-package',
+        [[
         local standard = require('std')
         class_new = standard.class.new
         import('std')
         canonical_class_new = class.new
-    ]])
+    ]]
+    )
     local env = define.session:env_for('std-package')
     F.eq(env.class_new, std.class.new, 'std package is independent of defaults')
     F.eq(env.canonical_class_new, std.class.new, 'flat import exposes canonical members')
     F.eq(env.std, nil, 'package import does not inject a nested std table')
     F.eq(env.require, env.import_as, 'flat import preserves the return-package protocol')
-    F.raises(function()
+    F.raises(function ()
         define.session.modules:publish('std', {})
     end, 'RuntimeError', 'host std package is protected')
     define.session:define_end()
     define:shutdown()
 end)
 
-F.test('flattened standard widget import preserves the Define bind protocol', function()
+F.test('flattened standard widget import preserves the Define bind protocol', function ()
     reset_fake()
     local define = MpDefine({ builtins = {} })
     define.session:define_start()
-    define.session:define('widgets', [[
+    define.session:define(
+        'widgets', [[
         import('widgets')
         bind('slot', Text('standard package'))
-    ]])
+    ]]
+    )
     local env = define.session:env_for('widgets')
     F.eq(env.bind, define.session.api.bind, 'scope-aware bind remains available')
     F.eq(env.Text, Text, 'standard package keeps canonical constructors')
@@ -337,14 +450,16 @@ F.test('flattened standard widget import preserves the Define bind protocol', fu
     define:shutdown()
 end)
 
-F.test('import_as mp and player keep scope names local and owned subscriptions are cleaned', function()
+F.test('import_as mp and player keep scope names local and owned subscriptions are cleaned', function ()
     reset_fake()
     local store = PlayerStore({ value = 1 })
     local define = MpDefine({ builtins = {}, player_store = store })
     define:listen()
     local log = dispatcher()
     log.define_start()
-    log.define('namespaced', [[
+    log.define(
+        'namespaced',
+        [[
         host = import_as('mp')
         player_api = import_as('player')
         host.on_prop('pause', function() end)
@@ -352,7 +467,8 @@ F.test('import_as mp and player keep scope names local and owned subscriptions a
         updated = 0
         player_api.on_update(function() updated = updated + 1 end)
         current = player_api.get_snapshot().value
-    ]])
+    ]]
+    )
     local env = define.session:env_for('namespaced')
     F.eq(env.get_prop, nil, 'mp names are not injected')
     F.eq(env.on_message, nil, 'loader names are not injected')
@@ -370,13 +486,13 @@ end)
 
 F.section('host define: the window')
 
-F.test('define_start / define / define_end seal through the messages', function()
+F.test('define_start / define / define_end seal through the messages', function ()
     reset_fake()
     local define = MpDefine({ builtins = { Text = Text } })
     define:listen()
     local log = dispatcher()
     local sealed = 0
-    define.on_sealed = function() sealed = sealed + 1 end
+    define.on_sealed = function () sealed = sealed + 1 end
 
     log.define_start()
     log.define('scope_a', "bind('slot', Text('hi'))")
@@ -389,7 +505,7 @@ F.test('define_start / define / define_end seal through the messages', function(
     F.eq(owner.root:children()[1].paragraph.text, 'hi', 'the bind landed')
 end)
 
-F.test('refcounted: one define_end does not seal two starters', function()
+F.test('refcounted: one define_end does not seal two starters', function ()
     reset_fake()
     local define = MpDefine()
     define:listen()
@@ -402,7 +518,7 @@ F.test('refcounted: one define_end does not seal two starters', function()
     F.eq(define:is_sealed(), true, 'both ended')
 end)
 
-F.test('define without define_start is ignored', function()
+F.test('define without define_start is ignored', function ()
     reset_fake()
     local define = MpDefine()
     define:listen()
@@ -411,7 +527,7 @@ F.test('define without define_start is ignored', function()
     F.eq(define.session:env_for('scope_a').x, nil, 'the payload did not run')
 end)
 
-F.test('close seals and stops listening', function()
+F.test('close seals and stops listening', function ()
     reset_fake()
     local define = MpDefine()
     define:listen()
@@ -423,7 +539,7 @@ F.test('close seals and stops listening', function()
     F.eq(fake.log['define'], nil, 'the handlers were unregistered')
 end)
 
-F.test('close is idempotent when the session is idle', function()
+F.test('close is idempotent when the session is idle', function ()
     reset_fake()
     local define = MpDefine()
     define:listen()
@@ -432,19 +548,19 @@ F.test('close is idempotent when the session is idle', function()
     F.eq(define.session.phase, 'sealed', 'idle close seals the session')
 end)
 
-F.test('shutdown disposes Define-owned host observers', function()
+F.test('shutdown disposes Define-owned host observers', function ()
     reset_fake()
     local define = MpDefine()
     local mp_env = {}
     define.session.modules:import_into('mp', mp_env, 'scope_a')
-    local subscription = mp_env.on_prop('pause', function() end)
+    local subscription = mp_env.on_prop('pause', function () end)
     F.ok(subscription:is_active(), 'observer is active before shutdown')
     F.ok(define:shutdown(), 'shutdown runs once')
     F.ok(not subscription:is_active(), 'observer is disposed by shutdown')
     F.ok(not define:shutdown(), 'shutdown is idempotent')
 end)
 
-F.test('a broken payload is logged, not raised', function()
+F.test('a broken payload is logged, not raised', function ()
     reset_fake()
     local define = MpDefine()
     define:listen()
@@ -459,32 +575,34 @@ F.test('a broken payload is logged, not raised', function()
     F.eq(define.session.phase, 'defining', 'the window stays open for the others')
 end)
 
-F.test('failed payloads dispose host subscriptions created during staging', function()
+F.test('failed payloads dispose host subscriptions created during staging', function ()
     reset_fake()
     local define = MpDefine()
     define:listen()
     local log = dispatcher()
     log.define_start()
-    log.define('scope_a', [[
+    log.define(
+        'scope_a',
+        [[
         import('mp')
         subscription = on_prop('pause', function() end)
         missing_call()
-    ]])
+    ]]
+    )
     F.eq(#fake.unobserved, 1, 'staged property observer is rolled back')
-    F.ok(define.session:env_for('scope_a').subscription == nil,
-        'failed payload does not publish the subscription')
+    F.ok(define.session:env_for('scope_a').subscription == nil, 'failed payload does not publish the subscription')
 end)
 
-F.test('Define shutdown finishes remaining cleanup when a disposer throws', function()
+F.test('Define shutdown finishes remaining cleanup when a disposer throws', function ()
     reset_fake()
     local define = MpDefine()
     local env = {}
     define.session.modules:import_into('mp', env, 'cleanup')
-    local subscription = env.on_prop('pause', function() end)
-    define._disposers[#define._disposers + 1] = function()
+    local subscription = env.on_prop('pause', function () end)
+    define._disposers[#define._disposers + 1] = function ()
         error('extension cleanup failed')
     end
-    F.raises(function()
+    F.raises(function ()
         define:shutdown()
     end, 'extension cleanup failed', 'original disposer error surfaced')
     F.ok(not subscription:is_active(), 'other observer still released')

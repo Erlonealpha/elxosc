@@ -5,6 +5,7 @@
 ---@using elxosc.player
 
 local std = require 'elxlibs.std'
+local localization_mod = require 'player.src.localizations'
 local geometry = require 'src.foundation.geometry'
 local text_style_mod = require 'src.text.text_style'
 local actions_mod = require 'player.src.actions'
@@ -87,9 +88,10 @@ function PlayerDescriptionLayer:__init(options)
 end
 
 ---@class player.PlayerDescriptionLayerState: State
----@field open          boolean
----@field scroll        number
----@field selected_link integer
+---@field open                        boolean
+---@field scroll                      number
+---@field selected_link               integer
+---@field private _unselected_message string
 ---@overload fun(): self
 local PlayerDescriptionLayerState = std.class.new('PlayerDescriptionLayerState', State)
 
@@ -154,7 +156,7 @@ function PlayerDescriptionLayerState:handle_key(event)
         if url and widget.actions:has('open_url') then
             widget.actions:open_url(url)
         elseif widget.actions:has('show_message') then
-            widget.actions:show_message('No link is selected')
+            widget.actions:show_message(self._unselected_message)
         end
         return true
     end
@@ -172,7 +174,9 @@ function PlayerDescriptionLayerState:keep_auto_hide_visible()
 end
 
 ---@return Widget?
-function PlayerDescriptionLayerState:build()
+function PlayerDescriptionLayerState:build(context)
+    local tr = localization_mod.PlayerLocalizations.translator(context)
+    self._unselected_message = tr('links.unselected')
     local widget = self.widget --[[@as PlayerDescriptionLayer]]
     local bounds = widget.bounds
     if not self.open then
@@ -219,9 +223,13 @@ function PlayerDescriptionLayerState:build()
         align = 'left'
     })
     local selected = widget.links[self.selected_link]
-    local link_label = #widget.links > 0
-        and string.format('Link %d/%d: %s', self.selected_link, #widget.links, selected)
-        or 'No links found'
+    local link_label
+    if selected then
+        local args = { index = self.selected_link, total = #widget.links, url = selected }
+        link_label = tr('links.selected', args)
+    else
+        link_label = tr('links.none')
+    end
     local close = GestureDetector(Icon('close', { color = widget.theme.title_color }), {
         on_tap = function ()
             self:set_state(function ()

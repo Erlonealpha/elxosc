@@ -1,0 +1,14 @@
+{
+    "version": 1,
+    "locale": "fr",
+    "name": "Français",
+    "messages": {
+        "player": {
+            "controls.settings": "Paramètres",
+            "settings.unsaved": "Modifications en attente : {count}"
+        },
+        "extension.demo": {
+            "open": "Ouvrir la démo"
+        }
+    }
+}

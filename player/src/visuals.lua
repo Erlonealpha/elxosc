@@ -4,6 +4,7 @@
 ---@using elxosc
 ---@using elxosc.player
 
+local localization_mod = require 'player.src.localizations'
 local geometry = require 'src.foundation.geometry'
 local text_style_mod = require 'src.text.text_style'
 local basic_widgets = require 'material'
@@ -150,10 +151,12 @@ local function mpv_logo(logo_size)
     })
 end
 
----@param theme  PlayerThemeData
----@param _title string?
+---@param theme   PlayerThemeData
+---@param _title  string?
+---@param context BuildContext?
 ---@return Widget
-local function idle_view(theme, _title)
+local function idle_view(theme, _title, context)
+    local tr = localization_mod.PlayerLocalizations.translator(context)
     return Container({
         alignment = Offset(0.5, 0.45),
         child = Column({
@@ -162,7 +165,7 @@ local function idle_view(theme, _title)
             children = {
                 mpv_logo(160),
                 SizedBox({ height = 18 }),
-                Text('Drop files or URLs here to play', {
+                Text(tr('media.idle'), {
                     style = TextStyle({
                         font_size = theme.description_font_size,
                         color = theme.description_color,

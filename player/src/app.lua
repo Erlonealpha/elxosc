@@ -661,7 +661,7 @@ function DefaultAppState:init_state()
                         local idle_scale = active_store ~= nil
                             and player_config_schema.read_scale(active_store, fallback_idle_scale)
                             or fallback_idle_scale
-                        return LayoutScaleBox(idle_view(active_player_theme), {
+                        return LayoutScaleBox(idle_view(active_player_theme, nil, selected_context), {
                             scale = Size(idle_scale, idle_scale),
                             alignment = Offset(0.5, 0.5),
                             clip = true

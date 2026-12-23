@@ -24,6 +24,8 @@ local config_store_mod = require 'config.src.store'
 local mpv_config_mod = require 'host.mpv_config'
 local conf_mod = require 'host.mpv_config_conf'
 local player_context = require 'player.src.context'
+local localization_mod = require 'src.widgets.localizations'
+local Locale = require('src.foundation.locale').Locale
 local player_exports = require 'player'
 local exports_mod = require 'host.package_catalog'
 
@@ -416,12 +418,75 @@ local function config_package(config_store, static_exports, register_disposer)
     return { name = 'config', exports = static_exports, loader = loader }
 end
 
+---@class host.ExtensionMessages
+---@field fallback? string
+---@field locales   MessageCatalog
+
+---@class host.ExtensionCoverage: TranslationCoverage
+---@field file_exists boolean
+
+---@class host.I18nPackage
+---@field register   fun(options: host.ExtensionMessages)
+---@field inspect    fun(tag: string): host.ExtensionCoverage
+---@field translator fun(context: BuildContext): MessageTranslator
+---@field translate  fun(context: BuildContext, key: string, args?: MessageArguments, fallback?: string): string
+
+---@class host._LanguageTransaction
+---@field packs?    player.LanguagePacks
+---@field scope?    string
+---@field pending?  LocalizationsDelegate
+---@field committed table<string, LocalizationsDelegate>
+
+---@param tx host._LanguageTransaction
+---@return define.DefinePackageDescriptor
+local function i18n_package(tx)
+    local function loader(env, scope)
+        local domain = 'extension.' .. scope
+        local packs = tx.packs
+        env.register = function (options)
+            if tx.scope ~= scope or tx.pending or tx.committed[scope] then
+                raise(std.RuntimeError('i18n.register requires a fresh active scope'))
+            end
+            if type(options) ~= 'table' or options.domain ~= nil then
+                raise(std.ValueError('i18n.register expects scope-local messages'))
+            end
+            tx.pending = localization_mod.LocalizationsDelegate({
+                domain = domain,
+                fallback = options.fallback,
+                locales = options.locales,
+                overrides = packs and packs.domains[domain],
+                on_invalid = function (tag, key)
+                    mp.msg.warn('elxosc: invalid translation ' .. tag .. '.json ' .. domain .. '/' .. key)
+                end
+            })
+        end
+        env.inspect = function (tag)
+            local delegate = tx.committed[scope] or (tx.scope == scope and tx.pending)
+            if not delegate then
+                raise(std.RuntimeError('register translations before inspecting coverage'))
+            end
+            local report = delegate:inspect(tag) --[[@as host.ExtensionCoverage]]
+            report.file_exists = packs ~= nil and packs.names[Locale(tag).tag] ~= nil
+            return report
+        end
+        local function translator(context)
+            return localization_mod.Localizations.of(context):translator(domain)
+        end
+        env.translator = translator
+        env.translate = function (context, key, args, fallback)
+            return translator(context)(key, args, fallback)
+        end
+    end
+    return { name = 'i18n', exports = {}, loader = loader }
+end
+
 --- Every extension package is registered here; runtime packages add owned APIs.
 ---@param modules           define.ModuleRegistry
 ---@param store             player.PlayerStore
 ---@param register_disposer fun(dispose: fun())?
 ---@param config_store      config.ConfigStore?
-function M.install_modules(modules, store, register_disposer, config_store)
+---@param languages         host._LanguageTransaction?
+function M.install_modules(modules, store, register_disposer, config_store, languages)
     local active_config = config_store or ConfigStore()
     ---@type define.DefinePackageDescriptor[]
     local packages = {}
@@ -429,6 +494,7 @@ function M.install_modules(modules, store, register_disposer, config_store)
         packages[#packages + 1] = package
     end
     packages[#packages + 1] = mp_package(register_disposer)
+    packages[#packages + 1] = i18n_package(languages or { committed = {} })
     packages[#packages + 1] = { name = 'std', exports = std }
     for i, package in ipairs(packages) do
         if package.name == 'player' then
@@ -449,16 +515,18 @@ end
 -- == the session ===========================================================
 
 ---@class host.MpDefineOptions
----@field builtins      table<string, any>?          replaces the host-selected defaults
----@field contributions define.ContributionRegistry? shared contribution registry
----@field modules       define.ModuleRegistry?       shared module registry (gets the `mp` module)
----@field player_store  player.PlayerStore?          host-independent player snapshot store
----@field config_store  config.ConfigStore?          shared configuration store
----@field config        host.MpConfig?               shared host configuration coordinator
+---@field language_packs? player.LanguagePacks
+---@field builtins        table<string, any>?          replaces the host-selected defaults
+---@field contributions   define.ContributionRegistry? shared contribution registry
+---@field modules         define.ModuleRegistry?       shared module registry (gets the `mp` module)
+---@field player_store    player.PlayerStore?          host-independent player snapshot store
+---@field config_store    config.ConfigStore?          shared configuration store
+---@field config          host.MpConfig?               shared host configuration coordinator
 
 --- A `DefineSession` wired to mpv: the protocol messages, the `mp` module and
 --- the window policy.
 ---@class host.MpDefine: std.object
+---@field translations                     LocalizationsDelegate[]
 ---@field session                          define.DefineSession
 ---@field on_sealed                        fun()?                          called when the last `define_end` arrives
 ---@field player_store                     player.PlayerStore
@@ -498,14 +566,18 @@ function MpDefine:__init(options)
     builtins['print'] = mp.msg.info
 
     local modules = options.modules or ModuleRegistry()
-    M.install_modules(modules, self.player_store, register_disposer, self.config_store)
+    self.translations = {}
+    ---@type host._LanguageTransaction
+    local languages = { packs = options.language_packs, committed = {} }
+    M.install_modules(modules, self.player_store, register_disposer, self.config_store, languages)
 
     self.session = DefineSession({
         builtins = builtins,
         modules = modules,
         contributions = options.contributions
     })
-    self.session.on_payload_begin = function ()
+    self.session.on_payload_begin = function (scope)
+        languages.scope = scope
         self._payload_disposer_mark = #self._disposers
         if not self.config_store:is_sealed() then
             self._payload_config_mark = self.config_store:begin_transaction()
@@ -513,7 +585,12 @@ function MpDefine:__init(options)
             self._payload_config_mark = nil
         end
     end
-    self.session.on_payload_commit = function ()
+    self.session.on_payload_commit = function (scope)
+        if languages.pending then
+            languages.committed[scope] = languages.pending
+            self.translations[#self.translations + 1] = languages.pending
+        end
+        languages.scope, languages.pending = nil, nil
         local config_mark = self._payload_config_mark --[[@as config._ConfigStoreTransaction?]]
         if config_mark ~= nil and not self.config_store:is_sealed() then
             self.config_store:commit_transaction(config_mark)
@@ -522,6 +599,7 @@ function MpDefine:__init(options)
         self._payload_config_mark = nil
     end
     self.session.on_payload_rollback = function ()
+        languages.scope, languages.pending = nil, nil
         local mark = self._payload_disposer_mark or #self._disposers
         for index = #self._disposers, mark + 1, -1 do
             self._disposers[index]()

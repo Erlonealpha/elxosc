@@ -6,6 +6,7 @@
 local std = require 'elxlibs.std'
 local mp = require 'mp'
 local mpv_app = require 'host.mpv_app'
+local localization_mod = require 'player.src.localizations'
 local config_scope_mod = require 'config.src.scope'
 local player_ambients = require 'player.src.ambients'
 local player_context = require 'player.src.context'
@@ -35,6 +36,7 @@ local M = {}
 
 ---@class host._PlayerHostAppOptions
 ---@field z                   number?
+---@field languages?          player.PlayerLanguages
 ---@field delay               number?
 ---@field player_store        player.PlayerStore?
 ---@field player_context      MpPlayerContext?
@@ -48,6 +50,7 @@ local M = {}
 ---@field settings_controller player.PlayerSettingsController?
 
 ---@class host.PlayerHostApp: host.App
+---@field languages?          player.PlayerLanguages
 ---@field player_store        player.PlayerStore?
 ---@field player_context      MpPlayerContext?
 ---@field config_store        config.ConfigStore?
@@ -120,6 +123,7 @@ function PlayerHostApp:__init(root_widget, options)
     options = options or {}
     local default_text_style = options.default_text_style
     self.player_store = options.player_store
+    self.languages = options.languages
     self.player_context = options.player_context
     self.config_store = options.config_store
     self.settings_controller = options.settings_controller
@@ -171,6 +175,9 @@ function PlayerHostApp:__init(root_widget, options)
         return mpv_actions.default({
             player_context = context,
             timeline_async_seek = async_seek_enabled,
+            translate = function (key)
+                return localization_mod.message(self.languages, self.config_store, key)
+            end,
             open_settings = open_settings_cb
         })
     end
@@ -259,6 +266,7 @@ function PlayerHostApp:__init(root_widget, options)
                     })
                 end
                 local app_tree = PlayerApp({
+                    languages = self.languages,
                     theme = self.theme,
                     player_theme = self.player_theme,
                     display = display,

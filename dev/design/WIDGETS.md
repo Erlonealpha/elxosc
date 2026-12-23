@@ -18,6 +18,8 @@ PipelineOwner，共用 WidgetsBinding composition。
 
 ## 控件层
 
+子树语言由 Localizations 提供，通用文案归 Material。[语言环境与回归要求](details/LOCALIZATION.md)
+
 基础 widgets 提供布局（含 `OverflowBar`）、有限视口滚动与惰性虚拟化列表（`ScrollController`、
 `Scrollable`、`Viewport`、`SingleChildScrollView`、`RawScrollbar`、`ListView` / `ListView.builder` /
 `ListView.separated`）、通用折叠容器（`Collapsible`）、单焦点管理（`FocusNode`、`FocusManager`、

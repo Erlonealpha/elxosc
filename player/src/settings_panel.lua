@@ -23,6 +23,7 @@ local material_mod = require 'material'
 local config_scope_mod = require 'config.src.scope'
 local config_settings_mod = require 'config.src.settings'
 local player_config_schema = require 'player.src.config_schema'
+local localization_mod = require 'player.src.localizations'
 
 local ipairs = ipairs
 local math = math
@@ -455,11 +456,11 @@ local function group_category_items(store, items, options)
     local group_names = {}
     for _, item in ipairs(items) do
         local descriptor = config_settings_mod.resolve_descriptor(item, options)
-        if buckets[descriptor.group] == nil then
-            buckets[descriptor.group] = {}
-            group_names[#group_names + 1] = descriptor.group
+        if buckets[descriptor.group_id] == nil then
+            buckets[descriptor.group_id] = {}
+            group_names[#group_names + 1] = descriptor.group_id
         end
-        local bucket = buckets[descriptor.group]
+        local bucket = buckets[descriptor.group_id]
         bucket[#bucket + 1] = { item = item, descriptor = descriptor }
     end
     for _, name in ipairs(group_names) do
@@ -488,7 +489,7 @@ local function group_category_items(store, items, options)
     ---@type SettingsGroup[]
     local result = {}
     for index, name in ipairs(group_names) do
-        result[index] = { name = name, items = buckets[name] }
+        result[index] = { id = name, name = assert(buckets[name][1]).descriptor.group, items = buckets[name] }
     end
     return result
 end
@@ -711,6 +712,7 @@ end
 ---@field scroll_controller         ScrollController
 ---@field sidebar_scroll            ScrollController
 ---@field feedback_text             string?
+---@field feedback_args             MessageArguments?
 ---@field feedback_kind             'info' | 'success' | 'error'
 ---@field restart_keys              table<string, true>
 ---@field private _restart_baseline table<string, any>
@@ -893,9 +895,11 @@ end
 
 ---@param text string
 ---@param kind 'info' | 'success' | 'error'
-function PlayerSettingsPanelState:_set_feedback(text, kind)
+---@param args MessageArguments?
+function PlayerSettingsPanelState:_set_feedback(text, kind, args)
     self:set_state(function ()
         self.feedback_text = text
+        self.feedback_args = args
         self.feedback_kind = kind
     end)
 end
@@ -1008,27 +1012,28 @@ function PlayerSettingsPanelState:request_close(context)
         name = 'player-settings-unsaved',
         builder = function (dialog_context)
             local nav = Navigator.of(dialog_context)
+            local tr = localization_mod.PlayerLocalizations.translator(dialog_context)
             return AlertDialog({
-                title = 'Unsaved Changes',
-                content = format('You have %d unsaved change(s). Save them before closing?', dirty_count),
+                title = tr('settings.unsaved_title'),
+                content = tr('settings.unsaved_body', { count = dirty_count }),
                 actions = {
                     TextButton({
                         key = 'player-settings-confirm-cancel',
-                        label = 'Cancel',
+                        label = material_mod.MaterialLocalizations.translate(dialog_context, 'cancel'),
                         on_click = function ()
                             nav:pop('cancel')
                         end
                     }),
                     OutlinedButton({
                         key = 'player-settings-confirm-discard',
-                        label = 'Discard & Close',
+                        label = tr('settings.discard_close'),
                         on_click = function ()
                             nav:pop('discard')
                         end
                     }),
                     FilledButton({
                         key = 'player-settings-confirm-save',
-                        label = 'Save & Close',
+                        label = tr('settings.save_close'),
                         on_click = function ()
                             nav:pop('save')
                         end
@@ -1049,7 +1054,7 @@ function PlayerSettingsPanelState:request_close(context)
                         close_cb()
                     end
                 elseif self:is_mounted() then
-                    self:_set_feedback('Save failed: ' .. tostring(err), 'error')
+                    self:_set_feedback('settings.save_failed', 'error', { error = tostring(err) })
                 end
             end
         end
@@ -1062,7 +1067,7 @@ function PlayerSettingsPanelState:_confirm_reset_all(context, store)
     local has_nav = context ~= nil and context:get_inherited_widget_of_exact_type(NavigatorScopeClass) ~= nil
     if not has_nav then
         local count = store:reset_all({ actor = 'user_ui', source = 'reset' })
-        self:_set_feedback(format('Reset %d setting(s) to defaults', count), 'info')
+        self:_set_feedback('settings.reset_done', 'info', { count = count })
         return
     end
     show_dialog(context, {
@@ -1070,20 +1075,21 @@ function PlayerSettingsPanelState:_confirm_reset_all(context, store)
         name = 'player-settings-reset-all',
         builder = function (dialog_context)
             local nav = Navigator.of(dialog_context)
+            local tr = localization_mod.PlayerLocalizations.translator(dialog_context)
             return AlertDialog({
-                title = 'Reset All Settings',
-                content = 'Restore all writable settings to their defaults? Click Save & Apply afterwards to persist.',
+                title = tr('settings.reset_title'),
+                content = tr('settings.reset_body'),
                 actions = {
                     TextButton({
                         key = 'player-settings-reset-cancel',
-                        label = 'Cancel',
+                        label = material_mod.MaterialLocalizations.translate(dialog_context, 'cancel'),
                         on_click = function ()
                             nav:pop(false)
                         end
                     }),
                     FilledButton({
                         key = 'player-settings-reset-confirm',
-                        label = 'Reset All',
+                        label = tr('settings.reset_all'),
                         on_click = function ()
                             nav:pop(true)
                         end
@@ -1094,7 +1100,7 @@ function PlayerSettingsPanelState:_confirm_reset_all(context, store)
         on_result = function (confirmed)
             if confirmed == true and self:is_mounted() then
                 local count = store:reset_all({ actor = 'user_ui', source = 'reset' })
-                self:_set_feedback(format('Reset %d setting(s) to defaults', count), 'info')
+                self:_set_feedback('settings.reset_done', 'info', { count = count })
             end
         end
     })
@@ -1112,20 +1118,25 @@ function PlayerSettingsPanelState:_reset_category(store, bucket)
             end
         end
     end)
-    self:_set_feedback(format('Reset %s (%d item(s)) to defaults', bucket.category.label, count), 'info')
+    self:_set_feedback('settings.category_done', 'info', { category = bucket.category.id, count = count })
 end
 
----@param context BuildContext
----@return Widget?
-function PlayerSettingsPanelState:build(context)
-    local widget = self.widget --[[@as PlayerSettingsPanel]]
-    local store = widget.store or ConfigScope.maybe_of(context)
-    self:_sync_store(store)
-    if store == nil then
-        return SizedBox.shrink()
-    end
-
+---@param widget PlayerSettingsPanel
+---@return _SettingsBuildOptions
+function PlayerSettingsPanelState:_row_options(widget)
     local merged_controls = {
+        locale = function (ctx)
+            return material_mod.Dropdown({
+                key = 'cfg-ctrl-' .. ctx.item.key,
+                value = ctx.inspect.value,
+                items = localization_mod.choices(ctx.context, tostring(ctx.inspect.value)),
+                enabled = ctx.writable,
+                on_changed = ctx.writable
+                    and function (value)
+                        ctx.write(value)
+                    end or nil
+            })
+        end,
         color_swatches = build_color_swatches_control,
         accent_swatches = build_color_swatches_control
     }
@@ -1149,6 +1160,22 @@ function PlayerSettingsPanelState:build(context)
         end
     }
 
+    return build_options
+end
+
+---@param context BuildContext
+---@return Widget?
+function PlayerSettingsPanelState:build(context)
+    local widget = self.widget --[[@as PlayerSettingsPanel]]
+    local store = widget.store or ConfigScope.maybe_of(context)
+    self:_sync_store(store)
+    if store == nil then
+        return SizedBox.shrink()
+    end
+
+    local tr = localization_mod.PlayerLocalizations.translator(context)
+    local build_options = self:_row_options(widget)
+    build_options.localize = localization_mod.descriptor_resolver(context, widget.ignore_item_meta)
     local buckets = collect_categories(store, build_options)
     ---@type player._CategoryItemsBucket?
     local active_bucket = nil
@@ -1180,15 +1207,17 @@ function PlayerSettingsPanelState:build(context)
 
     local header_left = {
         Icon('settings', { size = 20, color = ACCENT_COLOR }),
-        Text('Settings', {
+        Text(tr('settings.title'), {
             style = TextStyle({ font_size = 16, bold = true, color = TEXT_PRIMARY })
         })
     }
     if dirty_count > 0 then
-        header_left[#header_left + 1] = pill_tag(format('%d unsaved', dirty_count), Color.rgba(0x1D96F5CC))
+        header_left[#header_left + 1] = pill_tag(
+            tr('settings.unsaved', { count = dirty_count }), Color.rgba(0x1D96F5CC)
+        )
     end
     if has_restart then
-        header_left[#header_left + 1] = pill_tag('Restart required', Color.rgba(0xD97706CC))
+        header_left[#header_left + 1] = pill_tag(tr('settings.restart'), Color.rgba(0xD97706CC))
     end
 
     local header = Container({
@@ -1253,7 +1282,10 @@ function PlayerSettingsPanelState:build(context)
                 local parent_dirty = expanded and 0 or (parent_dirty_sum[parent_id] or 0)
                 sidebar_items[#sidebar_items + 1] = SettingsNavItem({
                     key = 'player-settings-group-toggle-' .. parent_id,
-                    label = parent_info and parent_info.label or parent_id,
+                    label = tr(
+                        'settings.categories.' .. parent_id .. '.label', nil,
+                        parent_info and parent_info.label or parent_id
+                    ),
                     icon = parent_info and parent_info.icon or 'tune',
                     selected = (not expanded) and has_selected_child,
                     dirty_count = parent_dirty,
@@ -1269,7 +1301,7 @@ function PlayerSettingsPanelState:build(context)
                     local child_selected = active_bucket ~= nil and child_cat.id == active_bucket.category.id
                     child_widgets[#child_widgets + 1] = SettingsNavItem({
                         key = 'player-settings-cat-' .. child_cat.id,
-                        label = child_cat.label,
+                        label = tr('settings.categories.' .. child_cat.id .. '.label'),
                         icon = child_cat.icon,
                         selected = child_selected,
                         indent = 14,
@@ -1289,7 +1321,7 @@ function PlayerSettingsPanelState:build(context)
             local selected = active_bucket ~= nil and cat.id == active_bucket.category.id
             sidebar_items[#sidebar_items + 1] = SettingsNavItem({
                 key = 'player-settings-cat-' .. cat.id,
-                label = cat.label,
+                label = tr('settings.categories.' .. cat.id .. '.label'),
                 icon = cat.icon,
                 selected = selected,
                 dirty_count = bucket.dirty_count,
@@ -1323,10 +1355,10 @@ function PlayerSettingsPanelState:build(context)
             for _, entry in ipairs(group.items) do
                 rows[#rows + 1] = config_settings_mod.build_setting_row(entry.item, store, build_options)
             end
-            local section_key = active_bucket.category.id .. '::' .. group.name
+            local section_key = active_bucket.category.id .. '::' .. group.id
             local section_expanded = self:_is_section_expanded(section_key, group)
             section_cards[#section_cards + 1] = Card({
-                key = 'player-settings-group-' .. group.name,
+                key = 'player-settings-group-' .. group.id,
                 color = CARD_BG,
                 border_color = CARD_BORDER,
                 border_width = 1,
@@ -1355,7 +1387,7 @@ function PlayerSettingsPanelState:build(context)
                             end
                         }),
                         Collapsible({
-                            key = 'player-settings-group-body-' .. group.name,
+                            key = 'player-settings-group-body-' .. group.id,
                             expanded = section_expanded,
                             child = Column({
                                 main_axis_size = 'min',
@@ -1390,10 +1422,10 @@ function PlayerSettingsPanelState:build(context)
                             cross_alignment = 'start',
                             spacing = 2,
                             children = {
-                                Text(active_bucket.category.label, {
+                                Text(tr('settings.categories.' .. active_bucket.category.id .. '.label'), {
                                     style = TextStyle({ font_size = 15, bold = true, color = TEXT_PRIMARY })
                                 }),
-                                Text(active_bucket.category.description, {
+                                Text(tr('settings.categories.' .. active_bucket.category.id .. '.description'), {
                                     max_lines = 1,
                                     overflow = 'ellipsis',
                                     style = TextStyle({ font_size = 11, color = TEXT_MUTED })
@@ -1402,7 +1434,7 @@ function PlayerSettingsPanelState:build(context)
                         })),
                     OutlinedButton({
                         key = 'player-settings-reset-category',
-                        label = 'Reset Category',
+                        label = tr('settings.reset_category'),
                         on_click = function ()
                             self:_reset_category(store, active_bucket)
                         end
@@ -1442,9 +1474,15 @@ function PlayerSettingsPanelState:build(context)
     elseif has_restart then
         status_color = WARN_COLOR
     end
-    local status_message = self.feedback_text
-        or (has_restart and 'Some modified options take effect after restarting mpv.'
-            or 'Changes preview live; Save & Apply writes to disk.')
+    local feedback = self.feedback_text
+    local args = self.feedback_args
+    if feedback and args then
+        if args.category then
+            args = { category = tr('settings.categories.' .. args.category .. '.label'), count = args.count }
+        end
+        feedback = tr(feedback, args)
+    end
+    local status_message = feedback or (has_restart and tr('settings.restart_hint') or tr('settings.preview_hint'))
 
     local footer = Container({
         padding = EdgeInsets.symmetric(16, 10),
@@ -1463,14 +1501,14 @@ function PlayerSettingsPanelState:build(context)
                     children = {
                         TextButton({
                             key = 'player-settings-reset-all',
-                            label = 'Reset All',
+                            label = tr('settings.reset_all'),
                             on_click = function ()
                                 self:_confirm_reset_all(context, store)
                             end
                         }),
                         OutlinedButton({
                             key = 'player-settings-discard',
-                            label = 'Discard',
+                            label = material_mod.MaterialLocalizations.translate(context, 'discard'),
                             enabled = dirty_count > 0,
                             on_click = function ()
                                 local restored = store:discard_unsaved({
@@ -1478,19 +1516,19 @@ function PlayerSettingsPanelState:build(context)
                                     source = 'reset',
                                     clear_transient = true
                                 })
-                                self:_set_feedback(format('Discarded %d unsaved change(s)', restored), 'info')
+                                self:_set_feedback('settings.discarded', 'info', { count = restored })
                             end
                         }),
                         FilledButton({
                             key = 'player-settings-save',
-                            label = 'Save & Apply',
+                            label = tr('settings.apply'),
                             enabled = dirty_count > 0,
                             on_click = function ()
                                 local ok, err = store:save()
                                 if ok then
-                                    self:_set_feedback('Saved settings to disk', 'success')
+                                    self:_set_feedback('settings.saved', 'success', {})
                                 else
-                                    self:_set_feedback('Save failed: ' .. tostring(err), 'error')
+                                    self:_set_feedback('settings.save_failed', 'error', { error = tostring(err) })
                                 end
                             end
                         })

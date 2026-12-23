@@ -10,6 +10,7 @@ local render_object_mod = require 'src.render.render_object'
 local render_flex_mod = require 'src.render.flex'
 local layout_mod = require 'widgets'
 local basic_mod = require 'material'
+local localization_mod = require 'player.src.localizations'
 local geometry = require 'src.foundation.geometry'
 local constraints_mod = require 'src.layout.constraints'
 local color_mod = require 'src.foundation.color'
@@ -421,7 +422,7 @@ end
 ---@class player.PlayerExtensionPopup: StatefulWidget
 ---@field children            Widget[]
 ---@field icon                string
----@field tooltip             string
+---@field tooltip             string?
 ---@field trigger             PopoverTrigger?
 ---@field open_delay          number?
 ---@field close_delay         number?
@@ -459,7 +460,7 @@ function PlayerExtensionPopup:__init(options)
         self.children[index] = child
     end
     self.icon = options.icon or 'extension'
-    self.tooltip = options.tooltip or 'Extensions'
+    self.tooltip = options.tooltip
     self.trigger = options.trigger
     self.open_delay = options.open_delay
     self.close_delay = options.close_delay
@@ -542,10 +543,10 @@ function PlayerExtensionPopupState:_build_popover(context, store)
             end
         end
     })
-    if trigger == 'click' and widget.tooltip and widget.tooltip ~= '' then
+    if trigger == 'click' and widget.tooltip ~= '' then
         trigger_button = PlayerTooltip({
             child = trigger_button,
-            text = widget.tooltip,
+            text = widget.tooltip or localization_mod.PlayerLocalizations.translator(context)('controls.extensions'),
             style = role.tooltip_style
         })
     end

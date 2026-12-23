@@ -397,10 +397,16 @@ F.test('config settings uses TextField for writable string and unbounded number 
     })
     local store = config_mod.ConfigStore({ registry = registry })
 
-    local env = mount(WidgetsApp({
-            display = DisplaySnapshot({ width = 800, height = 600, initialized = true }),
-            child = config_settings_mod.build_settings_sections(store, { prefix = 'ext.test' })
-        }), 800, 600)
+    local Locale = require('src.foundation.locale').Locale
+    local delegate = material.MaterialLocalizations.delegate()
+    local app = WidgetsApp({
+        display = DisplaySnapshot({ width = 800, height = 600, initialized = true }),
+        child = config_settings_mod.build_settings_sections(store, { prefix = 'ext.test' })
+    })
+    local function localized(tag)
+        return widgets.Localizations({ locale = Locale(tag), delegates = { delegate }, child = app })
+    end
+    local env = mount(localized('en'), 800, 600)
 
     local str_tf = find_by_key(env.binding.root_element, 'cfg-ctrl-ext.test.label')
     local num_tf = find_by_key(env.binding.root_element, 'cfg-ctrl-ext.test.unbounded_num')
@@ -453,10 +459,17 @@ F.test('config settings uses TextField for writable string and unbounded number 
     env.pump(0)
     F.eq(store:get('ext.test.unbounded_num'), 10, 'invalid numeric input does not overwrite store')
     num_tf = find_by_key(env.binding.root_element, 'cfg-ctrl-ext.test.unbounded_num')
-    F.ok(
-        type(num_tf.widget.error_text) == 'string' and #num_tf.widget.error_text > 0,
-        'invalid numeric input sets error_text'
-    )
+    F.eq(num_tf.widget.error_text, 'Enter a valid number', 'input error in English')
+    local editing_state = num_tf.state
+    local focus = editing_state.focus_node
+    focus:request_focus()
+    env.pump(0)
+    env.binding:set_root_widget(localized('zh-Hans'))
+    env.pump(0)
+    num_tf = find_by_key(env.binding.root_element, 'cfg-ctrl-ext.test.unbounded_num')
+    F.eq(num_tf.state, editing_state, 'editor survives locale change')
+    F.eq(num_tf.state.focus_node, focus, 'focus node retained')
+    F.eq(num_tf.widget.error_text, '请输入有效数字', 'existing error relabeled')
 
     -- Edit unbounded number with valid value -> quantized and saved
     num_tf.state.focus_node:request_focus()
@@ -467,6 +480,10 @@ F.test('config settings uses TextField for writable string and unbounded number 
     num_edit:handle_key(KeyEvent({ key = 'ENTER', type = 'press' }))
     env.pump(0)
     local stored_num = store:get('ext.test.unbounded_num') --[[@as number]]
+    F.eq(
+        find_by_key(env.binding.root_element, 'cfg-ctrl-ext.test.unbounded_num').widget.error_text, nil,
+        'successful edit clears error'
+    )
     F.close(stored_num, 12.5, 'valid numeric input quantized to step 0.5 and stored')
     env.binding:dispose()
 end)

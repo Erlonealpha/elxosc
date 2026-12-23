@@ -22,6 +22,8 @@ require 'elxlib_load' -- sets up elxlibs.*
 local std = require 'elxlibs.std'
 local mpv_app = require 'host.mpv_player_app'
 local mpv_config = require 'host.mpv_config'
+local mpv_locales = require 'host.mpv_locales'
+local player_localizations = require 'player.src.localizations'
 local mpv_config_bridge = require 'host.mpv_config_bridge'
 local mpv_define = require 'host.mpv_define'
 local mpv_player_context = require 'host.mpv_player_context'
@@ -40,6 +42,7 @@ local config_host = MpConfig()
 player_config_schema.register_defaults(config_host.registry)
 config_host:load_initial()
 local host_config_wiring = mpv_config_bridge.setup_host_configs(config_host)
+local language_packs = mpv_locales.load(config_host.store)
 
 local demo_enabled = config_host.store:get('core.demo.enabled') == true
 local define_window = config_host.store:get('core.define.window') --[[@as number]]
@@ -77,7 +80,7 @@ end)
 player_updates:observe('user-data/elxosc-demo-event', function (value, current)
     return current:copy({ demo_event = value or 'ready' })
 end)
-local define = MpDefine({ player_store = player_store, config = config_host })
+local define = MpDefine({ player_store = player_store, config = config_host, language_packs = language_packs })
 define:listen()
 
 if demo_enabled then
@@ -95,6 +98,7 @@ local function build_app()
 end
 
 local app = mpv_app.start(build_app, {
+    languages = player_localizations.create(language_packs),
     player_store = player_store,
     player_context = player_updates,
     config_store = config_host.store
@@ -108,6 +112,9 @@ local function remount()
         return
     end
     config_host:seal()
+    if #define.translations > 0 then
+        app.languages = player_localizations.with_extensions(app.languages, define.translations)
+    end
     app:set_root_widget(define:assemble(main_layout.build_app_description()))
 end
 

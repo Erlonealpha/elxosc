@@ -1,0 +1,10 @@
+{
+    "version": 1,
+    "locale": "zh-Hans",
+    "name": "简体中文",
+    "messages": {
+        "player": {
+            "controls.settings": "偏好设置"
+        }
+    }
+}
