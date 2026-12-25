@@ -153,6 +153,10 @@ after readiness and a failed scope. A submission alone does not imply readiness.
 Scope tests cover canonical names, same-name exports from different owners,
 stale closures on retry and cross-scope calls, and receiver cleanup when a
 scope shares its name with the settings command.
+Configuration tests cover failed candidate writes, nested batches, deferred events,
+save refusal, storage conflicts and recovery before a module becomes visible.
+Define dependency cases compare registration, initialization and binding order;
+they cover missing exports, failed providers, cycles, versions and optional peers.
 
 `test/real_host/` starts a **real** mpv.net/mpv process in a temporary, empty
 `--config-dir` and queries its JSON IPC endpoint. It stages and loads the elxosc

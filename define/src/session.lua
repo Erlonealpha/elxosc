@@ -20,6 +20,7 @@
 local std = require 'elxlibs.std'
 local sandbox = require 'define.src.sandbox'
 local modules_mod = require 'define.src.modules'
+local dependencies = require 'define.src.dependencies'
 local bind_mod = require 'define.src.bind'
 
 local pairs = pairs
@@ -36,17 +37,13 @@ local ContributionRegistry = bind_mod.ContributionRegistry
 ---@class mod.define.src.session
 local M = {}
 
----@class define.Manifest
----@field name?    string
----@field version? string
-
 ---@class define._Candidate
 ---@field chunk function
 ---@field env   table
 
 ---@class define._Registration
 ---@field scope      string
----@field manifest   Manifest
+---@field manifest   Declaration
 ---@field candidates _Candidate[]
 
 ---@class define.DefineOptions
@@ -73,6 +70,7 @@ local M = {}
 ---@field current_env            table?
 ---@field on_error               fun(scope_id: string, err: any)? called instead of raising when set
 ---@field on_payload_begin       fun(scope_id: string)?
+---@field on_payload_validate    fun(scope_id: string)?
 ---@field on_payload_commit      fun(scope_id: string)?
 ---@field on_payload_rollback    fun(scope_id: string)?
 ---@field _scopes                table<string, table>
@@ -80,6 +78,8 @@ local M = {}
 ---@field _sealed_contributions  Contribution[]?
 ---@field private _registrations _Registration[]
 ---@field private _by_scope      table<string, _Registration>
+---@field private _declarations  table<string, Declaration>
+---@field private _failures      table<string, string>
 ---@overload fun(options: DefineOptions?): self
 local DefineSession = std.class.new('DefineSession')
 
@@ -100,6 +100,8 @@ function DefineSession:__init(options)
     self._defined_scopes = {}
     self._registrations = {}
     self._by_scope = {}
+    self._declarations = {}
+    self._failures = {}
     self._sealed_contributions = nil
     self.protected_names = {}
     for name in pairs(options.protected_names or {}) do
@@ -127,16 +129,26 @@ function DefineSession:_new_env(scope_id)
             )
         end
     end
-    protocol.import_as = function (name)
+    local function resolve(name)
         check_active()
-        local modules = self.modules
-        return modules:import_as(modules:resolve(scope_id, name), scope_id)
+        local full_name = self.modules:resolve(scope_id, name)
+        local declaration = self._declarations[scope_id]
+        local owner = modules_mod.split_name(full_name)
+        if declaration and owner and owner ~= scope_id and not declaration.requires[full_name] then
+            raise(std.ImportError('not a required module for ' .. scope_id .. ': ' .. full_name))
+        end
+        return full_name
+    end
+    protocol.declared = function (scope)
+        check_active()
+        return self:declared(scope)
+    end
+    protocol.import_as = function (name)
+        return self.modules:import_as(resolve(name), scope_id)
     end
     protocol.require = protocol.import_as
     protocol.import = function (name)
-        check_active()
-        local modules = self.modules
-        modules:import_into(modules:resolve(scope_id, name), env, scope_id)
+        self.modules:import_into(resolve(name), env, scope_id)
         -- A flattened package can contain the static bind helper. Restore the DSL.
         for key, fn in pairs(protocol) do
             rawset(env, key, fn)
@@ -208,14 +220,12 @@ function DefineSession:register(scope_id, code, manifest)
     if manifest ~= nil and type(manifest) ~= 'table' then
         return false, 'invalid manifest'
     end
-    manifest = manifest or {}
-    for key, value in pairs(manifest) do
-        if (key ~= 'name' and key ~= 'version') or type(value) ~= 'string' or value == '' then
-            return false, 'invalid or unsupported manifest field: ' .. tostring(key)
-        end
+    local valid, declaration = pcall(dependencies.normalize, scope_id, manifest or {}, self.modules)
+    if not valid then
+        return false, tostring(declaration)
     end
     local entry = self._by_scope[scope_id]
-    if entry and (entry.manifest.name ~= manifest.name or entry.manifest.version ~= manifest.version) then
+    if entry and not dependencies.equal(entry.manifest, declaration) then
         return false, 'conflicting manifest'
     end
     local env = self:_new_env(scope_id)
@@ -224,7 +234,7 @@ function DefineSession:register(scope_id, code, manifest)
         return false, err
     end
     if not entry then
-        entry = { scope = scope_id, manifest = { name = manifest.name, version = manifest.version }, candidates = {} }
+        entry = { scope = scope_id, manifest = declaration, candidates = {} }
         self._registrations[#self._registrations + 1] = entry
         self._by_scope[scope_id] = entry
     end
@@ -237,6 +247,63 @@ function DefineSession:discard_pending()
     self._by_scope = {}
 end
 
+---@param scope string
+---@return Declaration?
+function DefineSession:declared(scope)
+    local declaration = self._declarations[scope]
+    if declaration then
+        return dependencies.snapshot(declaration)
+    end
+    return nil
+end
+
+---@param scope string
+---@return string?
+function DefineSession:failure_reason(scope)
+    return self._failures[scope]
+end
+
+---@param full_name string
+---@param major?    integer
+---@return boolean
+---@return string? reason
+function DefineSession:available(full_name, major)
+    if self.phase ~= 'sealed' then
+        return false, 'initialization incomplete'
+    end
+    if major ~= nil and not dependencies.valid_major(major) then
+        raise(std.ValueError('invalid interface version'))
+    end
+    local owner, reason = dependencies.provider(self._declarations, full_name, major or 1)
+    if not owner then
+        return false, reason
+    end
+    if not self._defined_scopes[owner] then
+        return false, self._failures[owner]
+    end
+    return true
+end
+
+---@param scope     string
+---@param full_name string
+---@return table? package
+---@return string? reason
+function DefineSession:try_import(scope, full_name)
+    if self.phase ~= 'sealed' then
+        return nil, 'initialization incomplete'
+    end
+    local declaration = self._declarations[scope]
+    local major = declaration and (declaration.requires[full_name] or declaration.optional[full_name])
+    if not self._defined_scopes[scope] or not major then
+        raise(std.ImportError('undeclared dependency or inactive consumer: ' .. scope))
+    end
+    local available, reason = self:available(full_name, major)
+    if not available then
+        return nil, reason
+    end
+    return self.modules:import_as(full_name, scope)
+end
+
 ---@param completed fun(scope_id: string, success: boolean)
 function DefineSession:finish_registration(completed)
     if self.phase == 'defining' then
@@ -247,18 +314,38 @@ function DefineSession:finish_registration(completed)
         return
     end
     local registrations = self._registrations
+    local by_scope = self._by_scope
     self:discard_pending()
     self:define_start()
-    for _, entry in ipairs(registrations) do
-        local id = entry.scope
-        for _, candidate in ipairs(entry.candidates) do
-            self:_execute(id, candidate.env, candidate.chunk)
-            if self._defined_scopes[id] then
-                break
-            end
-        end
-        completed(id, self._defined_scopes[id] == true)
+    local ranks, order = {}, {}
+    local offset = #self.contributions:entries()
+    for index, entry in ipairs(registrations) do
+        order[index] = entry.scope
+        ranks[entry.scope] = index
+        self._declarations[entry.scope] = entry.manifest
     end
+    dependencies.run(
+        order, self._declarations,
+        function (id)
+            for index, candidate in ipairs(by_scope[id].candidates) do
+                self:_execute(id, candidate.env, candidate.chunk, index)
+                if self._defined_scopes[id] then
+                    return true
+                end
+            end
+            return false
+        end,
+        function (id, success, reason)
+            if reason then
+                self._failures[id] = reason
+                if self.on_error and reason ~= 'initialization failed' then
+                    self.on_error(id, reason)
+                end
+            end
+            completed(id, success)
+        end
+    )
+    self.contributions:order_scopes(ranks, offset)
     self:define_end()
 end
 
@@ -293,21 +380,37 @@ function DefineSession:define(scope_id, code)
 end
 
 ---@private
----@param scope_id string
----@param env      table
----@param chunk    function
-function DefineSession:_execute(scope_id, env, chunk)
-    if self.on_payload_begin ~= nil then
-        self.on_payload_begin(scope_id)
-    end
+---@param scope_id         string
+---@param env              table
+---@param chunk            function
+---@param candidate_index? integer
+function DefineSession:_execute(scope_id, env, chunk, candidate_index)
     local previous_modules = self.modules
     local previous_contributions = self.contributions
     local transaction_modules = previous_modules:fork()
     local transaction_contributions = previous_contributions:fork()
     self.modules = transaction_modules
     self.contributions = transaction_contributions
-    self.current_define, self.current_env = scope_id, env
-    local ok, run_err = pcall(chunk)
+    local ok, run_err = pcall(function ()
+        if self.on_payload_begin then
+            self.on_payload_begin(scope_id)
+        end
+        self.current_define, self.current_env = scope_id, env
+        chunk()
+        self.current_define, self.current_env = nil, nil
+        local declaration = self._declarations[scope_id]
+        if declaration then
+            for name in pairs(declaration.provides.modules) do
+                local full_name = modules_mod.qualify(scope_id, name)
+                if not transaction_modules:has(full_name) or previous_modules:has(full_name) then
+                    raise(std.ImportError('missing promised export: ' .. full_name))
+                end
+            end
+        end
+        if self.on_payload_validate then
+            self.on_payload_validate(scope_id)
+        end
+    end)
     self.current_define, self.current_env = nil, nil
     if not ok then
         for key in pairs(env) do
@@ -318,7 +421,15 @@ function DefineSession:_execute(scope_id, env, chunk)
         if self.on_payload_rollback ~= nil then
             self.on_payload_rollback(scope_id)
         end
-        self:_fail(scope_id, run_err)
+        if candidate_index then
+            if self.on_error then
+                self.on_error(
+                    scope_id, string.format('initialization candidate %d: %s', candidate_index, tostring(run_err))
+                )
+            end
+        else
+            self:_fail(scope_id, run_err)
+        end
     else
         previous_modules:commit_from(transaction_modules)
         previous_contributions:commit_from(transaction_contributions)

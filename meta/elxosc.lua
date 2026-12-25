@@ -178,6 +178,7 @@
 ---@field ['define'] mod.define
 ---@field ['define.bind'] mod.define.src.bind
 ---@field ['define.builder'] mod.define.src.builder
+---@field ['define.dependencies'] mod.define.src.dependencies
 ---@field ['define.dsl'] mod.define.src.dsl
 ---@field ['define.modules'] mod.define.src.modules
 ---@field ['define.sandbox'] mod.define.src.sandbox
@@ -370,6 +371,7 @@ local Builtins = {}
 ---@overload fun(name: 'define'): mod.define
 ---@overload fun(name: 'define.bind'): mod.define.src.bind
 ---@overload fun(name: 'define.builder'): mod.define.src.builder
+---@overload fun(name: 'define.dependencies'): mod.define.src.dependencies
 ---@overload fun(name: 'define.dsl'): mod.define.src.dsl
 ---@overload fun(name: 'define.modules'): mod.define.src.modules
 ---@overload fun(name: 'define.sandbox'): mod.define.src.sandbox
@@ -390,6 +392,12 @@ end
 
 --- Define require is the returning import_as alias, not the framework source loader.
 Builtins.require = Builtins.import_as
+
+--- Returns an isolated declaration snapshot during initialization.
+---@param scope string
+---@return define.Declaration?
+function Builtins.declared(scope)
+end
 
 --- Publishes a shallow export snapshot under the active scope and local name.
 ---@param name string

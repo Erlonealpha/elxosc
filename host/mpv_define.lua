@@ -346,6 +346,9 @@ local function config_package(config_store, static_exports, register_disposer, t
             if type(opts) ~= 'table' then
                 raise(std.TypeError('config.use_storage expects an options table'))
             end
+            if opts.id == 'default' then
+                raise(std.ValueError('the default storage is reserved for the host'))
+            end
             local source_count = (opts.preset ~= nil and 1 or 0) + (opts.path ~= nil and 1 or 0)
                 + (opts.backend ~= nil and 1 or 0)
             if source_count ~= 1 then
@@ -429,7 +432,12 @@ local function config_package(config_store, static_exports, register_disposer, t
             return config_store:reset_namespace(prefix, merged)
         end
         env.batch = function (callback)
-            return config_store:batch(callback)
+            if type(callback) ~= 'function' then
+                raise(std.TypeError('config.batch expects a callback function'))
+            end
+            return config_store:batch(function ()
+                callback()
+            end)
         end
         env.is_dirty = function ()
             return config_store:is_dirty()
@@ -600,7 +608,6 @@ function MpDefine:__init(options)
     self._shutdown = false
     self._assembled = false
     self._payload_disposer_mark = nil
-    self._payload_config_mark = nil
 
     local function register_disposer(dispose)
         self._disposers[#self._disposers + 1] = dispose
@@ -627,11 +634,15 @@ function MpDefine:__init(options)
         tx.scope = scope
         tx.attempt = {}
         self._payload_disposer_mark = #self._disposers
-        if not self.config_store:is_sealed() then
-            self._payload_config_mark = self.config_store:begin_transaction()
-        else
-            self._payload_config_mark = nil
+        self._payload_config_mark = self.config_store:begin_transaction()
+    end
+    self.session.on_payload_validate = function (scope)
+        local receiver = tx.receivers[receiver_address(scope)]
+        if receiver and (receiver.scope ~= scope or receiver.attempt ~= tx.attempt) then
+            raise(std.RuntimeError('receiver ownership mismatch for ' .. scope))
         end
+        local mark = self._payload_config_mark --[[@as config._ConfigStoreTransaction]]
+        self.config_store:validate_transaction(mark)
     end
     self.session.on_payload_commit = function (scope)
         if tx.pending then
@@ -639,22 +650,31 @@ function MpDefine:__init(options)
             self.translations[#self.translations + 1] = tx.pending
         end
         tx.scope, tx.pending, tx.attempt = nil, nil, nil
-        local config_mark = self._payload_config_mark --[[@as config._ConfigStoreTransaction?]]
-        if config_mark ~= nil and not self.config_store:is_sealed() then
-            self.config_store:commit_transaction(config_mark)
-        end
+        local config_mark = self._payload_config_mark --[[@as config._ConfigStoreTransaction]]
         self._payload_disposer_mark = nil
         self._payload_config_mark = nil
+        local function report(err)
+            mp.msg.error(
+                string.format("elxosc: define('%s') config listener failed after commit: %s", scope, tostring(err))
+            )
+        end
+        local ok, err = pcall(self.config_store.commit_transaction, self.config_store, config_mark, report)
+        if not ok then
+            report(err)
+        end
     end
-    self.session.on_payload_rollback = function ()
+    self.session.on_payload_rollback = function (scope)
         tx.scope, tx.pending, tx.attempt = nil, nil, nil
         local mark = self._payload_disposer_mark or #self._disposers
         for index = #self._disposers, mark + 1, -1 do
-            self._disposers[index]()
+            local ok, err = pcall(self._disposers[index])
             self._disposers[index] = nil
+            if not ok then
+                mp.msg.error(string.format("elxosc: define('%s') cleanup failed: %s", scope, tostring(err)))
+            end
         end
         local config_mark = self._payload_config_mark --[[@as config._ConfigStoreTransaction?]]
-        if config_mark ~= nil and not self.config_store:is_sealed() then
+        if config_mark ~= nil then
             self.config_store:rollback_transaction(config_mark)
         end
         self._payload_disposer_mark = nil
@@ -700,7 +720,7 @@ function MpDefine:_notify(scope)
     local state = self._status[scope]
     local reason = ''
     if state == 'failed' then
-        reason = 'initialization failed'
+        reason = self.session:failure_reason(scope) or 'initialization failed'
     elseif not state or state == 'unregistered' then
         state = self:is_sealed() and 'failed' or 'pending'
         reason = 'not registered'

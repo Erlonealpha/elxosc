@@ -402,6 +402,30 @@ function ContributionRegistry:snapshot()
     return result
 end
 
+--- Restore registration order without moving pre-existing contributions.
+---@param ranks  table<string, integer>
+---@param offset integer
+function ContributionRegistry:order_scopes(ranks, offset)
+    if self._sealed then
+        raise(std.RuntimeError('contributions are sealed'))
+    end
+    local entries = self._entries
+    local queued = {}
+    for index = offset + 1, #entries do
+        queued[#queued + 1] = entries[index]
+    end
+    table.sort(queued, function (left, right)
+        if left.scope_id == right.scope_id then
+            return left.scope_sequence < right.scope_sequence
+        end
+        return ranks[left.scope_id] < ranks[right.scope_id]
+    end)
+    for index, entry in ipairs(queued) do
+        entries[offset + index] = entry
+        entry.sequence = self._next_sequence - #queued + index
+    end
+end
+
 ---@return Contribution[]
 function ContributionRegistry:seal()
     if not self._sealed then

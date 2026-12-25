@@ -14,6 +14,8 @@ explicit table with `mod(local_name, exports)` and import another scope's module
 by their [qualified names](../dev/design/details/DEFINE.md#导入与发布).
 
 - `src/session.lua`: phase machine, scopes, successful-first payloads and transactions.
+- `src/dependencies.lua`: normalized declarations and required dependency batches.
+  [Module versions, lookup and failure isolation](../dev/design/details/DEFINE.md#会话与事务).
 - `src/modules.lua`: package descriptors, exact multi-level registration, protection,
   transactional publication and scoped loaders.
 - `src/sandbox.lua`: restricted environments and portable chunk loading.

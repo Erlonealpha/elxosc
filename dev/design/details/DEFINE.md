@@ -5,13 +5,34 @@ Define 在初始化期提交扩展贡献。会话与 Slot 组装由 `define/` �
 ## 会话与事务
 
 一次发送 `define(scope_id, lua_source[, manifest_json])`。接收时校验和编译，按首份有效登记排列
-Scope，同一 Scope 的候选按投递顺序执行到首次成功。可选 JSON 对象只接受非空字符串
-`name`、`version`（展示信息），缺省等同 `{}`。同 Scope 候选的声明须一致，忽略键顺序。
-依赖声明尚未开放，未知字段拒收。无效投递不占用成功名额，截止前可修正。
+Scope，同一 Scope 的候选按投递顺序执行到首次成功。声明缺省等同 `{}`。`name`、`version`
+是可选的非空展示字符串。`provides.modules`、`provides.slots` 按本地名声明接口，
+`requires`、`optional` 按限定全名引用外部模块。每组均可写成接口名到正整数主版本的映射，
+或名称数组（主版本 1）。自依赖、重叠依赖、保留名、非法版本与未知字段拒收。
+同 Scope 的声明规范化后须一致。无效投递不占用名额，截止前可修正。
+
+例如 `subtitles` 声明 `{"provides":{"modules":{"search":2}}}`，`tools` 声明
+`{"requires":{"ext.subtitles.search":2}}`。截止时先冻结声明，按必需模块依赖分批初始化，
+同批按登记顺序。缺失、版本不符、环或全部候选失败只阻塞对应必需链。每个候选返回后核对
+承诺模块是否均已发布；未声明的本地模块仅供自身使用。Slot 的声明不代表位置已入选。
+组合时恢复登记顺序，再按各 Scope 内的绑定顺序处理。可选互引不参与调度。
+
+初始化时 `declared(scope)` 返回独立的声明快照，缺席返回 `nil`。全部尝试结束后
+`DefineSession:available(full_name, major)` 查询模块，不执行 loader；返回布尔值和失败原因。
+`try_import(scope, full_name)` 仅对该消费者声明过的接口解析实际包，缺席、版本不合或
+提供方失败返回 `nil, reason`，加载异常原样上报。此入口供封装阶段使用。
 
 截止后在受限环境执行候选。失败还原顶层绑定、模块与贡献并释放本次受控订阅，随后可尝试
 已经排队的下一份。收到执行错误后才发送的新源码留给下次启动。外部命令和共享对象内部
 变更无法撤销。独立 Lua 调用者仍可用低层 `DefineSession:define` 同步执行事务。
+
+配置登记、挂载和各层写入在本次尝试中可读，`config.batch` 的回调通过捕获的配置包写入，
+不传入原始 Store。初始化期间 `save` 返回 `false, reason`，成功后由交互显式保存。
+候选返回后、公开模块和贡献前，宿主核对消息所有权及完整存储路由。允许本次挂载和宿主
+默认槽；引用未知存储、借用其他 Scope 的挂载、改变已登记键的路由或持久键冲突都会拒绝
+本次候选。失败恢复原层值、脏状态和待解析项，取消订阅，丢弃通知。成功标记后按键合并
+通知，分发结束前仍禁止保存。监听器错误单独报告，不会重试已提交源码。回滚时逐项释放订阅，
+单个清理错误不阻断剩余清理或配置还原。封存时再次核对完整路由。
 
 生产入口先挂载默认界面。封存后，宿主以 `CompositionAssembler` 组装一次贡献，用新的
 Widget 描述更新同一 App 的根。Binding 管挂载、更新与卸载。Define 的内容登记和组装限于
@@ -45,8 +66,8 @@ Define 不提供运行时解绑、scope shutdown、通用根重建或已挂载�
 
 `import(name)` 将成员注入当前 scope，不返回包。`require` 是 `import_as` 的同函数别名，
 返回浅复制的顶层包并保留原有数组键及嵌套值、类和函数的身份。`loader(package, scope_id)`
-在返回包上运行。扁平导入在 scope 环境运行 loader，随后恢复五个 scope-aware 协议函数
-`import`、`import_as`、`require`、`mod`、`bind`。
+在返回包上运行。扁平导入在 scope 环境运行 loader，随后恢复 scope-aware 协议函数
+`import`、`import_as`、`require`、`mod`、`bind`、`declared`。
 
 导入在 payload 内查当前事务可见的注册表。多级名称精确匹配已登记的包，未知包抛出
 `ImportError`。例如 `render` 导出 `RenderStack`，`render.stack` 是独立包。
@@ -55,19 +76,20 @@ Define 不提供运行时解绑、scope shutdown、通用根重建或已挂载�
 
 `mod(local_name, exports)` 要求显式导出表，登记时浅复制。省略导出表、重复发布、
 冒用宿主包或 `ext.` 前缀均报错。每个 Scope 在自己的事务中按 Lua 顺序读取已发布的本地名。
-另一 Scope 须按 `ext.<scope>.<local>` 全名读取已提交的模块。此阶段仍需要提供方先执行。
+另一 Scope 在初始化时须用 `requires` 声明，并按 `ext.<scope>.<local>` 全名读取成功提供方的模块。
+低层同步 `define` 没有声明收集阶段，由嵌入方安排执行顺序，沿用显式全名导入。
 两段按 UTF-8 字节保留 ASCII 字母数字、下划线和连字符，其余转义成大写 `%HH`；
 `a.b` 发布 `c` 与 `a` 发布 `b.c` 分别为 `ext.a%2Eb.c`、`ext.a.b%2Ec`。不接受非规范编码。
 
-每次候选使用独立环境。五个协议函数和宿主配置注册、语言登记、消息接收器的安装权限
+每次候选使用独立环境。协议函数和宿主配置注册、语言登记、消息接收器的安装权限
 只在所属候选执行期间有效。把旧函数存入共享表，同 Scope 重试或其他 Scope 调用都不能
 替原候选登记。共享函数应返回 Widget，由调用方在自己的事务中 `bind`。例如：
 
 ```lua
--- Scope: subtitles
+-- Scope: subtitles, {"provides":{"modules":["search"]}}
 local Text = require('widgets').Text
 mod('search', { make = function () return Text('Search') end })
--- Scope: tools (separate payload)
+-- Scope: tools, {"requires":["ext.subtitles.search"]}
 local search = require('ext.subtitles.search')
 bind('app.extension', search.make())
 ```

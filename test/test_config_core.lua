@@ -638,3 +638,35 @@ F.test('ConfigStore handles name collisions, partial failures, readonly mounts, 
     F.eq(tx_store:has('ext.temp.v'), false, 'rolled back item removed')
     F.eq(tx_store.registry:pending_count('temp_slot'), 0, 'rolled back pending_raw cleared')
 end)
+
+F.test('transaction preflight rejects changed routes and borrowing a prior private mount', function ()
+    local store = ConfigStore({ backend = MemoryBackend() })
+    store.registry:register({ key = 'core.keep', type = 'number', default = 1 })
+    store:apply_raw('file', { ['core.keep'] = '4', ['later.option'] = '5' })
+    local tx = store:begin_transaction()
+    store:mount_storage({
+        id = 'steal',
+        backend = MemoryBackend({ initial = { ['core.keep'] = '7' } }),
+        prefixes = { 'core' }
+    })
+    F.eq(store:get('core.keep'), 7, 'proposed route loaded')
+    F.raises(function () store:validate_transaction(tx) end, 'redirect', 'cannot reroute existing key')
+    store:rollback_transaction(tx)
+    F.eq(store:get('core.keep'), 4, 'file layer rolled back')
+    F.ok(not store:is_dirty(), 'persistence baseline rolled back')
+    F.eq(store.registry:pending_count('default'), 1, 'original pending bucket survives')
+    F.raises(function () store:commit_transaction(tx) end, 'active', 'expired token rejected')
+    tx = store:begin_transaction()
+    store:mount_storage({ id = 'private', backend = MemoryBackend(), prefixes = { 'ext.private' } })
+    store:validate_transaction(tx)
+    store:commit_transaction(tx)
+    for _, spec in ipairs({ { key = 'other.x', storage = 'private' }, { key = 'ext.private.y' } }) do
+        tx = store:begin_transaction()
+        store.registry:register({ key = spec.key, type = 'number', default = 2, storage = spec.storage })
+        F.raises(function () store:validate_transaction(tx) end, 'not open', 'reject explicit and implicit borrowing')
+        store:rollback_transaction(tx)
+    end
+    store.registry:register({ key = 'later.option', type = 'number', default = 0 })
+    store:seal()
+    F.eq(store:get('later.option'), 5, 'initial pending value resolved')
+end)

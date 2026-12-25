@@ -46,3 +46,10 @@ with zero `mp` and zero UI/Widget dependencies.
 
 `package_catalog.collect()` lists all static `config` packages. Host `.conf`
 persistence and Define scoped `config` facade live in `host/`.
+
+Each Define attempt owns an outer transaction. Nested batches buffer notifications;
+rollback restores every layer and the persistence baseline. Validate the complete
+storage routes before publishing the candidate. New keys may use the default or a
+new mount, without redirecting existing keys. Commit delivers coalesced changes
+after publication. During the attempt `save` returns a failure without backend I/O.
+See the [Define transaction](../dev/design/details/DEFINE.md#会话与事务).

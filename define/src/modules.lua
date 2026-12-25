@@ -165,6 +165,12 @@ function ModuleRegistry:publish(name, data)
     self:add(name, data)
 end
 
+---@param name string
+---@return boolean
+function ModuleRegistry:is_reserved(name)
+    return name == 'ext' or name:sub(1, 4) == 'ext.' or self:is_protected(name) or self:has(name)
+end
+
 ---@param scope   string
 ---@param name    string
 ---@param exports table
@@ -173,7 +179,7 @@ function ModuleRegistry:publish_scoped(scope, name, exports)
     if type(exports) ~= 'table' then
         raise(std.TypeError('mod requires an explicit export table: ' .. full_name))
     end
-    if name == 'ext' or name:sub(1, 4) == 'ext.' or self:is_protected(name) or self:has(name) then
+    if self:is_reserved(name) then
         raise(std.RuntimeError('protected module name: ' .. name))
     end
     if self:has(full_name) then

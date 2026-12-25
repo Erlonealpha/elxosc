@@ -57,9 +57,10 @@ local KEY_MODES = { full = true, relative = true, name = true }
 ---@field prefix?  string
 
 ---@class config._ConfigStoreTransaction
----@field registry_mark  integer
+---@field registry_mark  integer?
 ---@field storage_mark   integer
----@field file_layer     table<string, ConfigValue>
+---@field routes         table<string, { mount: StorageMount?, key: string? }>
+---@field layers         table<ConfigLayer, table<string, ConfigValue>>
 ---@field persisted_file table<string, ConfigValue>
 
 ---@class config.ConfigChangeEvent
@@ -257,6 +258,7 @@ end
 ---@field private _subscriptions  ConfigSubscription[]
 ---@field private _batch_depth    integer
 ---@field private _batch_events   ConfigChangeEvent[]
+---@field private _transaction    _ConfigStoreTransaction?
 ---@field private _dispatching    boolean
 ---@field private _pending_events ConfigChangeEvent[]
 ---@overload fun(options?: _ConfigStoreOptions): self
@@ -417,14 +419,32 @@ function ConfigStore:resolve_storage(key_or_item)
     return mount, compute_persisted_key(mount, item)
 end
 
-function ConfigStore:_validate_storage_routing()
+---@param transaction? _ConfigStoreTransaction
+function ConfigStore:_validate_storage_routing(transaction)
     ---@type table<string, table<string, string>>
     local seen_by_mount = {}
+    local allowed = {}
+    if transaction then
+        for index = transaction.storage_mark + 1, #self._storage_order do
+            allowed[self._storage_order[index]] = true
+        end
+        allowed.default = true
+    end
     for _, item in ipairs(self.registry:list()) do
         if item.storage ~= nil and self._storages[item.storage] == nil then
             raise(std.ValueError(format("config item '%s' references unknown storage '%s'", item.key, item.storage)))
         end
         local mount, persisted_key = self:resolve_storage(item)
+        if transaction then
+            local previous = transaction.routes[item.key]
+            if previous then
+                if previous.mount ~= mount or previous.key ~= persisted_key then
+                    raise(std.ValueError('cannot redirect existing config item: ' .. item.key))
+                end
+            elseif mount and not allowed[mount.id] then
+                raise(std.ValueError(format("storage '%s' is not open to '%s'", mount.id, item.key)))
+            end
+        end
         if mount ~= nil and persisted_key ~= nil then
             local seen = seen_by_mount[mount.id]
             if seen == nil then
@@ -588,36 +608,62 @@ function ConfigStore:mount_storage(spec)
     return mount, diagnostics
 end
 
----@return _ConfigStoreTransaction
-function ConfigStore:begin_transaction()
-    if self:is_sealed() then
-        raise(std.RuntimeError('ConfigStore is sealed; cannot begin transaction'))
-    end
+---@private
+---@return table<ConfigLayer, table<string, ConfigValue>>
+function ConfigStore:_copy_layers()
     return {
-        registry_mark = self.registry:begin_transaction(),
-        storage_mark = #self._storage_order,
-        file_layer = shallow_copy(self._layers.file),
-        persisted_file = shallow_copy(self._persisted_file)
+        file = shallow_copy(self._layers.file),
+        script_opts = shallow_copy(self._layers.script_opts),
+        user = shallow_copy(self._layers.user),
+        transient = shallow_copy(self._layers.transient)
     }
 end
 
----@param transaction _ConfigStoreTransaction
-function ConfigStore:commit_transaction(transaction)
-    if type(transaction) ~= 'table' then
-        raise(std.TypeError('ConfigStore:commit_transaction expects a transaction token'))
+--- Own the outer batch. Even a sealed store can have tentative value writes.
+---@return _ConfigStoreTransaction
+function ConfigStore:begin_transaction()
+    if self._batch_depth ~= 0 or self._dispatching then
+        raise(std.RuntimeError('cannot begin a Define transaction inside a batch or listener'))
     end
-    self.registry:commit_transaction(transaction.registry_mark)
+    ---@type _ConfigStoreTransaction
+    local transaction = {
+        storage_mark = #self._storage_order,
+        routes = {},
+        layers = self:_copy_layers(),
+        persisted_file = shallow_copy(self._persisted_file)
+    }
+    if not self:is_sealed() then
+        transaction.registry_mark = self.registry:begin_transaction()
+    end
+    for _, item in ipairs(self.registry:list()) do
+        local mount, key = self:resolve_storage(item)
+        transaction.routes[item.key] = { mount = mount, key = key }
+    end
+    self._transaction = transaction
+    self._batch_depth = 1
+    return transaction
+end
+
+---@private
+---@param transaction _ConfigStoreTransaction
+function ConfigStore:_check_transaction(transaction)
+    if not transaction or self._transaction ~= transaction or self._batch_depth ~= 1 then
+        raise(std.RuntimeError('expected the active outer Define transaction'))
+    end
+end
+
+---@param transaction _ConfigStoreTransaction
+function ConfigStore:validate_transaction(transaction)
+    self:_check_transaction(transaction)
+    self:_validate_storage_routing(transaction)
 end
 
 ---@param transaction _ConfigStoreTransaction
 function ConfigStore:rollback_transaction(transaction)
-    if self:is_sealed() then
-        raise(std.RuntimeError('ConfigStore is sealed; cannot rollback transaction'))
+    self:_check_transaction(transaction)
+    if transaction.registry_mark then
+        self.registry:rollback_transaction(transaction.registry_mark)
     end
-    if type(transaction) ~= 'table' then
-        raise(std.TypeError('ConfigStore:rollback_transaction expects a transaction token'))
-    end
-    self.registry:rollback_transaction(transaction.registry_mark)
     for index = #self._storage_order, transaction.storage_mark + 1, -1 do
         local storage_id = self._storage_order[index]
         self._storages[storage_id] = nil
@@ -625,8 +671,11 @@ function ConfigStore:rollback_transaction(transaction)
         self.registry:clear_storage_pending(storage_id)
     end
     self.backend = self._storages.default and self._storages.default.backend or nil
-    self._layers.file = transaction.file_layer
+    self._layers = transaction.layers
     self._persisted_file = transaction.persisted_file
+    self._transaction = nil
+    self._batch_depth = 0
+    self._batch_events = {}
 end
 
 ---@param key string
@@ -816,8 +865,9 @@ local function coalesce_events(events)
     return order
 end
 
----@param events ConfigChangeEvent[]
-function ConfigStore:_dispatch(events)
+---@param events    ConfigChangeEvent[]
+---@param on_error? fun(err: any)
+function ConfigStore:_dispatch(events, on_error)
     if #events == 0 then
         return
     end
@@ -845,7 +895,14 @@ function ConfigStore:_dispatch(events)
                 for _, event in ipairs(current_batch) do
                     for _, subscription in ipairs(snapshot_subs) do
                         if subscription.phase == phase and subscription:matches(event) then
-                            subscription:notify(event)
+                            if on_error then
+                                local notified, reason = pcall(subscription.notify, subscription, event)
+                                if not notified then
+                                    on_error(reason)
+                                end
+                            else
+                                subscription:notify(event)
+                            end
                         end
                     end
                 end
@@ -856,6 +913,25 @@ function ConfigStore:_dispatch(events)
     self:_compact_subscriptions()
     if not ok then
         self._pending_events = {}
+        raise(err)
+    end
+end
+
+--- Called after preflight and publication, with registration authority expired.
+---@param transaction _ConfigStoreTransaction
+---@param on_error?   fun(err: any)
+function ConfigStore:commit_transaction(transaction, on_error)
+    self:_check_transaction(transaction)
+    if transaction.registry_mark then
+        self.registry:commit_transaction(transaction.registry_mark)
+    end
+    local buffered = self._batch_events
+    self._batch_depth = 0
+    self._batch_events = {}
+    -- Listeners see committed data, but must not persist a partial Define session.
+    local ok, err = pcall(self._dispatch, self, coalesce_events(buffered), on_error)
+    self._transaction = nil
+    if not ok then
         raise(err)
     end
 end
@@ -1174,6 +1250,9 @@ end
 ---@param options _ConfigApplyOptions?
 ---@return ConfigDiagnostic[] diagnostics
 function ConfigStore:seal(options)
+    if self._transaction then
+        raise(std.RuntimeError('cannot seal during Define initialization'))
+    end
     if options ~= nil and type(options) ~= 'table' then
         raise(std.TypeError('ConfigStore:seal expects an optional options table'))
     end
@@ -1223,6 +1302,9 @@ end
 ---@return string? err
 ---@return table<string, string>? errors
 function ConfigStore:save(options)
+    if self._transaction then
+        return false, 'cannot save during Define initialization', nil
+    end
     if options ~= nil and type(options) ~= 'table' then
         raise(std.TypeError('ConfigStore:save expects an optional options table'))
     end
@@ -1419,10 +1501,7 @@ function ConfigStore:batch(callback)
     if type(callback) ~= 'function' then
         raise(std.TypeError('ConfigStore:batch expects a callback function'))
     end
-    local snapshot_file = shallow_copy(self._layers.file)
-    local snapshot_opts = shallow_copy(self._layers.script_opts)
-    local snapshot_user = shallow_copy(self._layers.user)
-    local snapshot_transient = shallow_copy(self._layers.transient)
+    local snapshot_layers = self:_copy_layers()
     local snapshot_persisted = shallow_copy(self._persisted_file)
     local event_mark = #self._batch_events
 
@@ -1431,10 +1510,7 @@ function ConfigStore:batch(callback)
     self._batch_depth = self._batch_depth - 1
 
     if not ok then
-        self._layers.file = snapshot_file
-        self._layers.script_opts = snapshot_opts
-        self._layers.user = snapshot_user
-        self._layers.transient = snapshot_transient
+        self._layers = snapshot_layers
         self._persisted_file = snapshot_persisted
         for index = #self._batch_events, event_mark + 1, -1 do
             self._batch_events[index] = nil

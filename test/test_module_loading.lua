@@ -122,6 +122,8 @@ F.test('multi-level imports preserve protocol names and namespace protection', f
     local registry = modules_mod.ModuleRegistry()
     host_define.install_modules(registry, require('player.src.context').PlayerStore())
     local session = require('define.src.session').DefineSession({ modules = registry })
+    local dependencies = require 'define.src.dependencies'
+    F.eq(assert(registry:get('define.dependencies')).run, dependencies.run, 'dependency scheduler source identity')
     session:define_start()
     session:define(
         'nested',

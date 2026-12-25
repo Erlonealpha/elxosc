@@ -351,6 +351,172 @@ F.test('MpConfig mount_conf splits persistence across elxosc.conf and mpv.conf',
     os.remove(mpv_path .. '.tmp')
 end)
 
+F.test('Define rollback restores live config and only a published attempt delivers changes', function ()
+    reset_fake()
+    local backend = MemoryBackend()
+    local store = ConfigStore({ backend = backend })
+    store.registry:register({ key = 'core.shared', type = 'number', default = 0, access = 'public' })
+    store:set('core.shared', 9)
+    local probe = { events = 0 }
+    local define = MpDefine({ config_store = store, builtins = { probe = probe, error = error } })
+    probe.inject_cleanup_failure = function ()
+        define._disposers[#define._disposers + 1] = function ()
+            probe.cleanup = true
+            error('cleanup failed')
+        end
+    end
+    store:on_any(function () error('listener failed after publication') end)
+    store:on_any(function (event)
+        probe.events = probe.events + 1
+        probe.published = define.session.modules:has('ext.retry.result')
+        probe.event = event
+    end)
+    local schema = [[
+        local cfg = require('config')
+        cfg.register({ key = 'ext.retry.a', type = 'number', default = 1 })
+        cfg.register({ key = 'ext.retry.b', type = 'number', default = 2 })
+    ]]
+    define:register(
+        'retry',
+        schema
+            .. [[
+        cfg.batch(function (raw)
+            probe.raw = raw ~= nil
+            cfg.reset('core.shared')
+            cfg.set('core.shared', 7)
+            cfg.batch(function () cfg.set('ext.retry.a', 41) end)
+            cfg.set_transient('ext.retry.b', 42)
+        end)
+        probe.a, probe.b, probe.shared = cfg.get('ext.retry.a'), cfg.get('ext.retry.b'), cfg.get('core.shared')
+        probe.saved, probe.reason = cfg.save()
+        cfg.discard_unsaved()
+        cfg.set('ext.retry.a', 41)
+        cfg.on_any(function () probe.stale = true end)
+        probe.inject_cleanup_failure()
+        error('discard the first attempt')
+    ]]
+    )
+    define:register(
+        'retry',
+        schema
+            .. [[
+        probe.first, probe.second = cfg.get('ext.retry.a'), cfg.get('ext.retry.b')
+        probe.prior = cfg.get('core.shared')
+        probe.dirty = cfg.dirty_keys()
+        cfg.on_any(function () probe.listener_saved, probe.listener_reason = cfg.save() end)
+        cfg.set('core.shared', 11)
+        cfg.batch(function () cfg.set('core.shared', 12) end)
+        probe.before = probe.events
+        mod('result', { value = 12 })
+    ]]
+    )
+    define:register('retry', 'probe.extra = true')
+    define:close()
+    store:seal({ silent = true })
+    F.eq(probe.raw, false, 'batch keeps the store private')
+    F.eq(probe.a, 41, 'read own user layer')
+    F.eq(probe.b, 42, 'read own transient layer')
+    F.eq(probe.shared, 7, 'writes to existing public key')
+    F.eq(probe.saved, false, 'save refused')
+    F.eq(probe.cleanup, true, 'failed cleanup exercised')
+    F.eq(probe.stale, nil, 'remaining subscription released despite cleanup failure')
+    F.eq(probe.listener_saved, false, 'listener cannot persist partially initialized configuration')
+    F.ok(probe.listener_reason:find('initialization'), 'listener receives phase reason')
+    F.ok(probe.reason:find('initialization'), 'save refusal identifies the phase')
+    F.eq(backend.save_count, 0, 'no backend writes')
+    F.eq(probe.first, 1, 'clean user value on retry')
+    F.eq(probe.second, 2, 'clean transient value on retry')
+    F.eq(probe.prior, 9, 'existing dirty value restored')
+    F.eq(#probe.dirty, 1, 'no leaked dirty keys')
+    F.eq(probe.dirty[1], 'core.shared', 'original dirty key')
+    F.eq(store:get('ext.retry.a'), 1, 'user default survives seal')
+    F.eq(store:get('ext.retry.b'), 2, 'transient default survives seal')
+    F.eq(probe.before, 0, 'no listener fires during initialization')
+    F.eq(probe.events, 1, 'only successful attempt emits a coalesced change')
+    F.ok(probe.published, 'module visible to listener')
+    F.eq(probe.event.old_value, 9, 'first previous value')
+    F.eq(probe.event.new_value, 12, 'last staged value')
+    F.eq(probe.extra, nil, 'throwing listener did not trigger retry')
+    F.ok(store:save(), 'explicit runtime save is enabled after notification')
+    F.eq(backend.save_count, 1, 'exactly one runtime save')
+    define:shutdown()
+end)
+
+F.test('preflight rejects invalid routes before publishing modules, subscriptions and translations', function ()
+    reset_fake()
+    local store = ConfigStore({ backend = MemoryBackend() })
+    local probe = { consumers = 0, tries = 0 }
+    local define = MpDefine({
+        config_store = store,
+        builtins = { probe = probe, backend = MemoryBackend(), Text = require('widgets').Text }
+    })
+    local manifest = '{"provides":{"modules":["api"]}}'
+    local invalid = [[
+        local cfg = require('config')
+        require('mp').on_message(function () end)
+        cfg.on_any(function () end)
+        require('i18n').register({ locales = { en = { open = 'Stale' } } })
+        bind('slot', Text('stale'))
+        mod('api', { value = 'stale' })
+        probe.tries = probe.tries + 1
+    ]]
+    local missing = invalid
+        .. [[
+        cfg.register({ key = 'ext.problem.key', type = 'number', default = 1, storage = 'missing' })
+    ]]
+    local collision = invalid
+        .. [[
+        cfg.use_storage({ backend = backend, id = 'temp', key_mode = 'name', prefixes = { 'ext.problem' } })
+        cfg.register({ key = 'ext.problem.a.x', type = 'number', default = 1 })
+        cfg.register({ key = 'ext.problem.b.x', type = 'number', default = 2 })
+    ]]
+    define:listen()
+    F.ok(
+        define:register(
+            'consumer',
+            [[
+        probe.consumers = probe.consumers + 1
+        probe.observed = require('ext.recovered.api').value
+    ]], '{"requires":["ext.recovered.api"]}'
+        ), 'consumer queued first'
+    )
+    define:register('blocked', 'probe.blocked = true', '{"requires":["ext.broken.api"]}')
+    define:register('recovered', missing, manifest)
+    define:register('recovered', collision, manifest)
+    define:register(
+        'recovered',
+        [[
+        require('mp').on_message(function () probe.delivered = true end)
+        require('i18n').register({ locales = { en = { open = 'Live' } } })
+        mod('api', { value = 'committed' })
+    ]], manifest
+    )
+    define:register('broken', missing, manifest)
+    define:register('free', "bind('slot', Text('independent'))")
+    define:close()
+    store:seal()
+    F.ok(store:is_sealed(), 'unrelated configuration sealed')
+    F.eq(probe.tries, 3, 'invalid candidates reached preflight')
+    F.eq(probe.consumers, 1, 'required consumer executed once')
+    F.eq(probe.observed, 'committed', 'consumer sees successful retry only')
+    F.eq(probe.blocked, nil, 'failed provider blocks consumer')
+    F.ok(not define.session.modules:has('ext.broken.api'), 'no failed export')
+    F.eq(store:get_storage('temp'), nil, 'colliding mount rolled back')
+    F.eq(store:has('ext.problem.key'), false, 'missing storage item rolled back')
+    F.eq(store:subscription_count(), 0, 'staged subscriptions released')
+    F.eq(#define.translations, 1, 'only one language delegate survives')
+    F.eq(#define.session:contribution_snapshot(), 1, 'only the independent binding survives')
+    F.eq(fake.log['elxosc-ext-broken'], nil, 'failed receiver removed')
+    F.eq(#fake.commands, 5, 'one terminal notification per scope')
+    fake.log['elxosc-ext-recovered']()
+    F.ok(probe.delivered, 'successful retry owns the receiver')
+    fake.log.define_status('blocked')
+    F.eq(fake.commands[6][5], 'failed', 'late query returns failure')
+    F.eq(fake.commands[6][6], '', 'failed address withheld')
+    F.eq(fake.commands[6][7], 'blocked by broken: initialization failed', 'late query retains chain')
+    define:shutdown()
+end)
+
 F.test('Define config.use_storage supports preset, path, custom backend, and payload rollback', function ()
     reset_fake()
     local base_dir = os.getenv('TEMP') or os.getenv('TMP') or '.'

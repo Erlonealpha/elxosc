@@ -34,6 +34,7 @@ Define 是扩展内容的唯一入口，登记限于初始化期。各 scope 提
 脚本一次投递源码，共用 `core.define.window` 截止点。窗口内只编译登记；一次性业务消息等
 [就绪通知](details/DEFINE.md#发送方就绪)后发送。默认界面可先呈现。
 扩展在自己的候选内显式导出模块。定向接收使用就绪地址，向外广播使用独立的事件前缀。
+初始化顺序由必需模块和接口主版本决定，贡献顺序仍以首次有效登记为准。
 [会话与事务](details/DEFINE.md#会话与事务) · [Slot 组装](details/DEFINE.md#插槽与贡献顺序) ·
 [导入与发布](details/DEFINE.md#导入与发布) · [传输与默认环境](details/DEFINE.md#mpv-传输与默认环境)
 
@@ -62,6 +63,7 @@ Define 窗口内扩展可通过 scoped `config` facade 调用 `register` / `use_
 `MpDefine` disposer）；封存点同步封存挂载表与 `ConfigRegistry`（之后禁止动态注册与新挂载），
 解析各槽暂存项并对非忽略槽的残留未知键输出警告。持久化仅由显式 `save(options?)` 按需或按
 范围分发写回，多后端部分失败时仅提交成功槽位并保留失败槽脏态。
+扩展初始化期间延迟配置通知、禁止保存。每个候选在发布前执行[事务与路由预检](details/DEFINE.md#会话与事务)。
 
 `host/mpv_player_app.lua` 监听 `player.timeline.async_seek` 热更新 `HostActions`，并在存在
 `config_store` 时自动注册 `elxosc-settings` / `elxosc-settings-open` /

@@ -115,6 +115,67 @@ end)
 
 
 @pytest.mark.real_host
+def test_required_provider_recovers_without_blocking_independent_controls(real_host_factory, tmp_path):
+    script = Path(__file__).parents[2] / 'main.lua'
+    peer = tmp_path / 'required.lua'
+    peer.write_text("""
+local mp = require 'mp'
+local function submit(...)
+    mp.commandv('script-message-to', 'elxosc', 'define', ...)
+end
+mp.register_script_message('elxosc-define-status', function (_, name, state, address, reason)
+    if name == 'blocked' then
+        mp.set_property('user-data/blocked-status', state .. ':' .. reason)
+    end
+end)
+mp.add_timeout(0.05, function ()
+    mp.set_property('user-data/blocked-ran', 'no')
+    submit('blocked', [[require('mp').set_prop('user-data/blocked-ran', 'yes')]], '{"requires":["ext.broken.api"]}')
+    submit('consumer', [[
+        require('mp').set_prop('user-data/received', require('ext.retry.api').value)
+    ]], '{"requires":["ext.retry.api"]}')
+    local spec = '{"provides":{"modules":["api"]}}'
+    local bad = [[
+        mod('api', { value = 'stale' })
+        require('config').register({ key = 'ext.invalid.n', type = 'number', default = 2, storage = 'missing' })
+        require('mp').set_prop('user-data/bad-ran', 'yes')
+    ]]
+    submit('broken', bad, spec)
+    submit('retry', bad, spec)
+    submit('retry', "mod('api', { value = 'fresh' })", spec)
+    submit('free', [[
+        local host, cfg = require('mp'), require('config')
+        bind('player.controls.left', require('player').PlayerControlButton({
+            icon = 'toggle_on',
+            on_click = function () host.set_prop('user-data/free-click', tostring(cfg.is_sealed())) end
+        }))
+    ]])
+end)
+""", encoding='utf-8')
+    media = tmp_path / 'dependencies.wav'
+    with wave.open(str(media), 'wb') as stream:
+        stream.setparams((1, 2, 48000, 0, 'NONE', 'not compressed'))
+        stream.writeframes(bytes(48000 * 2 * 12))
+    with real_host_factory(f'--script={script}', f'--scripts-append={peer}', '--force-window=yes',
+                           '--geometry=1920x1080', direct_input=True) as (client, _, process, log):
+        wait_for_property(client, process, log, 'user-data/bad-ran', 'yes')
+        wait_for_property(client, process, log, 'user-data/received', 'fresh')
+        wait_for_property(client, process, log, 'user-data/blocked-status',
+                          'failed:blocked by broken: initialization failed')
+        client.command('set_property', 'pause', True)
+        client.command('loadfile', str(media))
+        wait_for_property(client, process, log, 'idle-active', False)
+        height = client.command('get_property', 'osd-dimensions')['h']
+        with DirectInput(process, client) as pointer:
+            x, y = int(268 * 1.5), int(height - 40 * 1.5)
+            pointer.move(x, y)
+            time.sleep(0.15)
+            pointer.click(x, y)
+            wait_for_property(client, process, log, 'user-data/free-click', 'true')
+        assert client.command('get_property', 'user-data/blocked-ran') == 'no'
+
+
+@pytest.mark.real_host
 def test_left_and_right_appended_buttons_receive_direct_clicks(real_host_factory, tmp_path):
     script = Path(__file__).parents[2] / 'main.lua'
     peer = tmp_path / 'extension_buttons.lua'

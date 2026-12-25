@@ -598,6 +598,153 @@ F.test('a scope accepts only its first define payload', function ()
     F.eq(session:env_for('scope_once').first, 'accepted', 'first payload retained')
 end)
 
+F.section('define: declarations and initialization order')
+
+F.test('declarations validate before reserving a scope and normalize equivalent retries', function ()
+    local session = DefineSession()
+    session.modules:protect('host')
+    for _, invalid in ipairs({
+        { provides = { modules = { 'host.child' } } },
+        { provides = { slots = { 'ext.bad' } } },
+        { provides = { slots = { x = -1 } } },
+        { provides = { modules = { 'x', 'x' } } },
+        { provides = { modules = { x = 1.5 } } },
+        { provides = { extra = {} } },
+        { requires = { 'ext.me.x' } },
+        { requires = { ['ext.other.x'] = 0 } },
+        { requires = { 'other.x' } },
+        { optional = { 'ext.peer.x' }, requires = { 'ext.peer.x' } },
+        { optional = { ['ext.peer.x'] = '1' } }
+    }) do
+        F.ok(not session:register('me', 'ran = true', invalid), 'invalid declaration rejected')
+    end
+    local manifest = { provides = { modules = { 'x' }, slots = { 'tools' } } }
+    F.ok(session:register('me', 'no_export = true', manifest), 'valid declaration accepted')
+    manifest.provides.modules[1] = 'changed'
+    F.ok(not session:register('me', 'x = 1', manifest), 'input copied, changed retry rejected')
+    F.ok(session:register('me', "mod('x', {v = 1})", {
+            provides = { slots = { tools = 1 }, modules = { x = 1 } }
+        }), 'array and explicit major one agree')
+    session:finish_registration(function () end)
+    F.ok(session:available('ext.me.x'), 'missing promised export retried')
+    F.eq(session:env_for('me').no_export, nil, 'old environment gone')
+    F.eq(session:declared('me').provides.slots.tools, 1, 'default slot major')
+end)
+
+F.test('required modules initialize by batch but binding sequence follows registration', function ()
+    local order = {}
+    local session = DefineSession({ builtins = { order = order, Text = Text, pcall = pcall } })
+    session:register(
+        'a',
+        [[
+        order[#order + 1] = 'a'
+        local helper = require('ext.b.helper')
+        bind('slot', helper.make())
+        bind('slot', Text('another'))
+        private = pcall(require, 'ext.b.private')
+    ]], { requires = { ['ext.b.helper'] = 2 } }
+    )
+    session:register(
+        'b',
+        [[
+        order[#order + 1] = 'b'
+        declared('a').requires['ext.b.helper'] = 4
+        mod('helper', { make = function () return Text('from b') end })
+        mod('private', {})
+        bind('slot', Text('b'))
+    ]], { provides = { modules = { helper = 2 } } }
+    )
+    session:register(
+        'c', [[
+        order[#order + 1] = 'c'
+        observed = declared('a').requires['ext.b.helper']
+    ]]
+    )
+    session:finish_registration(function () end)
+    F.eq(table.concat(order), 'bca', 'same batch in registration order before dependent')
+    F.eq(session:env_for('c').observed, 2, 'declaration snapshots isolated')
+    F.eq(session:env_for('a').private, false, 'undeclared global access denied')
+    local entries = session:contribution_snapshot()
+    F.eq(#entries, 3, 'committed contributions')
+    for index, scope in ipairs({ 'a', 'a', 'b' }) do
+        F.eq(entries[index].scope_id, scope, 'original registration order')
+        F.eq(entries[index].sequence, index, 'sequence restored')
+    end
+    F.eq(entries[2].scope_sequence, 2, 'local order preserved')
+    F.eq(session:declared('missing'), nil, 'missing declaration')
+    F.ok(not session:available('ext.b.private'), 'private module not advertised')
+end)
+
+F.test('required failures stop only their dependents and distinguish cycles from blocked paths', function ()
+    local runs = {}
+    local session = DefineSession({ builtins = { runs = runs } })
+    local function add(scope, provider, version)
+        local required = provider and { ['ext.' .. provider .. '.api'] = version or 1 } or {}
+        F.ok(session:register(scope, "runs[#runs + 1] = '" .. scope .. "'; mod('api', {})", {
+                provides = { modules = { 'api' } },
+                requires = required
+            }), 'registered ' .. scope)
+    end
+    add('downstream', 'a')
+    add('a', 'b')
+    add('b', 'a')
+    add('bad', 'free', 2)
+    add('absent', 'missing')
+    add('free')
+    add('later', 'free')
+    add('last', 'later')
+    local results = {}
+    session:finish_registration(function (scope, ok)
+        results[scope] = ok
+    end)
+    F.eq(table.concat(runs, ','), 'free,later,last', 'only independent chain executed')
+    F.eq(results.downstream, false, 'blocked scope completed as failed')
+    F.ok(assert(session:failure_reason('a')):find('required cycle: a -> b -> a', 1, true), 'specific cycle path')
+    F.eq(session:failure_reason('b'), session:failure_reason('a'), 'both members reported')
+    F.ok(assert(session:failure_reason('downstream')):find('blocked by a'), 'blocked path outside cycle')
+    F.ok(assert(session:failure_reason('bad')):find('version mismatch'), 'incompatible major')
+    F.ok(assert(session:failure_reason('absent')):find('ext.missing.api', 1, true), 'missing capability identified')
+end)
+
+F.test('optional peers are visible only after initialization and lookup never invokes a loader', function ()
+    local session = DefineSession({ builtins = { pcall = pcall } })
+    local calls = 0
+    local early, reason = session:available('ext.a.x')
+    F.ok(not early and reason == 'initialization incomplete', 'premature lookup distinguished')
+    session:register('a', "mod('x', { v = 1 })", {
+        provides = { modules = { 'x' } },
+        optional = { ['ext.b.x'] = 1, ['ext.b.other'] = 3, ['ext.c.x'] = 1, ['ext.missing.x'] = 1 }
+    })
+    session:register(
+        'b', [[
+        premature = pcall(import, 'ext.a.x')
+        mod('x', { v = 2 })
+        mod('other', {})
+    ]], { provides = { modules = { 'x', 'other' } }, optional = { 'ext.a.x' } }
+    )
+    session:register('c', 'missing()', { provides = { modules = { 'x' } } })
+    session:finish_registration(function () end)
+    F.eq(session:env_for('b').premature, false, 'optional imports denied even when already committed')
+    F.eq(session:try_import('a', 'ext.b.x').v, 2, 'first consumer sees later peer')
+    F.eq(session:try_import('b', 'ext.a.x').v, 1, 'second consumer sees earlier peer')
+    for name, expected in pairs({
+        ['ext.b.other'] = 'version mismatch',
+        ['ext.c.x'] = 'initialization failed',
+        ['ext.missing.x'] = 'missing module'
+    }) do
+        local value, failure = session:try_import('a', name)
+        F.ok(value == nil and failure and failure:find(expected), 'unavailable ' .. name)
+    end
+    session.modules:add_loader('ext.a.x', function ()
+        calls = calls + 1
+        error('loader fault')
+    end)
+    F.ok(session:available('ext.a.x'), 'metadata available')
+    F.eq(calls, 0, 'metadata query is passive')
+    F.raises(function () session:try_import('b', 'ext.a.x') end, 'loader fault', 'loader error not swallowed')
+    F.eq(calls, 1, 'only actual import runs loader')
+end)
+
 F.test('a failed payload contributes nothing and does not consume its scope', function ()
     local errors = 0
     local session = DefineSession({ builtins = { Text = Text } })

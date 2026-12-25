@@ -630,6 +630,8 @@ F.test('invalid registrations leave room for a correction; manifest values are c
     F.ok(not define:register('a', 'x = 1', '[]'), 'object required')
     F.ok(not define:register('a', 'x = 1', '{"name":null}'), 'JSON null is not an omitted name')
     F.ok(not define:register('a', 'x = 1', '{"version":null}'), 'JSON null is not an omitted version')
+    F.ok(not define:register('a', 'x = 1', '{"requires":null}'), 'null is not an empty dependency map')
+    F.ok(not define:register('a', 'x = 1', '{"provides":{"modules":null}}'), 'null exports rejected')
     F.ok(not define:register('a', 'x = 1', '{} trailing'), 'trailing data rejected')
     F.ok(define:register('b', 'x = 3', '{"name":"null"}'), 'literal null string is a valid name')
     F.ok(define:register('c', 'x = 4', '{}'), 'empty object is a valid manifest')

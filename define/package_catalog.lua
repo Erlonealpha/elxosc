@@ -13,6 +13,7 @@ local M = {}
 export('define', require 'define')
 export('define.bind', require 'define.src.bind')
 export('define.builder', require 'define.src.builder')
+export('define.dependencies', require 'define.src.dependencies')
 export('define.dsl', require 'define.src.dsl')
 export('define.modules', require 'define.src.modules')
 export('define.sandbox', require 'define.src.sandbox')
