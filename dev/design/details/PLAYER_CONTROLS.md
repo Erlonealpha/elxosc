@@ -153,7 +153,7 @@ Main 标题栏、窗口控制和底部播放器骨架不是扩展的隐式 targe
 `player.controls.extension_popup` 追加按钮。两个 Widget 由 Define 构造，共享一个 runtime controller。
 `player.src.composition.build_app()` 组装默认根。封存后，入口将 `build_app_description()`
 提供的 Slot 描述与贡献组装，再更新 App 的根。
-开发 scope 保留一个 starter 至初始化窗口关闭，其他脚本可以在 seal 前登记贡献。
+开发 Scope 与其他脚本一起登记，在共同的初始化窗口截止后执行。
 
 悬停在设置旁的快捷入口，再点击弹出栏中的 Demo 图标。**Close Demo** 移除页面并释放 Demo State 和消息，
 重新打开时创建新的 Demo。关闭时 WindowLayer 没有页面，打开时拦截传向下方播放器的背景点击。

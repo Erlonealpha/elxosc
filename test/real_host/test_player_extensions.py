@@ -11,6 +11,69 @@ from direct_input import DirectInput
 
 
 @pytest.mark.real_host
+def test_independent_define_senders_wait_for_readiness(real_host_factory, tmp_path):
+    script = Path(__file__).parents[2] / 'main.lua'
+    opts = tmp_path / 'config' / 'script-opts' / 'elxosc.conf'
+    opts.parent.mkdir(parents=True, exist_ok=True)
+    opts.write_text('core.demo.enabled=no\ncore.define.window=0.5\n', encoding='utf-8')
+    legacy = tmp_path / 'legacy.lua'
+    legacy.write_text("""
+local mp = require 'mp'
+mp.commandv('script-message-to', 'elxosc', 'define_start')
+mp.commandv('script-message-to', 'elxosc', 'define', 'legacy', [[
+    require('mp').set_prop('user-data/legacy-ran', 'yes')
+]])
+mp.commandv('script-message-to', 'elxosc', 'define_end')
+""", encoding='utf-8')
+    peer = tmp_path / 'peer.lua'
+    peer.write_text("""
+local mp = require 'mp'
+local sent, replies = {}, 0
+mp.register_script_message('elxosc-define-status', function (session, scope, state, address, reason)
+    if scope == 'broken' and state == 'failed' and reason ~= '' then
+        mp.set_property('user-data/failure', reason)
+    elseif scope == 'invalid' and state == 'failed' then
+        mp.set_property('user-data/rejection', reason)
+    elseif scope == 'peer' and state == 'ready' then
+        if not sent[session] then
+            sent[session] = true
+            mp.commandv('script-message-to', 'elxosc', address, 'once')
+        end
+        replies = replies + 1
+        mp.set_property('user-data/replies', tostring(replies))
+    end
+end)
+mp.add_timeout(0.05, function ()
+    local function submit(...)
+        mp.commandv('script-message-to', 'elxosc', 'define', ...)
+    end
+    submit('broken', "error('intentional initialization failure')")
+    submit('invalid', 'invalid syntax')
+    mp.commandv('script-message-to', 'elxosc', 'define_status', 'invalid')
+    submit('peer', 'bad syntax')
+    submit('peer', "error('unexpected candidate')", '{"version":null}')
+    submit('peer', [[
+        local host, count = require 'mp', 0
+        host.on_message(function (tag)
+            count = count + 1
+            host.set_prop('user-data/delivery', tag .. count)
+        end)
+    ]], '{"name":"Peer","version":"1"}')
+    mp.commandv('script-message-to', 'elxosc', 'peer', 'early')
+end)
+""", encoding='utf-8')
+    with real_host_factory(f'--script={script}', f'--scripts-append={legacy}',
+                           f'--scripts-append={peer}', '--force-window=yes') as (client, _, process, log):
+        wait_for_property(client, process, log, 'user-data/legacy-ran', 'yes')
+        wait_for_property(client, process, log, 'user-data/failure', 'initialization failed')
+        wait_for_property(client, process, log, 'user-data/rejection', 'not registered')
+        wait_for_property(client, process, log, 'user-data/delivery', 'once1')
+        client.command('script-message-to', 'elxosc', 'define_status', 'peer')
+        wait_for_property(client, process, log, 'user-data/replies', '2')
+        assert client.command('get_property', 'user-data/delivery') == 'once1'
+
+
+@pytest.mark.real_host
 def test_left_and_right_appended_buttons_receive_direct_clicks(real_host_factory, tmp_path):
     script = Path(__file__).parents[2] / 'main.lua'
     peer = tmp_path / 'extension_buttons.lua'

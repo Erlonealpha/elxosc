@@ -4,7 +4,7 @@
 --
 --   1. build the default Widget description and its explicit SlotSpec tree;
 --   2. start the app, which drives the `WidgetBinding` frame loop (§9.1);
---   3. accept `define_start` / `define` / `define_end` for `define_window`
+--   3. collect `define` payloads for `define_window`
 --      seconds, then seal and assemble a fresh description once.
 --
 -- Define contributions are assembled before the Widget tree is mounted. Runtime
@@ -82,15 +82,16 @@ player_updates:observe('user-data/elxosc-demo-event', function (value, current)
 end)
 local define = MpDefine({ player_store = player_store, config = config_host, language_packs = language_packs })
 define:listen()
+local define_timer = mp.add_timeout(define_window, function ()
+    define:close()
+    debug_msg('elxosc: define window closed')
+end)
 
 if demo_enabled then
     local demo_mod = require 'demo'
     define.session.modules:add('development-demo', { create_demo = demo_mod.create_content })
     define.session.modules:protect('development-demo')
-    -- Reserve a starter until the initialization window closes, allowing other
-    -- scripts to contribute before this local development payload is sealed.
-    define.session:define_start()
-    define.session:define('elxosc-demo', demo_mod.define_source)
+    define:register('elxosc-demo', demo_mod.define_source)
 end
 
 local function build_app()
@@ -118,22 +119,7 @@ local function remount()
     app:set_root_widget(define:assemble(main_layout.build_app_description()))
 end
 
--- Fast path: every starter sent its `define_end`.
 define.on_sealed = remount
-
--- Backstop: seal anyway once the window is over, so a script that forgets its
--- `define_end` cannot keep the session open (dev/design/HOST.md).
-local define_timer = mp.add_timeout(define_window, function ()
-    if shutting_down then
-        return
-    end
-    if define:is_sealed() then
-        return
-    end
-    define:close()
-    remount()
-    debug_msg('elxosc: define window closed')
-end)
 
 ---@type fun(ev: table)
 local shutdown_callback

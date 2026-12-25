@@ -1,9 +1,14 @@
 ## 快速开发示例
 
+在播放器启动时用一次 `define` 投递源码。所有脚本共用 `core.define.window`（默认 0.5 秒），
+截止后才执行源码。旧脚本的 `define_start` 和 `define_end` 仍可发送，但不会提前启动扩展。
+如果需要发送一次性业务消息，先监听[就绪通知](design/details/DEFINE.md#发送方就绪)，
+收到本次会话的 `ready` 和非空地址后再发。紧跟投递发送的消息可能丢失。
+
 #### 快速嵌入开发
 ```lua
-script_name = mp.get_script_name()
-code = [[
+local script_name = mp.get_script_name()
+local code = [[
 import 'player'
 
 bind('player.controls.right', PlayerTooltip({
@@ -17,15 +22,13 @@ bind('player.controls.right', PlayerTooltip({
     text = 'try click example',
 }))
 ]]
-mp.commandv('script-message-to', 'elxosc', 'define_start')
 mp.commandv('script-message-to', 'elxosc', 'define', script_name, code)
-mp.commandv('script-message-to', 'elxosc', 'define_end')
 ```
 
 #### 分离UI以及类型化
 main.lua
 ```lua
-script_name = mp.get_script_name()
+local script_name = mp.get_script_name()
 local file, err = io.open(mp.get_script_directory() .. '/ui.t.lua', 'r')
 if file == nil then
     mp.msg.warn('cannot open ui code file,', err)
@@ -34,9 +37,7 @@ end
 local code = file:read('*a')
 file:close()
 
-mp.commandv('script-message-to', 'elxosc', 'define_start')
 mp.commandv('script-message-to', 'elxosc', 'define', script_name, code)
-mp.commandv('script-message-to', 'elxosc', 'define_end')
 ```
 ui.t.lua
 ```lua

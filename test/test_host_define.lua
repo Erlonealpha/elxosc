@@ -280,6 +280,7 @@ F.test('player import exposes explicit component identities and constructs Defin
     ]]
     )
     log.define_end()
+    define:close()
     local owner, tree = mount(define:assemble(scaffold(Text('root'))))
     F.ok(owner.root ~= nil, 'imported controls mount through Define')
     F.eq(
@@ -434,12 +435,10 @@ F.test('flattened standard widget import preserves the Define bind protocol', fu
     reset_fake()
     local define = MpDefine({ builtins = {} })
     define.session:define_start()
-    define.session:define(
-        'widgets', [[
+    define.session:define('widgets', [[
         import('widgets')
         bind('slot', Text('standard package'))
-    ]]
-    )
+    ]])
     local env = define.session:env_for('widgets')
     F.eq(env.bind, define.session.api.bind, 'scope-aware bind remains available')
     F.eq(env.Text, Text, 'standard package keeps canonical constructors')
@@ -469,6 +468,7 @@ F.test('import_as mp and player keep scope names local and owned subscriptions a
         current = player_api.get_snapshot().value
     ]]
     )
+    define:close()
     local env = define.session:env_for('namespaced')
     F.eq(env.get_prop, nil, 'mp names are not injected')
     F.eq(env.on_message, nil, 'loader names are not injected')
@@ -486,7 +486,7 @@ end)
 
 F.section('host define: the window')
 
-F.test('define_start / define / define_end seal through the messages', function ()
+F.test('legacy messages defer execution and assembly to the deadline', function ()
     reset_fake()
     local define = MpDefine({ builtins = { Text = Text } })
     define:listen()
@@ -498,6 +498,9 @@ F.test('define_start / define / define_end seal through the messages', function 
     log.define('scope_a', "bind('slot', Text('hi'))")
     log.define_end()
 
+    F.ok(not define:is_sealed(), 'legacy end cannot seal')
+    define:close()
+    define:close()
     F.eq(define:is_sealed(), true, 'sealed')
     F.eq(sealed, 1, 'on_sealed fired')
     local assembled = define:assemble(scaffold(Text('x')))
@@ -505,26 +508,108 @@ F.test('define_start / define / define_end seal through the messages', function 
     F.eq(owner.root:children()[1].paragraph.text, 'hi', 'the bind landed')
 end)
 
-F.test('refcounted: one define_end does not seal two starters', function ()
+F.test('two independent senders share the deadline regardless of legacy markers', function ()
     reset_fake()
-    local define = MpDefine()
+    local seen = {}
+    local define = MpDefine({
+        builtins = {
+            record = function (id)
+                seen[#seen + 1] = id
+            end
+        }
+    })
     define:listen()
     local log = dispatcher()
     log.define_start()
-    log.define_start()
+    log.define('a', "record('bad'); missing()")
     log.define_end()
-    F.eq(define:is_sealed(), false, 'one starter is still open')
     log.define_end()
-    F.eq(define:is_sealed(), true, 'both ended')
+    log.define('b', "record('b')")
+    log.define('a', "record('a')")
+    log.define('a', "record('duplicate')")
+    F.eq(#seen, 0, 'compilation has no payload effects')
+    fake.log.define_status('a')
+    F.eq(fake.commands[1][5], 'pending', 'no premature success')
+    define:close()
+    log.define('late', "record('late')")
+    F.eq(table.concat(seen, ','), 'bad,a,b', 'first success in registration order, late call ignored')
+    F.eq(#fake.commands, 3, 'one terminal notice per scope')
+    F.eq(fake.commands[2][5], 'ready', 'retry publishes only success')
+    F.eq(fake.commands[2][6], '', 'no receiver address without a handler')
+    define:shutdown()
+    F.eq(fake.log.define_status, nil, 'query released at shutdown')
 end)
 
-F.test('define without define_start is ignored', function ()
+F.test('invalid registrations leave room for a correction; manifest values are copied', function ()
+    reset_fake()
+    local define = MpDefine()
+    define:listen()
+    F.ok(not define:register('', 'x = 1'), 'scope required')
+    F.ok(not define:register('a', 'x ='), 'syntax rejected')
+    F.ok(not define:register('a', 'x = 1', '[]'), 'object required')
+    F.ok(not define:register('a', 'x = 1', '{"name":null}'), 'JSON null is not an omitted name')
+    F.ok(not define:register('a', 'x = 1', '{"version":null}'), 'JSON null is not an omitted version')
+    F.ok(not define:register('a', 'x = 1', '{} trailing'), 'trailing data rejected')
+    F.ok(define:register('b', 'x = 3', '{"name":"null"}'), 'literal null string is a valid name')
+    F.ok(define:register('c', 'x = 4', '{}'), 'empty object is a valid manifest')
+    F.ok(not define.session:register('a', 'x = 1', { unknown = true }), 'unknown manifest field rejected')
+    local manifest = { name = 'A', version = '1' }
+    F.ok(define.session:register('a', 'missing()', manifest), 'register first attempt')
+    manifest.name = 'B'
+    F.ok(not define.session:register('a', 'x = 1', manifest), 'conflicting name rejected')
+    F.ok(define.session:register('a', 'x = 2', { version = '1', name = 'A' }), 'same declaration')
+    define:close()
+    F.eq(define.session:env_for('a').x, 2, 'corrected payload ran')
+    F.eq(define.session:env_for('b').x, 3, 'string metadata accepted')
+    F.eq(define.session:env_for('c').x, 4, 'missing fields accepted')
+end)
+
+F.test('unregistered scopes get one terminal notification unless corrected', function ()
     reset_fake()
     local define = MpDefine()
     define:listen()
     local log = dispatcher()
-    log.define('scope_a', 'x = 1')
-    F.eq(define.session:env_for('scope_a').x, nil, 'the payload did not run')
+    log.define('broken', 'x =')
+    fake.log.define_status('broken')
+    fake.log.define_status('broken')
+    fake.log.define_status('missing')
+    log.define('invalid', 'x = 1', '{"version":null}')
+    log.define('fixed', 'x =')
+    log.define('fixed', 'x = 2')
+    log.define('fixed', 'x =', '[]')
+    F.eq(#fake.commands, 3, 'bad registrations can be corrected before the deadline')
+    F.eq(fake.commands[1][5], 'pending', 'registration still open')
+    define:close()
+    define:close()
+    F.eq(#fake.commands, 7, 'one final notification per scope')
+    local results = {}
+    for index = 4, 7 do
+        local command = fake.commands[index]
+        results[command[4]] = command[5] .. ':' .. command[7]
+    end
+    F.eq(results.broken, 'failed:not registered', 'syntax rejection reaches a terminal state')
+    F.eq(results.missing, 'failed:not registered', 'pending query is answered even without a submission')
+    F.eq(results.invalid, 'failed:not registered', 'manifest rejection is reported without a query')
+    F.eq(results.fixed, 'ready:', 'only the valid candidate counts')
+    fake.log.define_status('broken')
+    F.eq(fake.commands[8][5], 'failed', 'late query reports the same state')
+    F.eq(fake.commands[8][7], 'not registered', 'late failure reason preserved')
+    define:shutdown()
+end)
+
+F.test('shutdown before the deadline drops candidates and disables retained callbacks', function ()
+    reset_fake()
+    local define = MpDefine()
+    define:listen()
+    local log = dispatcher()
+    local query = fake.log.define_status
+    log.define('a', 'x = 1')
+    define:shutdown()
+    log.define('b', 'x = 2')
+    query('a')
+    define:close()
+    F.eq(define.session:env_for('a').x, nil, 'queued code never ran')
+    F.eq(#fake.commands, 0, 'no stale notification')
 end)
 
 F.test('close seals and stops listening', function ()
@@ -572,7 +657,7 @@ F.test('a broken payload is logged, not raised', function ()
         if entry[1] == 'error' then logged = true end
     end
     F.eq(logged, true, 'reported through mp.msg.error')
-    F.eq(define.session.phase, 'defining', 'the window stays open for the others')
+    F.ok(define:register('scope_a', 'x = 1'), 'the window stays open for correction')
 end)
 
 F.test('failed payloads dispose host subscriptions created during staging', function ()
@@ -589,6 +674,9 @@ F.test('failed payloads dispose host subscriptions created during staging', func
         missing_call()
     ]]
     )
+    define:close()
+    fake.log.define_status('scope_a')
+    F.eq(fake.commands[2][5], 'failed', 'terminal failure available to late queries')
     F.eq(#fake.unobserved, 1, 'staged property observer is rolled back')
     F.ok(define.session:env_for('scope_a').subscription == nil, 'failed payload does not publish the subscription')
 end)

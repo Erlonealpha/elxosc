@@ -4,10 +4,14 @@ Define 在初始化期提交扩展贡献。会话与 Slot 组装由 `define/` �
 
 ## 会话与事务
 
-参与者用 `define_start` 登记，提交 `define(scope_id, lua_source)`，再用 `define_end` 结束。
-会话在受限环境内执行 payload，每个 `scope_id` 提交首次成功的 payload。语法或执行失败会撤销
-该次贡献和包发布，宿主清理该次新建的受控订阅，封存前可用同一 scope 重试。执行失败时
-还原 scope 的顶层绑定。已成功的 scope 收到重复 payload 时发出警告并忽略。
+一次发送 `define(scope_id, lua_source[, manifest_json])`。接收时校验和编译，按首份有效登记排列
+Scope，同一 Scope 的候选按投递顺序执行到首次成功。可选 JSON 对象只接受非空字符串
+`name`、`version`（展示信息），缺省等同 `{}`。同 Scope 候选的声明须一致，忽略键顺序。
+依赖声明尚未开放，未知字段拒收。无效投递不占用成功名额，截止前可修正。
+
+截止后在受限环境执行候选。失败还原顶层绑定、模块与贡献并释放本次受控订阅，随后可尝试
+已经排队的下一份。收到执行错误后才发送的新源码留给下次启动。外部命令和共享对象内部
+变更无法撤销。独立 Lua 调用者仍可用低层 `DefineSession:define` 同步执行事务。
 
 生产入口先挂载默认界面。封存后，宿主以 `CompositionAssembler` 组装一次贡献，用新的
 Widget 描述更新同一 App 的根。Binding 管挂载、更新与卸载。Define 的内容登记和组装限于
@@ -51,9 +55,10 @@ Define 不提供运行时解绑、scope shutdown、通用根重建或已挂载�
 
 ## mpv 传输与默认环境
 
-`MpDefine` 通过 script-message 接收 `define_start`、`define` 和 `define_end`。最后一个
-starter 结束时可提前 seal，`main.lua` 使用 0.5 秒定时器兜底。开发 Demo 默认启用并
-保留一个 starter 至窗口关闭。[Demo](PLAYER_CONTROLS.md#开发-demo)
+`MpDefine:listen()` 安装接收器，`main.lua` 启动 `core.define.window` 定时器（默认 0.5 秒）。
+收集在宿主处理定时回调时结束。旧 `define_start` 和 `define_end` 仅兼容接收，不改变截止点。
+[Demo](PLAYER_CONTROLS.md#开发-demo) 使用同一队列。`close()` 只执行和封存一次，空窗口也
+触发一次 `on_sealed`。关机先于截止则丢弃队列，取消计时和消息监听，不执行待处理源码。
 
 `host/builtins.lua` 显式选择两个类工厂 `new_widget`、`new_state`，以及
 `next`/`pairs`/`ipairs`、`tonumber`/`tostring`、`rawequal`/`rawget`/`rawset`、
@@ -63,6 +68,40 @@ starter 结束时可提前 seal，`main.lua` 使用 0.5 秒定时器兜底。开
 Lua 标准函数和库只提供列出的项，其他能力由宿主显式提供。
 
 `mpv_define` 将外部 elxlib `std` 登记为受保护的独立包，覆盖 builtins 时仍可显式导入。
+
+## 发送方就绪
+
+先监听广播 `elxosc-define-status(session, scope, state, address, reason)`，再投递并向 elxosc
+发送 `define_status(scope)` 查询。查询返回相同格式，晚查询保留到退出。`pending` 表示仍在等待，
+`ready` 表示提交完成（注册了处理器时 address 非空），`failed` 表示本轮未提交，reason 说明原因。
+有效 Scope 在截止前只有错误投递或只查询过状态时，仍可补投。若截止时没有有效候选，
+同一 Scope 只广播一次 `failed`（`not registered`）。已登记的候选不受后续非法投递影响。
+发送方按会话和 Scope 去重，业务消息发给返回的地址。就绪不代表界面已绘制。旧脚本在
+`define_end` 后立即发出的事件可能丢失；可恢复的当前状态优先用属性快照读取。
+
+```lua
+local scope = 'my-tools'
+local sent = {}
+mp.register_script_message('elxosc-define-status', function (session, owner, state, address)
+    if owner == scope and state == 'ready' and address ~= '' and not sent[session] then
+        sent[session] = true
+        mp.commandv('script-message-to', 'elxosc', address, 'refresh')
+    end
+end)
+mp.commandv('script-message-to', 'elxosc', 'define', scope, source)
+mp.commandv('script-message-to', 'elxosc', 'define_status', scope)
+```
+
+## 后续组合约束
+
+依赖调度、具名跨 Scope 导出及多目标工厂尚未开放。开放前须满足以下约束：
+
+- 先隔离候选写入和通知，预检完整持久化路由、承诺导出和消息归属，再允许依赖方导入。
+  缺失存储的候选不能提交，重试耗尽时只阻塞必需消费者。旧消息句柄不能注销新处理器。
+- 持久贡献名 `ext.<scope>.<local>` 两段分别保留 ASCII 字母数字、下划线和连字符，其他
+  UTF-8 字节按 `%HH` 大写转义。与内置锚点和用户的 `user.` 空间隔离。
+- 每个目标的 Slot 主版本缺省为 1。若限额或其他延迟贡献可能改变提供者的祖先入选，
+  在执行工厂前排除该路径。只构建一个目标；扩展 builder 失败局部降级，移除空包装。
 
 ## 宿主包与订阅
 

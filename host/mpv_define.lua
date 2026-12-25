@@ -5,10 +5,9 @@
 --
 -- The Define layer owns the protocol; this module owns the three things it
 -- deliberately does not:
---   * the transport — `script-message-to elxosc define_start|define|define_end`;
+--   * the transport — `script-message-to elxosc define|define_status`;
 --   * the `mp` module (data + loader) that scripts `import`;
---   * the define window policy — when it opens, when it stops accepting new
---     starters, and what happens to a script that never sends its `define_end`.
+--   * the shared registration deadline and scope readiness notifications.
 
 ---@namespace elxosc
 ---@using elxosc
@@ -105,6 +104,21 @@ end
 
 -- == the `mp` module =======================================================
 
+local reserved = {
+    define_start = true,
+    define = true,
+    define_end = true,
+    define_status = true,
+    ['elxosc-define-status'] = true,
+    ['elxosc-settings'] = true,
+    ['elxosc-settings-close'] = true,
+    ['elxosc-settings-toggle'] = true,
+    ['thumbfast-info'] = true,
+    ['sponsorblock-done'] = true,
+    ['elxosc-demo'] = true,
+    ['elxosc-demo-open'] = true
+}
+
 --- Describe the `mp` module: plain data for the request/response helpers, plus a
 --- loader for the one that needs the importing scope.
 ---
@@ -112,8 +126,9 @@ end
 --- learns what `mp` is, and `on_message` is scope-specific because the loader
 --- receives the scope id.
 ---@param register_disposer fun(dispose: fun())?
+---@param receivers         table<string, function>
 ---@return define.DefinePackage<MpFacadeExports>
-local function mp_package(register_disposer)
+local function mp_package(register_disposer, receivers)
     ---@class host.MpFacadeExports
     local exports = {
         get_prop = function (name)
@@ -205,7 +220,11 @@ local function mp_package(register_disposer)
     local function loader(env, scope_id)
         -- Messages this scope can receive: `script-message-to elxosc <scope> ...`
         env.on_message = function (cb)
+            if type(cb) ~= 'function' or reserved[scope_id] or receivers[scope_id] then
+                error('mp.on_message: invalid callback or unavailable address ' .. scope_id, 2)
+            end
             mp.register_script_message(scope_id, cb)
+            receivers[scope_id] = cb
             local active = true
             local subscription = {
                 is_active = function ()
@@ -216,6 +235,7 @@ local function mp_package(register_disposer)
                         return false
                     end
                     active = false
+                    receivers[scope_id] = nil
                     if mp.unregister_script_message then
                         mp.unregister_script_message(scope_id)
                     end
@@ -486,14 +506,15 @@ end
 ---@param register_disposer fun(dispose: fun())?
 ---@param config_store      config.ConfigStore?
 ---@param languages         host._LanguageTransaction?
-function M.install_modules(modules, store, register_disposer, config_store, languages)
+---@param receivers         table<string, function>?
+function M.install_modules(modules, store, register_disposer, config_store, languages, receivers)
     local active_config = config_store or ConfigStore()
     ---@type define.DefinePackageDescriptor[]
     local packages = {}
     for _, package in ipairs(exports_mod.collect()) do
         packages[#packages + 1] = package
     end
-    packages[#packages + 1] = mp_package(register_disposer)
+    packages[#packages + 1] = mp_package(register_disposer, receivers or {})
     packages[#packages + 1] = i18n_package(languages or { committed = {} })
     packages[#packages + 1] = { name = 'std', exports = std }
     for i, package in ipairs(packages) do
@@ -528,11 +549,14 @@ end
 ---@class host.MpDefine: std.object
 ---@field translations                     LocalizationsDelegate[]
 ---@field session                          define.DefineSession
----@field on_sealed                        fun()?                          called when the last `define_end` arrives
+---@field on_sealed                        fun()?                                                         called once after the shared deadline
 ---@field player_store                     player.PlayerStore
 ---@field config_store                     config.ConfigStore
 ---@field protected _listening             boolean
----@field protected _allow_start           boolean
+---@field private _owns_query              boolean
+---@field private _session_id              string
+---@field private _receivers               table<string, function>
+---@field private _status                  table<string, 'unregistered' | 'pending' | 'ready' | 'failed'>
 ---@field protected _disposers             fun()[]
 ---@field protected _shutdown              boolean
 ---@field protected _assembled             boolean
@@ -548,7 +572,10 @@ function MpDefine:__init(options)
     self.config_store = options.config_store or (options.config and options.config.store) or ConfigStore()
     self.on_sealed = nil
     self._listening = false
-    self._allow_start = true
+    self._owns_query = false
+    self._session_id = string.format('%.9f', mp.get_time())
+    self._status = {}
+    self._receivers = {}
     self._disposers = {}
     self._shutdown = false
     self._assembled = false
@@ -569,7 +596,7 @@ function MpDefine:__init(options)
     self.translations = {}
     ---@type host._LanguageTransaction
     local languages = { packs = options.language_packs, committed = {} }
-    M.install_modules(modules, self.player_store, register_disposer, self.config_store, languages)
+    M.install_modules(modules, self.player_store, register_disposer, self.config_store, languages, self._receivers)
 
     self.session = DefineSession({
         builtins = builtins,
@@ -617,35 +644,91 @@ function MpDefine:__init(options)
     end
 end
 
---- Start accepting the protocol messages. Non-blocking: mpv's own event pump
---- (running after this script's main chunk returns) delivers them.
+---@param source string
+---@return define.Manifest?
+local function decode_manifest(source)
+    if type(source) ~= 'string' or not source:match('^%s*{') then
+        return nil
+    end
+    -- mp.utils drops null object fields. Keep them distinct from omitted fields.
+    local json = require 'elxlibs.json'
+    return json.loads(source, json.null)
+end
+
+--- Remember a sender even when its only submission is invalid. A correction
+--- can promote it to pending without changing the order of valid scopes.
+---@private
+---@param scope string
+---@return boolean
+function MpDefine:_track_scope(scope)
+    if self._shutdown or type(scope) ~= 'string' or scope == '' or scope:find('%c') then
+        return false
+    end
+    if not self:is_sealed() and not self._status[scope] then
+        self._status[scope] = 'unregistered'
+    end
+    return true
+end
+
+---@private
+---@param scope string
+function MpDefine:_notify(scope)
+    if not self:_track_scope(scope) then
+        return
+    end
+    local state = self._status[scope]
+    local reason = ''
+    if state == 'failed' then
+        reason = 'initialization failed'
+    elseif not state or state == 'unregistered' then
+        state = self:is_sealed() and 'failed' or 'pending'
+        reason = 'not registered'
+    end
+    local address = state == 'ready' and self._receivers[scope] and scope or ''
+    mp.commandv('script-message', 'elxosc-define-status', self._session_id, scope, state, address, reason)
+end
+
+---@param scope_id string
+---@param code     string
+---@param json?    string
+---@return boolean
+function MpDefine:register(scope_id, code, json)
+    if self.session.phase ~= 'idle' or not self:_track_scope(scope_id) then
+        return false
+    end
+    local manifest
+    if json ~= nil then
+        local ok, result = pcall(decode_manifest, json)
+        if not ok or not result then
+            mp.msg.error('elxosc: invalid define manifest')
+            return false
+        end
+        manifest = result
+    end
+    local accepted, reason = self.session:register(scope_id, code, manifest)
+    if not accepted then
+        mp.msg.error(string.format("elxosc: define('%s') rejected: %s", tostring(scope_id), reason))
+        return false
+    end
+    self._status[scope_id] = 'pending'
+    return true
+end
+
 function MpDefine:listen()
-    if self._shutdown or self._listening then
+    if self._shutdown or self._listening or self:is_sealed() then
         return
     end
     self._listening = true
-
-    mp.register_script_message('define_start', function ()
-        if not self._allow_start then
-            mp.msg.warn('elxosc: define_start ignored, the define window is closed')
-            return
-        end
-        self.session:define_start()
+    self._owns_query = true
+    -- Compatibility markers never change the shared deadline.
+    local function marker() end
+    mp.register_script_message('define_start', marker)
+    mp.register_script_message('define_end', marker)
+    mp.register_script_message('define', function (scope_id, code, json)
+        self:register(scope_id, code, json)
     end)
-
-    mp.register_script_message('define', function (scope_id, code)
-        if self.session.phase == 'idle' then
-            mp.msg.warn('elxosc: define ignored, no define_start was received')
-            return
-        end
-        self.session:define(scope_id, code)
-    end)
-
-    mp.register_script_message('define_end', function ()
-        self.session:define_end()
-        if self.session.phase == 'sealed' and self.on_sealed ~= nil then
-            self.on_sealed()
-        end
+    mp.register_script_message('define_status', function (scope)
+        self:_notify(scope)
     end)
 end
 
@@ -659,17 +742,23 @@ function MpDefine:unlisten()
     mp.unregister_script_message('define_end')
 end
 
---- Stop accepting new starters and seal the session. A script that sent its
---- `define_start` but never its `define_end` must not leave the window open.
+--- Leave the status query available for late senders until shutdown.
 function MpDefine:close()
-    self._allow_start = false
-    self:unlisten()
-    if self.session.phase == 'idle' then
-        self.session.phase = 'sealed'
+    if self._shutdown or self:is_sealed() then
         return
     end
-    while self.session.phase ~= 'sealed' do
-        self.session:define_end()
+    self:unlisten()
+    self.session:finish_registration(function (scope, success)
+        self._status[scope] = success and 'ready' or 'failed'
+        self:_notify(scope)
+    end)
+    for scope, state in pairs(self._status) do
+        if state == 'unregistered' then
+            self:_notify(scope)
+        end
+    end
+    if self.on_sealed then
+        self.on_sealed()
     end
 end
 
@@ -680,7 +769,8 @@ function MpDefine:shutdown()
         return false
     end
     self._shutdown = true
-    self._allow_start = false
+    self.session:discard_pending()
+    self._status = {}
     local failure
     local function release(callback)
         local ok, err = pcall(callback)
@@ -690,6 +780,10 @@ function MpDefine:shutdown()
     end
     release(function ()
         self:unlisten()
+        if self._owns_query then
+            mp.unregister_script_message('define_status')
+            self._owns_query = false
+        end
     end)
     local disposers = self._disposers
     self._disposers = {}
@@ -707,43 +801,22 @@ function MpDefine:is_sealed()
     return self.session.phase == 'sealed'
 end
 
---- Pump mpv events until every `define_start` has been matched by a
---- `define_end`, or the deadlines pass (dev/feat_example.lua's `wait_define`).
----
---- Blocking, so it only suits a host that wants the whole tree defined before
---- the UI appears. `main.lua` prefers `listen()` plus a timeout, which keeps
---- mpv's startup non-blocking.
----@param wait_start  number? seconds during which `define_start` is accepted
----@param all_timeout number? total seconds the window may last
+--- Blocking alternative for hosts without their own timer.
+---@param window?      number
+---@param all_timeout? number legacy upper bound
 ---@return boolean sealed
-function MpDefine:wait(wait_start, all_timeout)
-    wait_start = wait_start or 0.5
-    all_timeout = all_timeout or 1
+function MpDefine:wait(window, all_timeout)
     self:listen()
-    self._allow_start = true
-
-    local start = mp.get_time()
-    local deadline_start = start + wait_start
-    local deadline = start + all_timeout
-    while true do
-        local now = mp.get_time()
-        if now >= deadline then
+    local deadline = mp.get_time() + math.min(window or 0.5, all_timeout or math.huge)
+    while not self._shutdown and not self:is_sealed() do
+        local remaining = deadline - mp.get_time()
+        if remaining <= 0 then
             break
         end
-        if now >= deadline_start then
-            self._allow_start = false
-        end
-        local until_next = (self._allow_start and deadline_start or deadline) - now
-        if until_next > 0 then
-            mp.wait_event(until_next)
-        end
-        if self.session.phase == 'sealed' then
-            break
-        end
+        mp.wait_event(remaining)
     end
-
     self:close()
-    return self.session.phase == 'sealed'
+    return self:is_sealed()
 end
 
 --- Assemble the sealed Define contributions into a fresh Widget description.
@@ -752,7 +825,7 @@ end
 ---@return table[] diagnostics
 function MpDefine:assemble(root)
     if not self:is_sealed() then
-        raise(std.RuntimeError('cannot assemble before define_end'))
+        raise(std.RuntimeError('cannot assemble before seal'))
     end
     if self._assembled then
         raise(std.RuntimeError('Define contributions have already been assembled'))

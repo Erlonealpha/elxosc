@@ -145,6 +145,12 @@ records and commit or handoff reports, without duplicating counts in this README
 
 ## Real host (Python + uv)
 
+Define window regressions in `test_host_define.lua` and `test_host_app.lua` cover
+deferred execution, mixed legacy messages, first-success retries, late queries,
+empty windows and shutdown before the deadline. The real-host extension tests
+check two independent senders with Demo disabled, including a one-shot message
+after readiness and a failed scope. A submission alone does not imply readiness.
+
 `test/real_host/` starts a **real** mpv.net/mpv process in a temporary, empty
 `--config-dir` and queries its JSON IPC endpoint. It stages and loads the elxosc
 directory package (rather than a standalone `main.lua`), with `--load-scripts=no`

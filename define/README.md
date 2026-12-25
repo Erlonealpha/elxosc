@@ -19,8 +19,8 @@ bind from DefineSession.
 - `src/slot.lua`: SlotSpec/Wrap, contributions and fresh CompositionAssembler output.
 - `src/builder.lua`: SlotBuilder/call_slot, reusing framework callback/result validation.
 
-The first successful payload commits for its scope. Failed payloads may retry
-before seal. The host assembles the sealed contributions into a fresh description
+Registration compiles candidates without running them. At the common deadline,
+the first successful candidate commits for its scope. The host assembles the sealed contributions into a fresh description
 before updating the app root. [Session and assembly](../dev/design/details/DEFINE.md#会话与事务)
 
 `package_catalog.collect()` lists Define's root and runtime sources. Sandbox

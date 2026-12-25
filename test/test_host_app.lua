@@ -972,7 +972,15 @@ F.test('binds are applied to a fresh scaffold and mounted', function ()
     fake.log['define_end']()
 
     local app = mpv_app.App(scaffold())
-    app:set_root_widget(define:assemble(scaffold_description()))
+    local updates = 0
+    define.on_sealed = function ()
+        updates = updates + 1
+        app:set_root_widget(define:assemble(scaffold_description()))
+    end
+    F.ok(not define:is_sealed(), 'legacy end leaves the default scaffold mounted')
+    define:close()
+    define:close()
+    F.eq(updates, 1, 'deadline updates the same app once')
     app.binding:flush_build()
     app.owner:layout()
 

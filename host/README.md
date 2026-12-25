@@ -92,6 +92,8 @@ for an explicit refresh or repeated shutdown cleanup retry. Further refreshes us
 estimates until that removal succeeds, keeping hidden ID ownership bounded. Presenter IDs stay separate.
 
 `MpDefine` owns facade subscriptions and `main.lua` owns the initialization timer.
+The compatibility start/end messages cannot shorten the shared window. Senders
+use the [readiness query](../dev/design/details/DEFINE.md#发送方就绪) before sending one-shot events.
 The host adds snapshot and subscription APIs to the `player` package and scoped
 registration, read/write, reset, dirty/save, and subscription APIs to the
 `config` package (rolling back registrations/subscriptions on failed payloads

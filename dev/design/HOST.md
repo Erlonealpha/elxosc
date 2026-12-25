@@ -31,6 +31,8 @@ WidgetsApp 注入 `DisplaySnapshot` 和默认文字样式，显示变化以新�
 
 Define 是扩展内容的唯一入口，登记限于初始化期。各 scope 提交首次成功的 payload，封存后宿主装配贡献，
 更新同一 App 的根。`host/mpv_define.lua` 汇集各层 catalog 并提供 scoped facade。
+脚本一次投递源码，共用 `core.define.window` 截止点。窗口内只编译登记；一次性业务消息等
+[就绪通知](details/DEFINE.md#发送方就绪)后发送。默认界面可先呈现。
 [会话与事务](details/DEFINE.md#会话与事务) · [Slot 组装](details/DEFINE.md#插槽与贡献顺序) ·
 [导入与发布](details/DEFINE.md#导入与发布) · [传输与默认环境](details/DEFINE.md#mpv-传输与默认环境)
 
