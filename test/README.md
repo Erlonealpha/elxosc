@@ -150,6 +150,9 @@ deferred execution, mixed legacy messages, first-success retries, late queries,
 empty windows and shutdown before the deadline. The real-host extension tests
 check two independent senders with Demo disabled, including a one-shot message
 after readiness and a failed scope. A submission alone does not imply readiness.
+Scope tests cover canonical names, same-name exports from different owners,
+stale closures on retry and cross-scope calls, and receiver cleanup when a
+scope shares its name with the settings command.
 
 `test/real_host/` starts a **real** mpv.net/mpv process in a temporary, empty
 `--config-dir` and queries its JSON IPC endpoint. It stages and loads the elxosc
@@ -312,7 +315,7 @@ These operations are reproducible checks, without recording a particular run's r
 | `test_ass.lua` | ASS colour/anchor encoding, axis scaling, clipping, drawing emission, visual offsets and estimating text layout |
 | `constraints_examples.lua` | Fixtures: the 29 doc examples as elxosc widget trees (not a test file) |
 | `test_constraints_examples.lua` | The 29 `flutter/constraints` examples: raw `ass-events` vs expected |
-| `test_layering.lua` | Guard: only `host/` (and the entry points) may require `mp` |
+| `test_layering.lua` | Scan `lib/`, `player/`, `define/`, `host/` and `main.lua` directly, excluding staged copies. Only the host and entry points may require `mp` |
 
 The real-host suite also includes `test_text_anchor.py`, `test_scale.py` and
 `test_transform.py`, which

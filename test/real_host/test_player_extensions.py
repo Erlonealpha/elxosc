@@ -59,7 +59,7 @@ mp.add_timeout(0.05, function ()
             host.set_prop('user-data/delivery', tag .. count)
         end)
     ]], '{"name":"Peer","version":"1"}')
-    mp.commandv('script-message-to', 'elxosc', 'peer', 'early')
+    mp.commandv('script-message-to', 'elxosc', 'elxosc-ext-peer', 'early')
 end)
 """, encoding='utf-8')
     with real_host_factory(f'--script={script}', f'--scripts-append={legacy}',
@@ -71,6 +71,47 @@ end)
         client.command('script-message-to', 'elxosc', 'define_status', 'peer')
         wait_for_property(client, process, log, 'user-data/replies', '2')
         assert client.command('get_property', 'user-data/delivery') == 'once1'
+
+
+@pytest.mark.real_host
+def test_retried_scope_cannot_replace_settings_receiver(real_host_factory, tmp_path):
+    script = Path(__file__).parents[2] / 'main.lua'
+    peer = tmp_path / 'settings_peer.lua'
+    peer.write_text("""
+local mp = require 'mp'
+local scope = 'elxosc-settings'
+mp.register_script_message('elxosc-define-status', function (_, name, state, address)
+    if name == scope and state == 'ready' then
+        mp.set_property('user-data/settings-address', address)
+        mp.commandv('script-message-to', 'elxosc', address, 'ready')
+    end
+end)
+mp.add_timeout(0.05, function ()
+    mp.commandv('script-message-to', 'elxosc', 'define', scope, [[
+        local host = require 'mp'
+        host.on_message(function () host.set_prop('user-data/settings-delivery', 'stale') end)
+        host.set_prop('user-data/settings-first', 'installed')
+        error('retry this receiver')
+    ]])
+    mp.commandv('script-message-to', 'elxosc', 'define', scope, [[
+        local host, count = require 'mp', 0
+        host.on_message(function (tag)
+            count = count + 1
+            host.set_prop('user-data/settings-delivery', tag .. count)
+        end)
+    ]])
+end)
+""", encoding='utf-8')
+    with real_host_factory(f'--script={script}', f'--scripts-append={peer}',
+                           '--force-window=yes') as (client, _, process, log):
+        wait_for_property(client, process, log, 'user-data/settings-first', 'installed')
+        wait_for_property(client, process, log, 'user-data/settings-address', 'elxosc-ext-elxosc-settings')
+        wait_for_property(client, process, log, 'user-data/settings-delivery', 'ready1')
+        client.command('script-message', 'elxosc-settings', 'timeline')
+        wait_for_property(client, process, log, 'user-data/elxosc-settings-open', 'true')
+        client.command('script-message', 'elxosc-settings-close')
+        wait_for_property(client, process, log, 'user-data/elxosc-settings-open', 'false')
+        assert client.command('get_property', 'user-data/settings-delivery') == 'ready1'
 
 
 @pytest.mark.real_host
@@ -337,12 +378,12 @@ def test_define_extension_config_lifecycle_and_demo_showcase(real_host_factory, 
         '--script-opts=elxosc.ext.cfgpeer.count=9,elxosc-unknown-opt=1,other-script=ok',
     ) as (client, _, process, log):
         wait_for_property(client, process, log, 'user-data/elxosc-demo-open', 'false')
-        client.command('script-message-to', 'elxosc', 'cfgpeer', 'inspect')
+        client.command('script-message-to', 'elxosc', 'elxosc-ext-cfgpeer', 'inspect')
         wait_for_property(client, process, log, 'user-data/cfgpeer-count', '9')
         wait_for_property(client, process, log, 'user-data/cfgpeer-color', '#00AAFF')
         wait_for_property(client, process, log, 'user-data/cfgpeer-post-seal-blocked', 'true')
 
-        client.command('script-message-to', 'elxosc', 'cfgpeer', 'save')
+        client.command('script-message-to', 'elxosc', 'elxosc-ext-cfgpeer', 'save')
         wait_for_property(client, process, log, 'user-data/cfgpeer-saved', 'true')
         wait_for_property(client, process, log, 'user-data/cfgpeer-last', 'ext.cfgpeer.color=#FF8800')
 
@@ -443,11 +484,11 @@ mp.commandv('script-message-to', 'elxosc', 'define_end')
         '--geometry=1280x720',
     ) as (client, _, process, log):
         wait_for_property(client, process, log, 'user-data/elxosc-demo-open', 'false')
-        client.command('script-message-to', 'elxosc', 'routep', 'inspect')
+        client.command('script-message-to', 'elxosc', 'elxosc-ext-routep', 'inspect')
         wait_for_property(client, process, log, 'user-data/routep-volume', '72')
         wait_for_property(client, process, log, 'user-data/routep-accent', '#112233')
 
-        client.command('script-message-to', 'elxosc', 'routep', 'save')
+        client.command('script-message-to', 'elxosc', 'elxosc-ext-routep', 'save')
         wait_for_property(client, process, log, 'user-data/routep-saved', 'true')
 
     mpv_text = mpv_conf.read_text(encoding='utf-8')
@@ -533,7 +574,7 @@ mp.commandv('script-message-to', 'elxosc', 'define_end')
         client.command('script-message', 'elxosc-settings', 'extensions')
         wait_for_property(client, process, log, 'user-data/elxosc-settings-open', 'true')
 
-        client.command('script-message-to', 'elxosc', 'sprobe', 'modify-and-save')
+        client.command('script-message-to', 'elxosc', 'elxosc-ext-sprobe', 'modify-and-save')
         wait_for_property(client, process, log, 'user-data/sprobe-saved', 'true')
 
         client.command('script-message', 'elxosc-settings-close')
@@ -555,7 +596,7 @@ mp.commandv('script-message-to', 'elxosc', 'define_end')
     ) as (client, _, process, log):
         wait_for_property(client, process, log, 'user-data/elxosc-demo-open', 'false')
         wait_for_property(client, process, log, 'user-data/elxosc-settings-open', 'false')
-        client.command('script-message-to', 'elxosc', 'sprobe', 'read')
+        client.command('script-message-to', 'elxosc', 'elxosc-ext-sprobe', 'read')
         wait_for_property(client, process, log, 'user-data/sprobe-scale', '1.75')
         wait_for_property(client, process, log, 'user-data/sprobe-accent', '#4CAF50')
         wait_for_property(client, process, log, 'user-data/sprobe-ext', 'true')

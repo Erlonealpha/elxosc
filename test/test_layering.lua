@@ -22,15 +22,18 @@ do
     root = dir:match('/test$') and dir:gsub('/test$', '') or '.'
 end
 
----@return string[] absolute_paths
+--- Real-host tests stage extra copies of the application under tmp/.
+--- Scan the production roots directly so those copies cannot affect the guard.
+---@return string[] paths
 local function list_lua_files()
-    local command
-    if is_windows then
-        command = 'dir /b /s "' .. root:gsub('/', '\\') .. '\\*.lua"'
-    else
-        command = 'find "' .. root .. '" -name "*.lua"'
+    local dirs = {}
+    for _, name in ipairs({ 'lib', 'player', 'define', 'host' }) do
+        local path = root .. '/' .. name
+        dirs[#dirs + 1] = '"' .. (is_windows and path:gsub('/', '\\') .. '\\*.lua' or path) .. '"'
     end
-    local files = {}
+    local paths = table.concat(dirs, ' ')
+    local command = is_windows and 'dir /b /s ' .. paths or 'find ' .. paths .. ' -name "*.lua"'
+    local files = { root .. '/main.lua' }
     local handle = io.popen(command)
     if not handle then
         return files
@@ -81,11 +84,20 @@ F.section('layering: the framework stays mpv-free')
 
 local files = list_lua_files()
 
-F.test('scans the whole tree', function()
-    F.ok(#files >= 20, 'scanned ' .. #files .. ' lua files')
+F.test('scans every production layer', function ()
+    for _, layer in ipairs({ 'lib', 'player', 'define', 'host' }) do
+        local found = false
+        for _, path in ipairs(files) do
+            if path:find('/' .. layer .. '/', 1, true) then
+                found = true
+                break
+            end
+        end
+        F.ok(found, 'scanned ' .. layer)
+    end
 end)
 
-F.test('no framework module requires mp', function()
+F.test('no framework module requires mp', function ()
     local offenders = {}
     for _, path in ipairs(files) do
         if is_framework(path) then
@@ -99,16 +111,17 @@ F.test('no framework module requires mp', function()
     F.eq(#offenders, 0, 'framework modules reaching for mpv: ' .. table.concat(offenders, ' ; '))
 end)
 
-F.test('lib cannot require player, Define or host modules', function()
+F.test('lib cannot require player, Define or host modules', function ()
     local offenders = {}
     for _, path in ipairs(files) do
         if path:match('/lib/') then
             for line in ((read_file(path) or '') .. '\n'):gmatch('([^\n]*)\n') do
                 local code = line:gsub('%-%-.*$', '')
                 local target = code:match("require%s*%(?%s*['\"]([^'\"]+)['\"]")
-                if target and (target == 'player' or target == 'define'
-                    or target:match('^player%.') or target:match('^define%.')
-                    or target:match('^host%.')) then
+                if target
+                    and (target == 'player' or target == 'define'
+                        or target:match('^player%.') or target:match('^define%.')
+                        or target:match('^host%.')) then
                     offenders[#offenders + 1] = path .. ' -> ' .. target
                 end
             end
@@ -117,7 +130,7 @@ F.test('lib cannot require player, Define or host modules', function()
     F.eq(#offenders, 0, 'framework application imports: ' .. table.concat(offenders, '; '))
 end)
 
-F.test('basic widgets never require Material sources or collectors', function()
+F.test('basic widgets never require Material sources or collectors', function ()
     local offenders = {}
     for _, path in ipairs(files) do
         if path:match('/lib/src/widgets/') then
@@ -133,7 +146,7 @@ F.test('basic widgets never require Material sources or collectors', function()
     F.eq(#offenders, 0, 'widgets Material imports: ' .. table.concat(offenders, '; '))
 end)
 
-F.test('ASS measurement stays in host and offline sample builders stay out of runtime', function()
+F.test('ASS measurement stays in host and offline sample builders stay out of runtime', function ()
     local offenders = {}
     for _, path in ipairs(files) do
         if is_framework(path) or path:match('/host/') or path:match('/main%.lua$') then
@@ -153,16 +166,9 @@ F.test('ASS measurement stays in host and offline sample builders stay out of ru
     F.eq(#offenders, 0, 'runtime modules loading offline measurement: ' .. table.concat(offenders, '; '))
 end)
 
-F.test('the host layer really does use mp (sanity)', function()
-    local host_file
-    for _, path in ipairs(files) do
-        if path:match('/host/mpv_app%.lua$') then
-            host_file = path
-        end
-    end
+F.test('the host layer really does use mp (sanity)', function ()
     local quote = string.char(39)
     local needle = 'require ' .. quote .. 'mp' .. quote
-    local content = host_file and read_file(host_file)
-    F.ok(content ~= nil and content:find(needle, 1, true) ~= nil,
-        'host/mpv_app.lua requires mp')
+    local content = read_file(root .. '/host/mpv_app.lua')
+    F.ok(content ~= nil and content:find(needle, 1, true) ~= nil, 'host/mpv_app.lua requires mp')
 end)

@@ -187,13 +187,90 @@ end)
 F.test('the loader installs scope-specific on_message / emit', function ()
     reset_fake()
     local define = MpDefine()
-    local mp_env = {}
-    define.session.modules:import_into('mp', mp_env, 'scope_a')
-    mp_env.on_message(function () end)
-    F.ok(fake.log['scope_a'] ~= nil, 'messages for the scope id are routed')
-    mp_env.emit('hello', 'world')
+    define.session:define_start()
+    local env = define.session:define(
+        'scope.a', [[
+        host = require('mp')
+        host.on_message(function () end)
+    ]]
+    )
+    define.session:define_end()
+    F.ok(fake.log['elxosc-ext-scope%2Ea'] ~= nil, 'escaped scope address registered')
+    F.eq(fake.log['scope.a'], nil, 'no unqualified receiver')
+    env.host.emit('hello', 'world')
     F.eq(fake.commands[1][1], 'script-message', 'emit uses script-message')
-    F.eq(fake.commands[1][2], 'scope_a', 'addressed to the scope')
+    F.eq(fake.commands[1][2], 'elxosc-event-scope%2Ea', 'outbound event does not loop back')
+    define:shutdown()
+end)
+
+F.test('settings and a retried namesake own separate receivers and disposable handles', function ()
+    reset_fake()
+    local scope = 'elxosc-settings'
+    local address = 'elxosc-ext-elxosc-settings'
+    local hits = { settings = 0, stale = 0, live = 0 }
+    local mp = require 'mp'
+    mp.register_script_message(scope, function ()
+        hits.settings = hits.settings + 1
+    end)
+    local saved = {}
+    local define = MpDefine({
+        builtins = {
+            hits = hits,
+            saved = saved,
+            error = error,
+            pcall = pcall,
+            capture = function () return fake.log[address] end
+        }
+    })
+    F.ok(
+        define:register(
+            scope,
+            [[
+        saved.mp = require('mp')
+        saved.config = require('config')
+        saved.language = require('i18n')
+        saved.old = saved.mp.on_message(function () hits.stale = hits.stale + 1 end)
+        saved.dispatch = capture()
+        error('retry after installing a receiver')
+    ]]
+        ), 'original submitted'
+    )
+    F.ok(
+        define:register(
+            scope,
+            [[
+        saved.message = pcall(saved.mp.on_message, function () end)
+        saved.registration = pcall(saved.config.register_many, {})
+        saved.mount, saved.reason = pcall(saved.config.use_storage, {})
+        saved.translation = pcall(saved.language.register, { locales = { en = { open = 'Open' } } })
+        local host = require('mp')
+        saved.new = host.on_message(function () hits.live = hits.live + 1 end)
+        saved.duplicate = pcall(host.on_message, function () end)
+    ]]
+        ), 'retry submitted'
+    )
+    define:close()
+    F.eq(#fake.commands, 1, 'one terminal notification')
+    F.eq(fake.commands[1][4], scope, 'original scope in notification')
+    F.eq(fake.commands[1][5], 'ready', 'retry succeeded')
+    F.eq(fake.commands[1][6], address, 'actual receiver advertised')
+    F.eq(saved.message, false, 'old message installer expired')
+    F.eq(saved.registration, false, 'old registration expired')
+    F.ok(not saved.mount and tostring(saved.reason):find('outside the active attempt'), 'old storage installer expired')
+    F.eq(saved.translation, false, 'old language installer expired')
+    F.eq(saved.duplicate, false, 'duplicate receiver rejected')
+    F.ok(not saved.old:is_active() and not saved.old:dispose() and not saved.old:dispose(), 'old handle is inert')
+    F.ok(saved.new:is_active(), 'new subscription survives stale disposal')
+    saved.dispatch()
+    fake.log[scope]()
+    fake.log[address]()
+    F.eq(hits.stale, 0, 'discarded callback ignored')
+    F.eq(hits.settings, 1, 'settings still reachable')
+    F.eq(hits.live, 1, 'retry receives exactly once')
+    define:shutdown()
+    F.eq(fake.log[address], nil, 'extension receiver released')
+    fake.log[scope]()
+    F.eq(hits.settings, 2, 'settings still owned by host')
 end)
 
 F.test('on_prop forwards to mp.observe_property', function ()
@@ -347,7 +424,7 @@ F.test('default scope imports components while retaining class factories and pro
     F.eq(env.widgets, nil, 'local packages are not injected')
     F.eq(env.new_widget, require('define.src.dsl').new_widget, 'default widget factory')
     F.eq(env.new_state, require('define.src.dsl').new_state, 'default state factory')
-    F.ok(define.session.modules:has('minimal.controls'), 'factory class publishes transactionally')
+    F.ok(define.session.modules:has('ext.minimal.minimal%2Econtrols'), 'factory class publishes transactionally')
     define.session:define_end()
     local owner, tree = mount(define:assemble(scaffold(Text('root'))))
     F.ok(owner.root ~= nil, 'explicitly imported components mount with minimal builtins')
@@ -435,12 +512,16 @@ F.test('flattened standard widget import preserves the Define bind protocol', fu
     reset_fake()
     local define = MpDefine({ builtins = {} })
     define.session:define_start()
-    define.session:define('widgets', [[
+    define.session:define(
+        'widgets',
+        [[
+        original_bind = bind
         import('widgets')
         bind('slot', Text('standard package'))
-    ]])
+    ]]
+    )
     local env = define.session:env_for('widgets')
-    F.eq(env.bind, define.session.api.bind, 'scope-aware bind remains available')
+    F.eq(env.bind, env.original_bind, 'scope-aware bind remains available')
     F.eq(env.Text, Text, 'standard package keeps canonical constructors')
     define.session:define_end()
     local owner, tree = mount(define:assemble(scaffold(Text('root'))))
@@ -474,12 +555,12 @@ F.test('import_as mp and player keep scope names local and owned subscriptions a
     F.eq(env.on_message, nil, 'loader names are not injected')
     F.eq(env.Timeline, nil, 'player names are not injected')
     F.eq(env.current, 1, 'player snapshot through namespaced package')
-    F.ok(fake.log.namespaced ~= nil, 'scope message callback installed')
+    F.ok(fake.log['elxosc-ext-namespaced'] ~= nil, 'scope message callback installed')
     store:replace({ value = 2 })
     F.eq(env.updated, 1, 'subscription receives updates')
     define:shutdown()
     F.eq(#fake.unobserved, 1, 'mp observer released')
-    F.eq(fake.log.namespaced, nil, 'scope message callback released')
+    F.eq(fake.log['elxosc-ext-namespaced'], nil, 'scope message callback released')
     store:replace({ value = 3 })
     F.eq(env.updated, 1, 'player subscription released')
 end)

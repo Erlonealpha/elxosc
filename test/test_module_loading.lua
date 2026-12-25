@@ -126,6 +126,7 @@ F.test('multi-level imports preserve protocol names and namespace protection', f
     session:define(
         'nested',
         [[
+        original_bind = bind
         stack = import_as('render.stack')
         slider = import_as('material.slider')
         render = import_as('render')
@@ -158,7 +159,7 @@ F.test('multi-level imports preserve protocol names and namespace protection', f
     F.raises(
         function () registry:import_as('player_context', 'nested') end, 'ImportError', 'legacy context name removed'
     )
-    F.eq(env.bind, session.api.bind, 'deep import retains Define bind')
+    F.eq(env.bind, env.original_bind, 'deep import retains Define bind')
     F.raises(function () registry:publish('render.stack', {}) end, 'protected', 'registered child')
     F.raises(function () registry:publish('render.unregistered', {}) end, 'protected', 'protected parent')
     F.raises(function () registry:import_as('render.missing', 'nested') end, 'ImportError', 'unknown child')
@@ -219,12 +220,12 @@ F.test('static Define collector imports preserve protocol publication and retry 
     local registry = modules_mod.ModuleRegistry()
     host_define.install_modules(registry, require('player.src.context').PlayerStore())
     local session = require('define.src.session').DefineSession({ modules = registry })
-    local protocol = session.api.bind
     session:define_start()
     F.raises(function ()
         session:define(
             'organized',
             [[
+        original_bind, original_mod = bind, mod
         import('define')
         local organizer = import_as('export').new()
         organizer.export('organized.controls', { marker = false, Text = import_as('widgets.text').Text })
@@ -234,10 +235,14 @@ F.test('static Define collector imports preserve protocol publication and retry 
     ]]
         )
     end, 'protected', 'failed organization payload')
-    F.eq(registry:has('organized.controls'), false, 'failed payload does not publish organized descriptors')
+    F.eq(
+        registry:has('ext.organized.organized%2Econtrols'), false,
+        'failed payload does not publish organized descriptors'
+    )
     session:define(
         'organized',
         [[
+        original_bind, original_mod = bind, mod
         import('define')
         local organizer = import_as('export').new()
         organizer.export('organized.controls', { marker = false, Text = import_as('widgets.text').Text })
@@ -248,12 +253,12 @@ F.test('static Define collector imports preserve protocol publication and retry 
     ]]
     )
     local env = session:env_for('organized')
-    F.eq(env.bind, protocol, 'collector import keeps scope-aware bind')
-    F.eq(env.mod, session.api.mod, 'collector import keeps transaction-aware publication')
+    F.eq(env.bind, env.original_bind, 'collector import keeps scope-aware bind')
+    F.eq(env.mod, env.original_mod, 'collector import keeps transaction-aware publication')
     F.eq(env.local_controls.marker, false, 'organized false export imported')
     F.eq(env.local_controls.Text, require('widgets').Text, 'organized class identity')
     F.eq(env.Text, nil, 'local import does not inject Text')
-    F.ok(registry:has('organized.controls'), 'successful retry publishes through mod')
+    F.ok(registry:has('ext.organized.organized%2Econtrols'), 'successful retry publishes through mod')
 end)
 
 F.test('application packages share canonical classes and stay outside framework collectors', function ()

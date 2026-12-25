@@ -104,20 +104,32 @@ end
 
 -- == the `mp` module =======================================================
 
-local reserved = {
-    define_start = true,
-    define = true,
-    define_end = true,
-    define_status = true,
-    ['elxosc-define-status'] = true,
-    ['elxosc-settings'] = true,
-    ['elxosc-settings-close'] = true,
-    ['elxosc-settings-toggle'] = true,
-    ['thumbfast-info'] = true,
-    ['sponsorblock-done'] = true,
-    ['elxosc-demo'] = true,
-    ['elxosc-demo-open'] = true
-}
+---@class host._Receiver
+---@field scope   string
+---@field attempt table
+
+---@class host._PayloadContext
+---@field packs?    player.LanguagePacks
+---@field scope?    string
+---@field attempt?  table
+---@field pending?  LocalizationsDelegate
+---@field committed table<string, LocalizationsDelegate>
+---@field receivers table<string, host._Receiver>
+
+---@param tx      host._PayloadContext
+---@param scope   string
+---@param attempt table?
+local function require_attempt(tx, scope, attempt)
+    if not attempt or tx.attempt ~= attempt or tx.scope ~= scope then
+        raise(std.RuntimeError('registration outside the active attempt for scope ' .. scope))
+    end
+end
+
+---@param scope string
+---@return string
+local function receiver_address(scope)
+    return 'elxosc-ext-' .. modules_mod.encode_segment(scope)
+end
 
 --- Describe the `mp` module: plain data for the request/response helpers, plus a
 --- loader for the one that needs the importing scope.
@@ -126,9 +138,9 @@ local reserved = {
 --- learns what `mp` is, and `on_message` is scope-specific because the loader
 --- receives the scope id.
 ---@param register_disposer fun(dispose: fun())?
----@param receivers         table<string, function>
+---@param tx                host._PayloadContext
 ---@return define.DefinePackage<MpFacadeExports>
-local function mp_package(register_disposer, receivers)
+local function mp_package(register_disposer, tx)
     ---@class host.MpFacadeExports
     local exports = {
         get_prop = function (name)
@@ -218,26 +230,32 @@ local function mp_package(register_disposer, receivers)
     ---@param env      table<string, any>
     ---@param scope_id string
     local function loader(env, scope_id)
-        -- Messages this scope can receive: `script-message-to elxosc <scope> ...`
+        local attempt = tx.attempt
+        local address = receiver_address(scope_id)
+        local receivers = tx.receivers
         env.on_message = function (cb)
-            if type(cb) ~= 'function' or reserved[scope_id] or receivers[scope_id] then
-                error('mp.on_message: invalid callback or unavailable address ' .. scope_id, 2)
+            require_attempt(tx, scope_id, attempt)
+            if type(cb) ~= 'function' or receivers[address] then
+                error('mp.on_message: invalid callback or unavailable address ' .. address, 2)
             end
-            mp.register_script_message(scope_id, cb)
-            receivers[scope_id] = cb
-            local active = true
+            local owner = { scope = scope_id, attempt = attempt }
+            mp.register_script_message(address, function (...)
+                if receivers[address] == owner then
+                    cb(...)
+                end
+            end)
+            receivers[address] = owner
             local subscription = {
                 is_active = function ()
-                    return active
+                    return receivers[address] == owner
                 end,
                 dispose = function ()
-                    if not active then
+                    if receivers[address] ~= owner then
                         return false
                     end
-                    active = false
-                    receivers[scope_id] = nil
+                    receivers[address] = nil
                     if mp.unregister_script_message then
-                        mp.unregister_script_message(scope_id)
+                        mp.unregister_script_message(address)
                     end
                     return true
                 end
@@ -248,7 +266,7 @@ local function mp_package(register_disposer, receivers)
             return subscription
         end
         env.emit = function (...)
-            mp.commandv('script-message', scope_id, ...)
+            mp.commandv('script-message', 'elxosc-event-' .. modules_mod.encode_segment(scope_id), ...)
         end
     end
 
@@ -282,8 +300,9 @@ end
 ---@param config_store      config.ConfigStore
 ---@param static_exports    mod.config
 ---@param register_disposer fun(dispose: fun())?
+---@param tx                host._PayloadContext
 ---@return define.DefinePackage<mod.config>
-local function config_package(config_store, static_exports, register_disposer)
+local function config_package(config_store, static_exports, register_disposer, tx)
     ---@param opts config._ConfigListenerOptions?
     ---@return config._ConfigListenerOptions
     local function extension_listener_opts(opts)
@@ -311,15 +330,19 @@ local function config_package(config_store, static_exports, register_disposer)
     end
 
     local function loader(env, scope_id)
+        local attempt = tx.attempt
         local actor = 'ext:' .. scope_id
         local source = 'extension:' .. scope_id
         env.register = function (spec)
+            require_attempt(tx, scope_id, attempt)
             return config_store.registry:register(spec, { owner = actor })
         end
         env.register_many = function (specs)
+            require_attempt(tx, scope_id, attempt)
             return config_store.registry:register_many(specs, { owner = actor })
         end
         env.use_storage = function (opts)
+            require_attempt(tx, scope_id, attempt)
             if type(opts) ~= 'table' then
                 raise(std.TypeError('config.use_storage expects an options table'))
             end
@@ -451,20 +474,16 @@ end
 ---@field translator fun(context: BuildContext): MessageTranslator
 ---@field translate  fun(context: BuildContext, key: string, args?: MessageArguments, fallback?: string): string
 
----@class host._LanguageTransaction
----@field packs?    player.LanguagePacks
----@field scope?    string
----@field pending?  LocalizationsDelegate
----@field committed table<string, LocalizationsDelegate>
-
----@param tx host._LanguageTransaction
+---@param tx host._PayloadContext
 ---@return define.DefinePackageDescriptor
 local function i18n_package(tx)
     local function loader(env, scope)
         local domain = 'extension.' .. scope
         local packs = tx.packs
+        local attempt = tx.attempt
         env.register = function (options)
-            if tx.scope ~= scope or tx.pending or tx.committed[scope] then
+            require_attempt(tx, scope, attempt)
+            if tx.pending or tx.committed[scope] then
                 raise(std.RuntimeError('i18n.register requires a fresh active scope'))
             end
             if type(options) ~= 'table' or options.domain ~= nil then
@@ -505,17 +524,17 @@ end
 ---@param store             player.PlayerStore
 ---@param register_disposer fun(dispose: fun())?
 ---@param config_store      config.ConfigStore?
----@param languages         host._LanguageTransaction?
----@param receivers         table<string, function>?
-function M.install_modules(modules, store, register_disposer, config_store, languages, receivers)
+---@param context           host._PayloadContext?
+function M.install_modules(modules, store, register_disposer, config_store, context)
+    local tx = context or { committed = {}, receivers = {} }
     local active_config = config_store or ConfigStore()
     ---@type define.DefinePackageDescriptor[]
     local packages = {}
     for _, package in ipairs(exports_mod.collect()) do
         packages[#packages + 1] = package
     end
-    packages[#packages + 1] = mp_package(register_disposer, receivers or {})
-    packages[#packages + 1] = i18n_package(languages or { committed = {} })
+    packages[#packages + 1] = mp_package(register_disposer, tx)
+    packages[#packages + 1] = i18n_package(tx)
     packages[#packages + 1] = { name = 'std', exports = std }
     for i, package in ipairs(packages) do
         if package.name == 'player' then
@@ -524,7 +543,8 @@ function M.install_modules(modules, store, register_disposer, config_store, lang
             packages[i] = config_package(
                 active_config,
                 package.exports, --[[@as mod.config]]
-                register_disposer
+                register_disposer,
+                tx
             )
         end
     end
@@ -555,7 +575,7 @@ end
 ---@field protected _listening             boolean
 ---@field private _owns_query              boolean
 ---@field private _session_id              string
----@field private _receivers               table<string, function>
+---@field private _receivers               table<string, host._Receiver>
 ---@field private _status                  table<string, 'unregistered' | 'pending' | 'ready' | 'failed'>
 ---@field protected _disposers             fun()[]
 ---@field protected _shutdown              boolean
@@ -594,9 +614,9 @@ function MpDefine:__init(options)
 
     local modules = options.modules or ModuleRegistry()
     self.translations = {}
-    ---@type host._LanguageTransaction
-    local languages = { packs = options.language_packs, committed = {} }
-    M.install_modules(modules, self.player_store, register_disposer, self.config_store, languages, self._receivers)
+    ---@type host._PayloadContext
+    local tx = { packs = options.language_packs, committed = {}, receivers = self._receivers }
+    M.install_modules(modules, self.player_store, register_disposer, self.config_store, tx)
 
     self.session = DefineSession({
         builtins = builtins,
@@ -604,7 +624,8 @@ function MpDefine:__init(options)
         contributions = options.contributions
     })
     self.session.on_payload_begin = function (scope)
-        languages.scope = scope
+        tx.scope = scope
+        tx.attempt = {}
         self._payload_disposer_mark = #self._disposers
         if not self.config_store:is_sealed() then
             self._payload_config_mark = self.config_store:begin_transaction()
@@ -613,11 +634,11 @@ function MpDefine:__init(options)
         end
     end
     self.session.on_payload_commit = function (scope)
-        if languages.pending then
-            languages.committed[scope] = languages.pending
-            self.translations[#self.translations + 1] = languages.pending
+        if tx.pending then
+            tx.committed[scope] = tx.pending
+            self.translations[#self.translations + 1] = tx.pending
         end
-        languages.scope, languages.pending = nil, nil
+        tx.scope, tx.pending, tx.attempt = nil, nil, nil
         local config_mark = self._payload_config_mark --[[@as config._ConfigStoreTransaction?]]
         if config_mark ~= nil and not self.config_store:is_sealed() then
             self.config_store:commit_transaction(config_mark)
@@ -626,7 +647,7 @@ function MpDefine:__init(options)
         self._payload_config_mark = nil
     end
     self.session.on_payload_rollback = function ()
-        languages.scope, languages.pending = nil, nil
+        tx.scope, tx.pending, tx.attempt = nil, nil, nil
         local mark = self._payload_disposer_mark or #self._disposers
         for index = #self._disposers, mark + 1, -1 do
             self._disposers[index]()
@@ -684,7 +705,10 @@ function MpDefine:_notify(scope)
         state = self:is_sealed() and 'failed' or 'pending'
         reason = 'not registered'
     end
-    local address = state == 'ready' and self._receivers[scope] and scope or ''
+    local address = receiver_address(scope)
+    if state ~= 'ready' or not self._receivers[address] then
+        address = ''
+    end
     mp.commandv('script-message', 'elxosc-define-status', self._session_id, scope, state, address, reason)
 end
 

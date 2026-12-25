@@ -233,7 +233,7 @@ F.test('extract_script_opts filters out unrelated mpv scripts while keeping elxo
     F.eq(beta_env._set_owner_ok, false, 'beta denied writing alpha owner key')
     F.ok(tostring(beta_env._set_owner_err):find('restricted to owner', 1, true) ~= nil, 'owner error message')
     F.eq(beta_env._set_pub_ok, true, 'beta allowed writing alpha public key')
-    F.raises(beta_env._post_seal_fn, 'sealed', 'dynamic register after seal throws')
+    F.raises(beta_env._post_seal_fn, 'outside the active attempt', 'dynamic register after seal throws')
 
     local alpha_env = define.session:env_for('alpha')
     config_host.store:set('ext.alpha.count', 12, { actor = 'user_ui', source = 'user_ui' })
@@ -459,7 +459,7 @@ F.test('Define config.use_storage supports preset, path, custom backend, and pay
     F.ok(ext_content:find('accent=#445566', 1, true) ~= nil, 'extension dedicated file updated')
 
     local custom_env = define.session:env_for('custom_ext')
-    F.raises(custom_env._post_seal_storage, 'sealed', 'use_storage after seal throws')
+    F.raises(custom_env._post_seal_storage, 'outside the active attempt', 'use_storage after seal throws')
 
     define:shutdown()
     os.remove(default_path)

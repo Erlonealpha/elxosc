@@ -35,13 +35,15 @@ local Column = layout_widgets.Column
 local Text = basic_widgets.Text
 
 -- Deterministic measurer: half the font size per character (see test_widget.lua).
----@class FixedLayout : TextLayout
+---@class FixedLayout: TextLayout
 ---@overload fun(): self
 local FixedLayout = std.class.new('FixedLayout', text_layout.TextLayout)
 function FixedLayout:line_width(line, style)
     return #line * style.font_size * 0.5
 end
-text_layout.set_default(FixedLayout() --[[@as TextLayout]])
+text_layout.set_default(
+    FixedLayout() --[[@as TextLayout]]
+)
 
 ---@param widget Widget
 local function mount(widget)
@@ -56,11 +58,11 @@ local function empty_slot(id)
     return SlotWrap(SlotSpec({ id = id, allow = { 'set' }, default_op = 'set' }))
 end
 
---== environment primitives ================================================
+-- == environment primitives ================================================
 
 F.section('define: environment')
 
-F.test('reads fall through to the api, writes stay in the env', function()
+F.test('reads fall through to the api, writes stay in the env', function ()
     local env = sandbox.new_env({ marker = 'host' })
     F.eq(env.marker, 'host', 'api value visible')
     env.answer = 41
@@ -69,7 +71,7 @@ F.test('reads fall through to the api, writes stay in the env', function()
     F.eq(rawget(env, 'marker'), nil, 'api names are not copied in')
 end)
 
-F.test('a chunk runs against the env, not the globals', function()
+F.test('a chunk runs against the env, not the globals', function ()
     local env = sandbox.new_env({ marker = 'host' })
     local chunk = sandbox.load_chunk('result = marker\nleak = 1', '@t', env)
     F.ok(chunk ~= nil, 'compiled')
@@ -78,20 +80,20 @@ F.test('a chunk runs against the env, not the globals', function()
     F.eq(rawget(_G, 'leak'), nil, 'nothing escaped into _G')
 end)
 
-F.test('standard globals are not reachable', function()
+F.test('standard globals are not reachable', function ()
     local env = sandbox.new_env({})
     F.eq(sandbox.load_chunk('return string', '@t', env)(), nil, 'no string library')
     F.eq(sandbox.load_chunk('return _G', '@t', env)(), nil, 'no _G handle')
 end)
 
-F.test('protected names cannot be overwritten', function()
-    local env = sandbox.new_env({ bind = function() end }, { bind = true }, 'scope_a')
-    F.raises(function()
+F.test('protected names cannot be overwritten', function ()
+    local env = sandbox.new_env({ bind = function () end }, { bind = true }, 'scope_a')
+    F.raises(function ()
         env.bind = nil
     end, "define('scope_a')", 'guard reports the scope id')
 end)
 
-F.test('environments built from one api are independent', function()
+F.test('environments built from one api are independent', function ()
     local api = {}
     local a = sandbox.new_env(api)
     local b = sandbox.new_env(api)
@@ -99,35 +101,35 @@ F.test('environments built from one api are independent', function()
     F.eq(rawget(b, 'only_in_a'), nil, 'b does not see a')
 end)
 
-F.test('a syntax error is reported by the caller', function()
+F.test('a syntax error is reported by the caller', function ()
     local chunk, err = sandbox.load_chunk('this is not lua', '@t', {})
     F.eq(chunk, nil, 'no chunk')
     F.ok(err ~= nil, 'an error is returned')
 end)
 
---== module registry =======================================================
+-- == module registry =======================================================
 
 F.section('define: module registry')
 
-F.test('import flattens a data module into the env', function()
+F.test('import flattens a data module into the env', function ()
     local modules = ModuleRegistry()
-    modules:add('mp', { get_prop = function(name) return 'v:' .. name end })
+    modules:add('mp', { get_prop = function (name) return 'v:' .. name end })
     local env = sandbox.new_env({})
     modules:import_into('mp', env, 's')
     F.eq(env.get_prop('pause'), 'v:pause', 'name available without a prefix')
 end)
 
-F.test('importing an unknown module raises ImportError', function()
-    F.raises(function()
+F.test('importing an unknown module raises ImportError', function ()
+    F.raises(function ()
         ModuleRegistry():import_into('nope', sandbox.new_env({}), 's')
     end, 'ImportError', 'unknown module')
 end)
 
-F.test('import_as returns scope-loaded package data without populating a caller environment', function()
+F.test('import_as returns scope-loaded package data without populating a caller environment', function ()
     local modules = ModuleRegistry()
-    local data = { greet = function() return 'hello' end, [1] = 'array entry' }
+    local data = { greet = function () return 'hello' end, [1] = 'array entry' }
     modules:add('shared', data)
-    modules:add_loader('shared', function(package, scope)
+    modules:add_loader('shared', function (package, scope)
         package.scope = scope
         package.original = package.greet
     end)
@@ -138,63 +140,72 @@ F.test('import_as returns scope-loaded package data without populating a caller 
     package[1] = 'local mutation'
     F.eq(data[1], 'array entry', 'returned package does not edit registry fields')
     F.eq(modules:import_as('shared', 'second').scope, 'second', 'scope packages are independent')
-    F.raises(function() modules:import_as('missing', 'first') end, 'ImportError', 'missing package')
+    F.raises(function () modules:import_as('missing', 'first') end, 'ImportError', 'missing package')
 end)
 
-F.test('standard descriptors register canonical data and reject duplicate or malformed packages', function()
+F.test('standard descriptors register canonical data and reject duplicate or malformed packages', function ()
     local modules = ModuleRegistry()
     local data = { answer = 42 }
     modules_mod.register_package(modules, { name = 'standard', exports = data })
     F.eq(modules:get('standard'), data, 'registration retains canonical export table')
     F.ok(modules:is_protected('standard'), 'standard package is protected')
-    F.raises(function()
+    F.raises(function ()
+        modules_mod.register_package(modules, { name = 'ext.other.tools', exports = {} })
+    end, 'reserved', 'a host descriptor cannot claim an extension identity')
+    F.raises(function ()
         modules_mod.register_package(modules, { name = 'standard', exports = {} })
     end, 'duplicate', 'duplicate collection entries cannot silently replace a module')
-    F.raises(function()
+    F.raises(function ()
         modules_mod.register_package(modules, { name = 'bad', exports = 4 })
     end, 'TypeError', 'invalid exports rejected')
-    F.raises(function()
+    F.raises(function ()
         modules_mod.register_package(modules, { name = 'bad', exports = {}, loader = 4 })
     end, 'function', 'invalid loader rejected before registration')
     F.ok(not modules:has('bad'), 'failed descriptor does not mutate registry')
 end)
 
-F.test('Define import_as keeps names local, supports loader-only packages and transaction rollback', function()
+F.test('Define import_as keeps names local, supports loader-only packages and transaction rollback', function ()
     local modules = ModuleRegistry()
     modules:add('shared', { value = 42 })
-    modules:add_loader('scope', function(package, scope) package.id = scope end)
+    modules:add_loader('scope', function (package, scope) package.id = scope end)
     local session = DefineSession({ modules = modules })
     session:define_start()
-    session:define('first', [[
+    session:define(
+        'first',
+        [[
         pkg = import_as('shared')
         scoped = import_as('scope')
         result = pkg.value
         no_injection = value == nil
-    ]])
+    ]]
+    )
     local env = session:env_for('first')
     F.eq(env.result, 42, 'package values are accessible')
     F.ok(env.no_injection, 'exports not injected into scope')
     F.eq(env.scoped.id, 'first', 'loader-only package supported')
-    F.raises(function() session.api.import_as('shared') end, 'outside', 'payload boundary enforced')
-    F.raises(function()
-        session:define('bad', [[
+    F.raises(function () env.import_as('shared') end, 'outside', 'payload boundary enforced')
+    F.raises(function ()
+        session:define(
+            'bad',
+            [[
             mod('staged', { answer = 10 })
             pkg = import_as('staged')
             missing_call()
-        ]])
+        ]]
+        )
     end, 'missing_call', 'failing payload rejected')
     F.eq(session:env_for('bad').pkg, nil, 'returned package reference rolled back')
-    F.ok(not modules:has('staged'), 'staged publication rolled back')
+    F.ok(not modules:has('ext.bad.staged'), 'staged publication rolled back')
     session:define('bad', "result = import_as('shared').value")
     F.eq(session:env_for('bad').result, 42, 'failed payload does not consume the scope')
 end)
 
-F.test('the loader runs after the copy and receives the scope id', function()
+F.test('the loader runs after the copy and receives the scope id', function ()
     local modules = ModuleRegistry()
-    modules:add('mp', { greet = function() return 'hi' end })
-    modules:add_loader('mp', function(env, scope_id)
+    modules:add('mp', { greet = function () return 'hi' end })
+    modules:add_loader('mp', function (env, scope_id)
         local original = env.greet
-        env.greet = function()
+        env.greet = function ()
             return original() .. ' from ' .. scope_id
         end
     end)
@@ -203,9 +214,9 @@ F.test('the loader runs after the copy and receives the scope id', function()
     F.eq(env.greet(), 'hi from scope_a', 'loader wrapped the imported name')
 end)
 
-F.test('a loader alone is a valid module', function()
+F.test('a loader alone is a valid module', function ()
     local modules = ModuleRegistry()
-    modules:add_loader('bare', function(env, scope_id)
+    modules:add_loader('bare', function (env, scope_id)
         env.installed = scope_id
     end)
     local env = sandbox.new_env({})
@@ -213,37 +224,40 @@ F.test('a loader alone is a valid module', function()
     F.eq(env.installed, 's', 'loader installed a name')
 end)
 
-F.test('publish refuses to shadow a protected module', function()
+F.test('publish refuses to shadow a protected module', function ()
     local modules = ModuleRegistry()
     modules:add('mp', {})
     modules:protect('mp')
     F.eq(modules:is_protected('mp'), true, 'protected')
-    F.raises(function()
+    F.raises(function ()
         modules:publish('mp', {})
     end, 'RuntimeError', 'protected module')
 end)
 
-F.test('publish rejects a non-table payload', function()
-    F.raises(function()
-        ModuleRegistry():add('x', 'nope' --[[@as any]])
+F.test('publish rejects a non-table payload', function ()
+    F.raises(function ()
+        ModuleRegistry():add(
+            'x',
+            'nope' --[[@as any]]
+        )
     end, 'TypeError', 'module must be a table')
 end)
 
-F.test('has / get see data modules and loaders alike', function()
+F.test('has / get see data modules and loaders alike', function ()
     local modules = ModuleRegistry()
     modules:add('data', { a = 1 })
-    modules:add_loader('loader', function() end)
+    modules:add_loader('loader', function () end)
     F.eq(modules:has('data'), true, 'data module')
     F.eq(modules:has('loader'), true, 'loader-only module')
     F.eq(modules:has('nope'), false, 'unknown')
     F.eq(modules:get('data').a, 1, 'payload')
 end)
 
---== define protocol =======================================================
+-- == define protocol =======================================================
 
 F.section('define: protocol')
 
-F.test('builtins are readable from every scope', function()
+F.test('builtins are readable from every scope', function ()
     local session = DefineSession({ builtins = { Text = Text, answer = 42 } })
     session:define_start()
     session:define('s', 'label = Text(answer)')
@@ -252,7 +266,7 @@ F.test('builtins are readable from every scope', function()
     F.ok(env.label ~= nil, 'builtin constructible')
 end)
 
-F.test('a scope keeps its first payload only', function()
+F.test('a scope keeps its first payload only', function ()
     local session = DefineSession()
     session:define_start()
     session:define('s', 'count = 1')
@@ -260,7 +274,7 @@ F.test('a scope keeps its first payload only', function()
     F.eq(session:env_for('s').count, 1, 'duplicate payload is ignored')
 end)
 
-F.test('the phase is refcounted: every starter must end', function()
+F.test('the phase is refcounted: every starter must end', function ()
     local session = DefineSession()
     session:define_start()
     session:define_start()
@@ -271,55 +285,55 @@ F.test('the phase is refcounted: every starter must end', function()
     F.eq(session.phase, 'sealed', 'every starter ended')
 end)
 
-F.test('define_start after the seal raises', function()
+F.test('define_start after the seal raises', function ()
     local session = DefineSession()
     session:define_start()
     session:define_end()
-    F.raises(function()
+    F.raises(function ()
         session:define_start()
     end, 'RuntimeError', 'sealed session')
 end)
 
-F.test('define_end without a starter raises', function()
+F.test('define_end without a starter raises', function ()
     local session = DefineSession()
-    F.raises(function()
+    F.raises(function ()
         session:define_end()
     end, 'RuntimeError', 'idle session')
 end)
 
-F.test('define_end after the seal raises', function()
+F.test('define_end after the seal raises', function ()
     local session = DefineSession()
     session:define_start()
     session:define_end()
-    F.raises(function()
+    F.raises(function ()
         session:define_end()
     end, 'RuntimeError', 'already sealed')
 end)
 
-F.test('define is rejected outside the define phase', function()
+F.test('define is rejected outside the define phase', function ()
     local session = DefineSession()
-    F.raises(function()
+    F.raises(function ()
         session:define('s', 'x = 1')
     end, 'RuntimeError', 'idle session')
     session:define_start()
     session:define_end()
-    F.raises(function()
+    F.raises(function ()
         session:define('s', 'x = 1')
     end, 'RuntimeError', 'sealed session')
 end)
 
-F.test('a bad payload is reported with its scope id', function()
+F.test('a bad payload is reported with its scope id', function ()
     local session = DefineSession()
     session:define_start()
-    F.raises(function()
+    F.raises(function ()
         session:define('scope_a', 'this is not lua')
     end, "define('scope_a')", 'syntax errors carry the scope id')
 end)
 
-F.test('on_error intercepts a broken payload', function()
+F.test('on_error intercepts a broken payload', function ()
     local session = DefineSession()
     local caught
-    session.on_error = function(scope_id, err)
+    session.on_error = function (scope_id, err)
         caught = { scope_id = scope_id, err = err }
     end
     session:define_start()
@@ -328,43 +342,156 @@ F.test('on_error intercepts a broken payload', function()
     F.ok(caught.err ~= nil, 'error forwarded')
 end)
 
---== mod / import / bind ===================================================
+-- == mod / import / bind ===================================================
 
 F.section('define: mod / import / bind')
 
-F.test('mod publishes the current scope for another scope to import', function()
-    local session = DefineSession()
+F.test('module exports are explicit, scoped, isolated and available in source order', function ()
+    local session = DefineSession({ builtins = { Text = Text } })
     session:define_start()
-    session:define('producer', 'answer = 42\nmod("shared")')
-    session:define('consumer', "import('shared')\ncopy = answer")
-    F.eq(session:env_for('consumer').copy, 42, 'cross-scope sharing')
+    F.raises(function ()
+        session:define('s', "mod('implicit')")
+    end, 'explicit', 'implicit environment publication rejected')
+    F.raises(function ()
+        session:define('s', "mod('ext.other.inline', {})")
+    end, 'protected', 'cannot claim a qualified name')
+    F.raises(function ()
+        session:define('s', "mod('inline', {}); mod('inline', {})")
+    end, 'duplicate', 'second publication rejected')
+    F.ok(not session.modules:has('ext.s.inline'), 'duplicate rolls back the entire candidate')
+    F.raises(function ()
+        session:define('s', "require('inline'); mod('inline', {})")
+    end, 'ImportError', 'later publication does not satisfy an earlier import')
+    session:define(
+        's',
+        [[
+        private = 'not exported'
+        local exports = { value = 7, [1] = false, Text = Text, nested = {} }
+        mod('inline', exports)
+        exports.value = 10
+        mine = require('inline')
+        mine.value = 99
+    ]]
+    )
+    F.raises(function ()
+        session:define('t', "import('inline')")
+    end, 'ImportError', 'no bare import from another scope')
+    session:define(
+        't',
+        [[
+        mod('inline', { value = 8 })
+        other = require('ext.s.inline')
+        own = require('inline')
+        import('ext.s.inline')
+    ]]
+    )
+    local env = session:env_for('t')
+    F.eq(env.own.value, 8, 'same local name remains distinct')
+    F.eq(env.value, 7, 'flat import uses published snapshot')
+    F.eq(env.other[1], false, 'non-string keys and false preserved')
+    F.eq(env.other.Text, Text, 'class identity preserved')
+    F.eq(env.other.nested, session:env_for('s').mine.nested, 'nested identity preserved')
+    F.eq(env.other.private, nil, 'scope environment is private')
 end)
 
-F.test('mod can publish an explicit table', function()
-    local session = DefineSession()
+F.test('a provider can build a widget but only the consumer can register it', function ()
+    local session = DefineSession({ builtins = { Text = Text, pcall = pcall } })
     session:define_start()
-    session:define('s', "mod('inline', { value = 7 })")
-    session:define('t', "import('inline')\ncopy = value")
-    F.eq(session:env_for('t').copy, 7, 'explicit payload published')
+    session:define(
+        'a',
+        [[
+        local function make() return Text('from a') end
+        mod('helpers', {
+            make = make,
+            add = function () bind('slot', make()) end,
+            export = mod,
+            read = require
+        })
+    ]]
+    )
+    local env = session:define(
+        'b',
+        [[
+        local lib = require('ext.a.helpers')
+        added = pcall(lib.add)
+        exported = pcall(lib.export, 'extra', {})
+        read = pcall(lib.read, 'helpers')
+        bind('slot', lib.make())
+    ]]
+    )
+    session:define_end()
+    F.eq(env.added, false, 'provider cannot bind while consumer runs')
+    F.eq(env.exported, false, 'provider cannot publish through another attempt')
+    F.eq(env.read, false, 'captured import cannot see a different transaction')
+    F.eq(#session:contribution_snapshot(), 1, 'one contribution')
+    F.eq(session:contribution_snapshot()[1].scope_id, 'b', 'caller supplied bind')
 end)
 
-F.test('require returns scoped packages without injecting exports and survives flat imports', function()
+F.test('failed candidate closures cannot borrow a later attempt of the same scope', function ()
+    local shared = {}
+    local session = DefineSession({ builtins = { shared = shared, pcall = pcall, Text = Text } })
+    session.on_error = function () end
+    session:register(
+        'retry',
+        [[
+        shared.add = bind
+        shared.publish = mod
+        shared.read = import
+        missing()
+    ]]
+    )
+    session:register(
+        'retry',
+        [[
+        added = pcall(shared.add, 'other', Text('stale'))
+        published = pcall(shared.publish, 'extra', {})
+        mod('good', { marker = 1 })
+        read = pcall(shared.read, 'good')
+        bind('slot', Text('current'))
+    ]]
+    )
+    session:finish_registration(function () end)
+    local env = session:env_for('retry')
+    F.eq(env.added, false, 'old bind invalid')
+    F.eq(env.published, false, 'old mod invalid')
+    F.eq(env.read, false, 'old import invalid')
+    F.eq(#session:contribution_snapshot(), 1, 'only current bind succeeded')
+    F.ok(not session.modules:has('ext.retry.extra'), 'no stale export')
+end)
+
+F.test('extension names use reversible canonical segments', function ()
+    F.eq(modules_mod.qualify('a.b', 'c'), 'ext.a%2Eb.c', 'scope dot')
+    F.eq(modules_mod.qualify('a', 'b.c'), 'ext.a.b%2Ec', 'local dot')
+    F.eq(modules_mod.qualify('user', 'snap'), 'ext.user.snap', 'user scope remains an extension')
+    local id = modules_mod.qualify('sub-titles.字幕', 'a%2Eb_c')
+    local scope, name = modules_mod.split_name(id)
+    F.eq(scope, 'sub-titles.字幕', 'UTF-8 scope round trip')
+    F.eq(name, 'a%2Eb_c', 'literal escape round trip')
+    for _, invalid in ipairs({ 'ext..x', 'ext.a.b.c', 'ext.a.%61', 'ext.a.%2e', 'ext.a.%', 'ext.a.%00' }) do
+        F.eq(modules_mod.split_name(invalid), nil, 'invalid name ' .. invalid)
+    end
+end)
+
+F.test('require returns scoped packages without injecting exports and survives flat imports', function ()
     local modules = ModuleRegistry()
     local shared = { marker = false, nested = {}, [1] = 'first' }
     modules:add('shared', shared)
-    modules:add_loader('shared', function(package, scope_id)
+    modules:add_loader('shared', function (package, scope_id)
         package.scope = scope_id
     end)
     local session = DefineSession({ modules = modules })
-    F.eq(session.api.require, session.api.import_as, 'require uses the same returning function')
+    F.eq(session.api.require, nil, 'no dynamic import on shared builtins')
     session:define_start()
     for _, scope_id in ipairs({ 'first', 'second' }) do
-        session:define(scope_id, [[
+        session:define(
+            scope_id,
+            [[
             package = require('shared')
             marker_before = marker
             import('shared')
             package_after = require('shared')
-        ]])
+        ]]
+        )
         local env = session:env_for(scope_id)
         F.eq(env.marker_before, nil, 'require does not inject exports')
         F.eq(env.package.marker, false, 'returned false member')
@@ -372,61 +499,63 @@ F.test('require returns scoped packages without injecting exports and survives f
         F.eq(env.package.nested, shared.nested, 'nested member identity')
         F.eq(env.package.scope, scope_id, 'loader receives the requiring scope')
         F.eq(env.package_after.scope, scope_id, 'require works after flat import')
-        F.eq(env.require, session.api.import_as, 'flat import preserves returning alias')
+        F.eq(env.require, env.import_as, 'flat import preserves returning alias')
         F.eq(env.marker, false, 'explicit import injects members')
     end
     F.eq(shared.scope, nil, 'scope loader does not mutate registered exports')
-    F.raises(function()
-        session.api.require('shared')
-    end, 'outside of a define payload', 'alias retains payload boundary')
+    F.raises(function ()
+        session:env_for('first').require('shared')
+    end, 'outside of its define payload', 'alias retains payload boundary')
 end)
 
-F.test('a host module imported by a chunk works end to end', function()
+F.test('a host module imported by a chunk works end to end', function ()
     local modules = ModuleRegistry()
-    modules:add('mp', { get_prop = function(name) return 'v:' .. name end })
-    modules:add_loader('mp', function(env)
-        env.on_message = function(cb) env.message_handler = cb end
+    modules:add('mp', { get_prop = function (name) return 'v:' .. name end })
+    modules:add_loader('mp', function (env)
+        env.on_message = function (cb) env.message_handler = cb end
     end)
     local session = DefineSession({ modules = modules })
     session:define_start()
-    session:define('s', [[
+    session:define(
+        's', [[
         import('mp')
         pause = get_prop('pause')
         on_message(function() end)
-    ]])
+    ]]
+    )
     local env = session:env_for('s')
     F.eq(env.pause, 'v:pause', 'data module flattened')
     F.ok(env.message_handler ~= nil, 'loader installed a scope-aware function')
 end)
 
-F.test('the framework provides no host services of its own', function()
+F.test('the framework provides no host services of its own', function ()
     local session = DefineSession()
     session:define_start()
-    F.raises(function()
+    F.raises(function ()
         session:define('s', 'on_message(function() end)')
     end, 'nil value', 'on_message only exists if a host module installs it')
 end)
 
-F.test('import outside a payload raises', function()
+F.test('import outside a payload raises', function ()
     local session = DefineSession()
-    F.raises(function()
-        session.api['import']('mp')
+    F.raises(function ()
+        session:env_for('s').import('mp')
     end, 'RuntimeError', 'no current env')
 end)
 
-F.test('bind inside a chunk lands in the session registry', function()
+F.test('bind inside a chunk lands in the session registry', function ()
     local session = DefineSession({ builtins = { Text = Text } })
     session:define_start()
     session:define('scope_a', "bind('slot', Text('hi'))")
     session:define_end()
 
-    local assembled = CompositionAssembler(session:contribution_snapshot()):assemble(
-        Column({ children = { empty_slot('slot') } }))
+    local assembler = CompositionAssembler(session:contribution_snapshot())
+    local assembled = assembler:assemble(Column({ children = { empty_slot('slot') } }))
     local owner = mount(assembled)
     F.eq(owner.root:children()[1].paragraph.text, 'hi', 'bound into the slot')
 end)
 
-F.test('define bind entries belong to their declaring scopes', function()
+F.test('define bind entries belong to their declaring scopes', function ()
     local session = DefineSession({ builtins = { Text = Text } })
     session:define_start()
     session:define('scope_a', "bind('a', Text('a'))")
@@ -440,7 +569,7 @@ F.test('define bind entries belong to their declaring scopes', function()
     F.eq(entries_b[1].scope_id, 'scope_b', 'scope b recorded')
 end)
 
-F.test('removing one define scope leaves another scope bindable', function()
+F.test('removing one define scope leaves another scope bindable', function ()
     local session = DefineSession({ builtins = { Text = Text } })
     session:define_start()
     session:define('scope_a', "bind('a', Text('a'))")
@@ -448,17 +577,17 @@ F.test('removing one define scope leaves another scope bindable', function()
     session.contributions:remove_scope('scope_a')
 
     local assembled = CompositionAssembler(session:contribution_snapshot()):assemble(Column({
-        children = { empty_slot('a'), empty_slot('b') },
-    }))
+            children = { empty_slot('a'), empty_slot('b') }
+        }))
     local owner = mount(assembled)
     F.eq(#owner.root:children(), 1, 'only scope b rendered')
     F.eq(owner.root:children()[1].paragraph.text, 'b', 'scope b remains')
 end)
 
-F.test('a scope accepts only its first define payload', function()
+F.test('a scope accepts only its first define payload', function ()
     local warnings = 0
     local session = DefineSession({ builtins = { Text = Text } })
-    session.on_error = function()
+    session.on_error = function ()
         warnings = warnings + 1
     end
     session:define_start()
@@ -469,10 +598,10 @@ F.test('a scope accepts only its first define payload', function()
     F.eq(session:env_for('scope_once').first, 'accepted', 'first payload retained')
 end)
 
-F.test('a failed payload contributes nothing and does not consume its scope', function()
+F.test('a failed payload contributes nothing and does not consume its scope', function ()
     local errors = 0
     local session = DefineSession({ builtins = { Text = Text } })
-    session.on_error = function() errors = errors + 1 end
+    session.on_error = function () errors = errors + 1 end
     session:define_start()
     session:define('scope_retry', "bind('title', Text('discarded'))\nmissing_call()")
     F.eq(#session.contributions:entries(), 0, 'failed payload is rolled back')
@@ -481,21 +610,21 @@ F.test('a failed payload contributes nothing and does not consume its scope', fu
     F.eq(errors, 1, 'failure is reported once')
 end)
 
-F.test('modules publish only after a payload succeeds', function()
+F.test('modules publish only after a payload succeeds', function ()
     local session = DefineSession({ builtins = { Text = Text } })
-    session.on_error = function() end
+    session.on_error = function () end
     session:define_start()
-    session:define('bad', "value = 1\nmod('delayed')\nmissing_call()")
-    F.ok(not session.modules:has('delayed'), 'failed module is not visible')
-    session:define('good', "value = 2\nmod('published')")
-    F.ok(session.modules:has('published'), 'successful module is published')
+    session:define('bad', "value = 1\nmod('delayed', { value = value })\nmissing_call()")
+    F.ok(not session.modules:has('ext.bad.delayed'), 'failed module is not visible')
+    session:define('good', "value = 2\nmod('published', { value = value })")
+    F.ok(session.modules:has('ext.good.published'), 'successful module is published')
 end)
 
-F.test('the bind builtin rejects contributions after seal', function()
+F.test('the bind builtin rejects contributions after seal', function ()
     local session = DefineSession({ builtins = { Text = Text } })
     session:define_start()
     session:define_end()
-    F.raises(function()
-        session.api.bind('late', Text('late'))
+    F.raises(function ()
+        session:env_for('s').bind('late', Text('late'))
     end, 'RuntimeError', 'sealed bind')
 end)

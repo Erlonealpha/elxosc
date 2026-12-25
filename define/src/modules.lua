@@ -28,6 +28,52 @@ local raise = std.raise
 ---@class mod.define.src.modules
 local M = {}
 
+--- Escape each segment independently so delimiters cannot change the owner.
+---@param value string
+---@return string
+function M.encode_segment(value)
+    if type(value) ~= 'string' or value == '' or value:find('%c') then
+        raise(std.ValueError('expected a non-empty name without control characters'))
+    end
+    return (value:gsub('[^a-zA-Z0-9_%-]', function (byte)
+        return string.format('%%%02X', string.byte(byte))
+    end))
+end
+
+---@param scope string
+---@param name  string
+---@return string
+function M.qualify(scope, name)
+    return 'ext.' .. M.encode_segment(scope) .. '.' .. M.encode_segment(name)
+end
+
+---@param segment string
+---@return string
+local function decode_segment(segment)
+    return (segment:gsub('%%(%x%x)', function (hex)
+        return string.char(assert(tonumber(hex, 16)))
+    end))
+end
+
+--- Reject alternative escapes and ambiguous dotted names.
+---@param full_name string
+---@return string? scope
+---@return string? name
+function M.split_name(full_name)
+    if type(full_name) ~= 'string' then
+        return nil, nil
+    end
+    local first, second = full_name:match('^ext%.([^.]+)%.([^.]+)$')
+    if not first or not second then
+        return nil, nil
+    end
+    local scope, name = decode_segment(first), decode_segment(second)
+    if scope:find('%c') or name:find('%c') or M.qualify(scope, name) ~= full_name then
+        return nil, nil
+    end
+    return scope, name
+end
+
 ---@class define.DefinePackageDescriptor: export.Package<table>
 ---@field loader fun(exports: table, scope_id: string)? scope-specific additions
 
@@ -40,6 +86,9 @@ local M = {}
 function M.register_package(registry, package)
     if type(package) ~= 'table' then
         raise(std.TypeError('Define package must be a table'))
+    end
+    if type(package.name) == 'string' and (package.name == 'ext' or package.name:sub(1, 4) == 'ext.') then
+        raise(std.ValueError('reserved extension namespace: ' .. package.name))
     end
     if registry:has(package.name) then
         raise(std.RuntimeError('duplicate Define package: ' .. tostring(package.name)))
@@ -106,8 +155,7 @@ function ModuleRegistry:add(name, data)
     self.mods[name] = data
 end
 
---- Publish `data` under `name` (the `mod` builtin). Refuses to shadow a
---- protected module.
+--- Low-level publication for an exact registry key.
 ---@param name string
 ---@param data table
 function ModuleRegistry:publish(name, data)
@@ -115,6 +163,46 @@ function ModuleRegistry:publish(name, data)
         raise(std.RuntimeError(string.format("mod('%s'): the module is protected", name)))
     end
     self:add(name, data)
+end
+
+---@param scope   string
+---@param name    string
+---@param exports table
+function ModuleRegistry:publish_scoped(scope, name, exports)
+    local full_name = M.qualify(scope, name)
+    if type(exports) ~= 'table' then
+        raise(std.TypeError('mod requires an explicit export table: ' .. full_name))
+    end
+    if name == 'ext' or name:sub(1, 4) == 'ext.' or self:is_protected(name) or self:has(name) then
+        raise(std.RuntimeError('protected module name: ' .. name))
+    end
+    if self:has(full_name) then
+        raise(std.RuntimeError('duplicate module: ' .. full_name))
+    end
+    local snapshot = {}
+    for key, value in pairs(exports) do
+        snapshot[key] = value
+    end
+    self:publish(full_name, snapshot)
+end
+
+---@param scope string
+---@param name  string
+---@return string
+function ModuleRegistry:resolve(scope, name)
+    if type(name) ~= 'string' or name == '' then
+        raise(std.ValueError('import requires a non-empty module name'))
+    end
+    if name:sub(1, 4) == 'ext.' then
+        if not M.split_name(name) then
+            raise(std.ImportError('invalid qualified module name: ' .. name))
+        end
+        return name
+    end
+    if self:has(name) then
+        return name
+    end
+    return M.qualify(scope, name)
 end
 
 --- Install the loader that runs on every `import(name)`.
@@ -127,7 +215,7 @@ function ModuleRegistry:add_loader(name, loader)
     self.loaders[name] = loader
 end
 
---- Forbid `mod(name)` from redefining this module.
+--- Forbid `mod(name, exports)` from redefining this module.
 ---@param name string
 function ModuleRegistry:protect(name)
     self.protected_names[name] = true

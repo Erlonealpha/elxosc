@@ -105,7 +105,7 @@ def test_language_pack_lifecycle(real_host_factory, tmp_path):
             wait_for_property(client, process, log, 'user-data/labels', expected)
 
         def send(cmd):
-            client.command('script-message-to', 'elxosc', 'demo', cmd)
+            client.command('script-message-to', 'elxosc', 'elxosc-ext-demo', cmd)
 
         check('en:Settings:Settings:Open:-')
         wait_for_property(client, process, log, 'user-data/accepted', 'it:true,de:false')

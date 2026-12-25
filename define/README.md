@@ -9,7 +9,9 @@ the locale rebuilds consumers without rerunning the payload.
 
 `define/` owns host-independent initialization and Widget assembly.
 `require 'define'` collects the static API. Payloads use scope-bound imports and
-bind from DefineSession.
+bind from DefineSession. Each attempt gets its own protocol closures. Publish an
+explicit table with `mod(local_name, exports)` and import another scope's modules
+by their [qualified names](../dev/design/details/DEFINE.md#导入与发布).
 
 - `src/session.lua`: phase machine, scopes, successful-first payloads and transactions.
 - `src/modules.lua`: package descriptors, exact multi-level registration, protection,

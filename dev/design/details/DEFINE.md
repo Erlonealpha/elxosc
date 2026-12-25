@@ -53,6 +53,25 @@ Define 不提供运行时解绑、scope shutdown、通用根重建或已挂载�
 受保护父包也保护其未登记的子名称。扩展可用 `export.new()` 组织来源，须经 `mod`
 发布到 ModuleRegistry。[收集器路径和成员身份](MODULE_LOADING.md#模块加载)
 
+`mod(local_name, exports)` 要求显式导出表，登记时浅复制。省略导出表、重复发布、
+冒用宿主包或 `ext.` 前缀均报错。每个 Scope 在自己的事务中按 Lua 顺序读取已发布的本地名。
+另一 Scope 须按 `ext.<scope>.<local>` 全名读取已提交的模块。此阶段仍需要提供方先执行。
+两段按 UTF-8 字节保留 ASCII 字母数字、下划线和连字符，其余转义成大写 `%HH`；
+`a.b` 发布 `c` 与 `a` 发布 `b.c` 分别为 `ext.a%2Eb.c`、`ext.a.b%2Ec`。不接受非规范编码。
+
+每次候选使用独立环境。五个协议函数和宿主配置注册、语言登记、消息接收器的安装权限
+只在所属候选执行期间有效。把旧函数存入共享表，同 Scope 重试或其他 Scope 调用都不能
+替原候选登记。共享函数应返回 Widget，由调用方在自己的事务中 `bind`。例如：
+
+```lua
+-- Scope: subtitles
+local Text = require('widgets').Text
+mod('search', { make = function () return Text('Search') end })
+-- Scope: tools (separate payload)
+local search = require('ext.subtitles.search')
+bind('app.extension', search.make())
+```
+
 ## mpv 传输与默认环境
 
 `MpDefine:listen()` 安装接收器，`main.lua` 启动 `core.define.window` 定时器（默认 0.5 秒）。
@@ -94,7 +113,7 @@ mp.commandv('script-message-to', 'elxosc', 'define_status', scope)
 
 ## 后续组合约束
 
-依赖调度、具名跨 Scope 导出及多目标工厂尚未开放。开放前须满足以下约束：
+依赖调度及多目标工厂尚未开放。开放前须满足以下约束：
 
 - 先隔离候选写入和通知，预检完整持久化路由、承诺导出和消息归属，再允许依赖方导入。
   缺失存储的候选不能提交，重试耗尽时只阻塞必需消费者。旧消息句柄不能注销新处理器。
@@ -110,7 +129,11 @@ mp.commandv('script-message-to', 'elxosc', 'define_status', scope)
 `icon` 入口。`get_snapshot()` 读取当前只读快照，`on_update(callback)` 返回更新订阅句柄。
 [播放器导出](../../../player/src/components.lua) · [状态传播](PLAYER_STATE.md#当前状态传播)
 
-`mp` facade 的 `on_message` 和 `emit` 按 scope 接线，也提供 `commandv(...)` 与
+`mp.on_message(cb)` 每个 Scope 同时只允许一份接收器，按就绪通知返回的地址
+`elxosc-ext-<编码后的 Scope>` 定向发送，例如 `script-message-to elxosc elxosc-ext-tools refresh`。
+旧裸名地址不再安装。`mp.emit(...)` 向外广播 `elxosc-event-<编码后的 Scope>`。
+同名宿主指令（如 `elxosc-settings`）独立保留。释放只注销所属注册，旧句柄不会影响接替者。
+`mp` facade 也提供 `commandv(...)` 与
 `logger`（`mp.msg`）。`mp.on_prop`、`mp.on_event`、scope `on_message` 和
 `player.on_update` 返回可幂等释放的句柄。`MpDefine:shutdown()` 清理宿主持有的句柄，
 扩展和 State 在各自的 dispose 阶段释放自身持有的订阅。数据更新沿状态管线分发，内容登记

@@ -391,10 +391,10 @@ end
 --- Define require is the returning import_as alias, not the framework source loader.
 Builtins.require = Builtins.import_as
 
---- Publishes data within the active Define payload transaction.
+--- Publishes a shallow export snapshot under the active scope and local name.
 ---@param name string
----@param data table?
-function Builtins.mod(name, data)
+---@param exports table
+function Builtins.mod(name, exports)
 end
 
 ---@param id string

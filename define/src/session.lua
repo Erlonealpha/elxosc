@@ -5,7 +5,7 @@
 --
 -- Deliberately thin. It owns three things and nothing more:
 --   * the phase machine and the message routing;
---   * the scopes — one environment per scope id, with failed-payload retries;
+--   * the scopes — a fresh environment per attempt, retaining only the winner;
 --   * the scope-aware DSL: `import` / `import_as` / `mod` / `bind`.
 --
 -- Everything else is injected. `builtins` are the names every scope can read
@@ -40,10 +40,14 @@ local M = {}
 ---@field name?    string
 ---@field version? string
 
+---@class define._Candidate
+---@field chunk function
+---@field env   table
+
 ---@class define._Registration
 ---@field scope      string
 ---@field manifest   Manifest
----@field candidates function[]
+---@field candidates _Candidate[]
 
 ---@class define.DefineOptions
 ---@field builtins        table<string, any>?   names every scope can read as-is
@@ -105,76 +109,60 @@ function DefineSession:__init(options)
     for name, value in pairs(options.builtins or {}) do
         api[name] = value
     end
-    api['import'] = function (name)
-        self:_import(name)
-    end
-    api['import_as'] = function (name)
-        return self:_import_as(name)
-    end
-    api['require'] = api['import_as']
-    api['mod'] = function (name, data)
-        self:_mod(name, data)
-    end
-    api['bind'] = function (id, widget, opts)
-        if self.phase == 'sealed' then
-            raise(std.RuntimeError('bind(...) is not allowed after define_end'))
-        end
-        self.contributions:add(id, widget, opts, self.current_define)
-    end
     self.api = api
 end
 
---- The environment of `scope_id`, retained for failed-payload retries and
---- callbacks from its first accepted payload. Later payloads are ignored.
+--- A retry under the same name still gets a different environment. Functions
+--- captured by a helper can only register during their own attempt.
+---@private
+---@param scope_id string
+---@return table
+function DefineSession:_new_env(scope_id)
+    local protocol = setmetatable({}, { __index = self.api })
+    local env = sandbox.new_env(protocol, self.protected_names, scope_id)
+    local function check_active()
+        if self.current_env ~= env then
+            raise(
+                std.RuntimeError(string.format("scope '%s' outside of its define payload (%s)", scope_id, self.phase))
+            )
+        end
+    end
+    protocol.import_as = function (name)
+        check_active()
+        local modules = self.modules
+        return modules:import_as(modules:resolve(scope_id, name), scope_id)
+    end
+    protocol.require = protocol.import_as
+    protocol.import = function (name)
+        check_active()
+        local modules = self.modules
+        modules:import_into(modules:resolve(scope_id, name), env, scope_id)
+        -- A flattened package can contain the static bind helper. Restore the DSL.
+        for key, fn in pairs(protocol) do
+            rawset(env, key, fn)
+        end
+    end
+    protocol.mod = function (name, exports)
+        check_active()
+        self.modules:publish_scoped(scope_id, name, exports)
+    end
+    protocol.bind = function (id, widget, opts)
+        check_active()
+        self.contributions:add(id, widget, opts, scope_id)
+    end
+    return env
+end
+
+--- Committed scopes retain their environment. Failed attempts never replace it.
 ---@param scope_id string
 ---@return table env
 function DefineSession:env_for(scope_id)
     local env = self._scopes[scope_id]
     if env == nil then
-        env = sandbox.new_env(self.api, self.protected_names, scope_id)
+        env = self:_new_env(scope_id)
         self._scopes[scope_id] = env
     end
     return env
-end
-
----@param name string
-function DefineSession:_import(name)
-    local env = self.current_env
-    if env == nil then
-        raise(std.RuntimeError(string.format("import('%s') outside of a define payload", name)))
-    end
-    self.modules:import_into(
-        name,
-        env,
-        self.current_define --[[@as string]]
-    )
-    -- Define packages also expose a registry-based bind helper. Keep the
-    -- payload's scope-aware construction protocol after flattening a package.
-    for _, builtin in ipairs({ 'import', 'import_as', 'require', 'mod', 'bind' }) do
-        env[builtin] = self.api[builtin]
-    end
-end
-
----@param name string
----@return table
-function DefineSession:_import_as(name)
-    if self.current_env == nil then
-        raise(std.RuntimeError(string.format("import_as('%s') outside of a define payload", name)))
-    end
-    return self.modules:import_as(
-        name,
-        self.current_define --[[@as string]]
-    )
-end
-
----@param name string
----@param data table?
-function DefineSession:_mod(name, data)
-    local env = data or self.current_env
-    if env == nil then
-        raise(std.RuntimeError(string.format("mod('%s') outside of a define payload", name)))
-    end
-    self.modules:publish(name, env)
 end
 
 ---@param scope_id string
@@ -230,7 +218,8 @@ function DefineSession:register(scope_id, code, manifest)
     if entry and (entry.manifest.name ~= manifest.name or entry.manifest.version ~= manifest.version) then
         return false, 'conflicting manifest'
     end
-    local chunk, err = sandbox.load_chunk(code, '@define:' .. scope_id, self:env_for(scope_id))
+    local env = self:_new_env(scope_id)
+    local chunk, err = sandbox.load_chunk(code, '@define:' .. scope_id, env)
     if not chunk then
         return false, err
     end
@@ -239,7 +228,7 @@ function DefineSession:register(scope_id, code, manifest)
         self._registrations[#self._registrations + 1] = entry
         self._by_scope[scope_id] = entry
     end
-    entry.candidates[#entry.candidates + 1] = chunk
+    entry.candidates[#entry.candidates + 1] = { env = env, chunk = chunk }
     return true
 end
 
@@ -262,8 +251,8 @@ function DefineSession:finish_registration(completed)
     self:define_start()
     for _, entry in ipairs(registrations) do
         local id = entry.scope
-        for _, chunk in ipairs(entry.candidates) do
-            self:_execute(id, self:env_for(id), chunk)
+        for _, candidate in ipairs(entry.candidates) do
+            self:_execute(id, candidate.env, candidate.chunk)
             if self._defined_scopes[id] then
                 break
             end
@@ -278,10 +267,10 @@ end
 ---@param code     string
 ---@return table env
 function DefineSession:define(scope_id, code)
-    if self.phase ~= 'defining' then
+    if self.current_env or self.phase ~= 'defining' then
         raise(std.RuntimeError('define(...) outside of the define phase'))
     end
-    if type(scope_id) ~= 'string' or scope_id == '' then
+    if type(scope_id) ~= 'string' or scope_id == '' or scope_id:find('%c') then
         raise(std.ValueError('define(...): the scope id must be a non-empty string'))
     end
     if type(code) ~= 'string' then
@@ -293,14 +282,14 @@ function DefineSession:define(scope_id, code)
         end
         return self:env_for(scope_id)
     end
-    local env = self:env_for(scope_id)
+    local env = self:_new_env(scope_id)
     local chunk, err = sandbox.load_chunk(code, '@define:' .. scope_id, env)
     if not chunk then
         self:_fail(scope_id, string.format("define('%s'): %s", scope_id, tostring(err)))
         return env
     end
     self:_execute(scope_id, env, chunk)
-    return env
+    return self:env_for(scope_id)
 end
 
 ---@private
@@ -315,10 +304,6 @@ function DefineSession:_execute(scope_id, env, chunk)
     local previous_contributions = self.contributions
     local transaction_modules = previous_modules:fork()
     local transaction_contributions = previous_contributions:fork()
-    local previous_env = {}
-    for key, value in pairs(env) do
-        previous_env[key] = value
-    end
     self.modules = transaction_modules
     self.contributions = transaction_contributions
     self.current_define, self.current_env = scope_id, env
@@ -327,9 +312,6 @@ function DefineSession:_execute(scope_id, env, chunk)
     if not ok then
         for key in pairs(env) do
             rawset(env, key, nil)
-        end
-        for key, value in pairs(previous_env) do
-            rawset(env, key, value)
         end
         self.modules = previous_modules
         self.contributions = previous_contributions
@@ -342,6 +324,7 @@ function DefineSession:_execute(scope_id, env, chunk)
         previous_contributions:commit_from(transaction_contributions)
         self.modules = previous_modules
         self.contributions = previous_contributions
+        self._scopes[scope_id] = env
         self._defined_scopes[scope_id] = true
         if self.on_payload_commit ~= nil then
             self.on_payload_commit(scope_id)
