@@ -29,7 +29,7 @@ local M = {}
 ---@param value any
 ---@return boolean
 function M.valid_major(value)
-    return type(value) == 'number' and value > 0 and value % 1 == 0
+    return type(value) == 'number' and value > 0 and value <= 9007199254740991 and value % 1 == 0
 end
 
 --- Accept only plain data. A JSON null sentinel is not an empty map.
@@ -96,6 +96,9 @@ function M.normalize(scope, manifest, registry)
         end
     end
     local provided = object(fields.provides, 'provides')
+    if fields.provides ~= nil and next(provided) == nil then
+        error('provides must declare modules or slots', 0)
+    end
     for key in pairs(provided) do
         if key ~= 'modules' and key ~= 'slots' then
             error('unknown provides field: ' .. tostring(key), 0)
@@ -231,7 +234,12 @@ function M.run(order, declarations, attempt, completed)
                     failed[scope] = failed[scope] or ('blocked by ' .. owner .. ': ' .. failed[owner])
                     break
                 elseif not done[owner] then
-                    waiting[scope] = owner
+                    local unresolved = waiting[scope]
+                    if unresolved == nil then
+                        unresolved = {}
+                        waiting[scope] = unresolved
+                    end
+                    unresolved[#unresolved + 1] = owner
                 end
             end
             if failed[scope] or not waiting[scope] then
@@ -241,22 +249,53 @@ function M.run(order, declarations, attempt, completed)
             end
         end
         if #ready == 0 then
-            -- Every remaining node has an unresolved edge. Follow one path
-            -- until it repeats, marking only the cycle, not its dependents.
-            ---@type string[]
-            local path = {}
-            ---@type table<string, integer>
-            local positions = {}
-            local scope = pending[1]
-            while not positions[scope] do
-                path[#path + 1] = scope
-                positions[scope] = #path
-                scope = waiting[scope]
+            -- Mark every strongly connected component. Following one waiting
+            -- edge can hide members of an overlapping required cycle.
+            local visit_index, stack = 0, {}
+            local indices, lowlinks, active = {}, {}, {}
+            local function visit(scope)
+                visit_index = visit_index + 1
+                indices[scope], lowlinks[scope] = visit_index, visit_index
+                stack[#stack + 1] = scope
+                active[scope] = true
+                for _, owner in ipairs(waiting[scope] or {}) do
+                    if not indices[owner] then
+                        visit(owner)
+                        lowlinks[scope] = math.min(lowlinks[scope], lowlinks[owner])
+                    elseif active[owner] then
+                        lowlinks[scope] = math.min(lowlinks[scope], indices[owner])
+                    end
+                end
+                if lowlinks[scope] == indices[scope] then
+                    local component = {}
+                    local member
+                    repeat
+                        member = table.remove(stack)
+                        active[member] = nil
+                        component[#component + 1] = member
+                    until member == scope
+                    local self_cycle = false
+                    if #component == 1 then
+                        for _, owner in ipairs(waiting[scope] or {}) do
+                            if owner == scope then
+                                self_cycle = true
+                                break
+                            end
+                        end
+                    end
+                    if #component > 1 or self_cycle then
+                        table.sort(component)
+                        local reason = 'required cycle members: ' .. table.concat(component, ', ')
+                        for _, cycle_member in ipairs(component) do
+                            failed[cycle_member] = reason
+                        end
+                    end
+                end
             end
-            local start = positions[scope]
-            local reason = 'required cycle: ' .. table.concat(path, ' -> ', start) .. ' -> ' .. scope
-            for index = start, #path do
-                failed[path[index]] = reason
+            for _, scope in ipairs(pending) do
+                if not indices[scope] then
+                    visit(scope)
+                end
             end
         end
         for _, scope in ipairs(ready) do

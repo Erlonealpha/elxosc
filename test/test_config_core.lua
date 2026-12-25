@@ -560,6 +560,19 @@ F.test('ConfigStore routes by longest prefix, explicit storage, key_mode, and pe
     F.eq(store:is_dirty(), false, 'all keys clean')
 end)
 
+F.test('relative storage rejects aliases that shadow another canonical key', function ()
+    local store = ConfigStore()
+    store:mount_storage({
+        id = 'provider',
+        backend = MemoryBackend({ initial = { old = '42' } }),
+        prefixes = { 'ext.prov' },
+        key_mode = 'relative'
+    })
+    store.registry:register({ namespace = 'ext.prov', name = 'count', type = 'number', default = 1, alias = 'old' })
+    store.registry:register({ namespace = 'ext.prov', name = 'old', type = 'number', default = 2 })
+    F.raises(function () store:seal() end, 'raw key', 'canonical and alias cannot claim the same stored value')
+end)
+
 F.test('ConfigStore handles name collisions, partial failures, readonly mounts, and rollback', function ()
     -- Name-mode collision detection at seal
     local name_store = ConfigStore()

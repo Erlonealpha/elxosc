@@ -185,6 +185,16 @@ F.test('unknown and invalid contributions are ignored with diagnostics', functio
     F.eq(#assembler.diagnostics, 2, 'both failures are diagnosed')
 end)
 
+F.test('false operation is rejected and does not reserve the first valid contribution', function ()
+    local registry = ContributionRegistry()
+    F.raises(function ()
+        registry:add('title', Text('invalid'), ({ op = false } --[[@as any]]), 'scope')
+    end, "unknown Slot operation 'false'", 'false is not the same as an omitted operation')
+    registry:add('title', Text('valid'), { op = 'set' }, 'scope')
+    local result = assemble(SlotWrap(SlotSpec({ id = 'title', allow = { 'set' }, default_op = 'set' })), registry)
+    F.eq(result.text, 'valid', 'valid contribution remains eligible')
+end)
+
 F.test('sealed contributions reject new bind calls', function ()
     local registry = ContributionRegistry()
     registry:add('title', Text('one'), nil, 'scope')
@@ -299,6 +309,50 @@ F.test('empty and faulty extension Slots clear fields and compact lists without 
             F.eq(diagnostic.scope_id, 'owner', 'source scope')
             F.ok(assert(diagnostic.path):find(diagnostic.slot_id, 1, true), 'diagnostic path')
         end
+    end
+end)
+
+F.test('illegal children returned by an extension are removed without aborting the root', function ()
+    local clicks, runs = 0, 0
+    local broken = SlotWrap(SlotSpec({
+            id = 'ext.owner.inner',
+            allow = { 'set' },
+            default_op = 'set',
+            builder = function ()
+                runs = runs + 1
+                return Column({
+                    children = {
+                        'bad' --[[@as any]]
+                    }
+                })
+            end,
+            empty_widget = Text('fallback')
+        }))
+    local source = Column({
+        children = {
+            'bad', --[[@as any]]
+            broken,
+            require('player.src.extension_controls').PlayerControlButton({
+                icon = 'science',
+                on_click = function () clicks = clicks + 1 end
+            })
+        }
+    })
+    local registry = ContributionRegistry()
+    registry:add('root', source, { op = 'set' }, 'owner')
+    registry:add('ext.owner.inner', Text('trigger'), { op = 'set' }, 'owner')
+    local assembler = CompositionAssembler(registry:seal())
+    local result = assembler:assemble(SlotWrap(SlotSpec({ id = 'root', allow = { 'set' }, default_op = 'set' })))
+    F.eq(#result.children, 2, 'illegal direct child removed and sibling kept')
+    F.eq(#result.children[1].children, 0, 'illegal builder child removed locally')
+    result.children[2].on_click()
+    F.eq(clicks, 1, 'independent extension button remains interactive')
+    F.eq(runs, 1, 'builder executes once')
+    F.eq(#assembler.diagnostics, 2, 'both invalid child paths diagnosed')
+    for _, diagnostic in ipairs(assembler.diagnostics) do
+        F.eq(diagnostic.scope_id, 'owner', 'extension attribution')
+        local path = assert(diagnostic.path)
+        F.ok(path:find('1', 1, true) or path:find('2', 1, true), 'child path included')
     end
 end)
 

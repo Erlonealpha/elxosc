@@ -744,6 +744,20 @@ F.test('invalid registrations leave room for a correction; manifest values are c
     F.ok(not define:register('a', 'x = 1', '{"version":null}'), 'JSON null is not an omitted version')
     F.ok(not define:register('a', 'x = 1', '{"requires":null}'), 'null is not an empty dependency map')
     F.ok(not define:register('a', 'x = 1', '{"provides":{"modules":null}}'), 'null exports rejected')
+    F.ok(not define:register('fixed-provides', 'x = 1', '{"provides":[]}'), 'empty provides array rejected')
+    F.ok(not define:register('fixed-provides', 'x = 1', '{"provides":{}}'), 'empty provides object rejected')
+    F.ok(
+        not define:register('unsafe-major', 'x = 1', '{"provides":{"modules":{"api":9007199254740993}}}'),
+        'unsafe JSON major rejected'
+    )
+    F.ok(
+        define:register('fixed-provides', "mod('api', {})", '{"provides":{"modules":["api"]}}'),
+        'corrected declaration accepted after invalid empty containers'
+    )
+    F.ok(
+        define:register('empty-module-list', 'x = true', '{"provides":{"modules":[]}}'),
+        'empty module list is a valid declared interface set'
+    )
     F.ok(not define:register('a', 'x = 1', '{} trailing'), 'trailing data rejected')
     F.ok(define:register('b', 'x = 3', '{"name":"null"}'), 'literal null string is a valid name')
     F.ok(define:register('c', 'x = 4', '{}'), 'empty object is a valid manifest')
@@ -759,6 +773,7 @@ F.test('invalid registrations leave room for a correction; manifest values are c
     F.eq(define.session:env_for('a').x, 2, 'corrected payload ran')
     F.eq(define.session:env_for('b').x, 3, 'string metadata accepted')
     F.eq(define.session:env_for('c').x, 4, 'missing fields accepted')
+    F.ok(define.session:available('ext.fixed-provides.api'), 'corrected declaration publishes its module')
     F.eq(define.session:declared('dupe').name, 'B', 'last decoded key wins')
     F.eq(define.session:declared('reverse').name, 'A', 'duplicate keys depend on input order')
 end)

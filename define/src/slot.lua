@@ -430,7 +430,7 @@ function ContributionRegistry:add(slot_id, widget, opts, scope_id, targets)
         raise(std.ValueError('bind priority must be finite'))
     end
     ---@type SlotOperation?
-    local operation = opts and opts.op or nil
+    local operation = opts and opts.op
     if operation ~= nil and operation ~= 'replace' and operation ~= 'set' and operation ~= 'append' then
         raise(std.ValueError(string.format("unknown Slot operation '%s'", tostring(operation))))
     end
@@ -557,15 +557,16 @@ end
 ---@field contribution Contribution
 
 ---@class define.CompositionAssembler: std.object
----@field contributions         Contribution[]
----@field diagnostics           _CompositionAssemblerDiagnostic[]
----@field on_warning            fun(diagnostic: _CompositionAssemblerDiagnostic)?
----@field _used                 table<Contribution, true>
----@field private _session      DefineSession?
----@field private _selected     boolean
----@field private _destinations table<Contribution, SlotWrap>
----@field private _plans        table<SlotWrap, _SlotPlan>
----@field private _active       table<Widget, boolean>
+---@field contributions           Contribution[]
+---@field diagnostics             _CompositionAssemblerDiagnostic[]
+---@field on_warning              fun(diagnostic: _CompositionAssemblerDiagnostic)?
+---@field _used                   table<Contribution, true>
+---@field private _session        DefineSession?
+---@field private _selected       boolean
+---@field private _prevalidated   table<Contribution, { spec: SlotSpec, opts: SpecOptions }>
+---@field private _destinations   table<Contribution, SlotWrap>
+---@field private _plans          table<SlotWrap, _SlotPlan>
+---@field private _active         table<Widget, boolean>
 ---@overload fun(
 ---     contributions: Contribution[]?,
 ---     options: AssemblyOptions?
@@ -649,6 +650,7 @@ function CompositionAssembler:__init(contributions, options)
     self._session = options.session
     self._selected = false
     self._destinations = {}
+    self._prevalidated = {}
     self._plans = {}
     self._active = {}
     self._used = {}
@@ -704,6 +706,66 @@ local function excluded(session, target, site)
     end
 end
 
+---@param spec         SlotSpec
+---@param contribution Contribution
+---@return SpecOptions? options
+---@return string? reason
+function CompositionAssembler:_prepare_options(spec, contribution)
+    local opts = merge_options(spec.default_opts, contribution.opts)
+    opts.op = nil
+    local append = contribution.op == 'append' or (contribution.op == nil and spec.default_op == 'append')
+    if append and contribution.opts.key ~= nil then
+        return nil, 'callers cannot set append identity/key'
+    end
+    if opts.priority ~= nil and (type(opts.priority) ~= 'number' or not (math.abs(opts.priority) < math.huge)) then
+        return nil, 'append priority must be numeric'
+    end
+    local name = contribution.opts.name
+    if spec.require_name and not name then
+        return nil, 'named contribution required'
+    end
+    if append and opts.group ~= nil then
+        local found = false
+        for _, group in ipairs(spec.groups) do
+            if group == opts.group then
+                found = true
+                break
+            end
+        end
+        if not found then
+            return nil, 'unknown append group: ' .. tostring(opts.group)
+        end
+    end
+    local position = opts.pos
+    if append and position ~= nil and position ~= 'first' and position ~= 'last' then
+        if type(position) ~= 'table' then
+            return nil, 'expected first, last, before or after'
+        end
+        local anchor = position.before or position.after
+        local count = 0
+        for key in pairs(position) do
+            count = count + 1
+            if key ~= 'before' and key ~= 'after' then
+                return nil, 'expected first, last, before or after'
+            end
+        end
+        if count ~= 1 or type(anchor) ~= 'string' or anchor == '' or anchor:find('%c') then
+            return nil, 'expected first, last, before or after'
+        end
+    end
+    if opts.extra ~= nil and type(opts.extra) ~= 'table' then
+        return nil, 'expected a table of slot-specific options'
+    end
+    if spec.normalize_options then
+        local ok, extra = pcall(spec.normalize_options, copy_value(opts.extra or {}))
+        if not ok or type(extra) ~= 'table' then
+            return nil, 'invalid slot-specific options'
+        end
+        opts.extra = copy_value(extra)
+    end
+    return opts
+end
+
 ---@private
 ---@param session DefineSession
 ---@param sites   table<string, TargetSite>
@@ -722,14 +784,20 @@ function CompositionAssembler:_select(session, sites, entry)
             self:_warn(target.slot, 'target does not allow append', entry)
             return nil
         else
+            local options, option_reason = self:_prepare_options(site.spec, entry)
+            if not options then
+                self:_warn(target.slot, option_reason or 'invalid binding options', entry, site.path)
+                return nil
+            end
             local ok, widget = pcall(builder_mod.call_factory, target, session, entry.scope_id)
             if not ok then
                 self:_warn(target.slot, 'factory failed: ' .. tostring(widget), entry)
                 return nil
             end
             local selected = Contribution(
-                target.slot, widget, 'append', entry.opts, entry.scope_id, entry.sequence, entry.scope_sequence
+                target.slot, widget, 'append', options, entry.scope_id, entry.sequence, entry.scope_sequence
             )
+            self._prevalidated[selected] = { spec = site.spec, opts = options }
             if site.wrap then
                 self._destinations[selected] = site.wrap
             end
@@ -779,33 +847,19 @@ function CompositionAssembler:_normalize(spec, contribution)
         self:_warn(spec.id, string.format("operation '%s' is not allowed", operation), contribution)
         return nil
     end
-    if operation == 'append' and contribution.opts.key ~= nil then
-        self:_warn(spec.id, 'callers cannot set append identity/key', contribution)
-        return nil
-    end
-    local opts = merge_options(spec.default_opts, contribution.opts)
-    opts.op = nil
-    if opts.priority ~= nil and (type(opts.priority) ~= 'number' or not (math.abs(opts.priority) < math.huge)) then
-        self:_warn(spec.id, 'append priority must be numeric', contribution)
-        return nil
-    end
-    local name = contribution.opts.name
-    if spec.require_name and not name then
-        self:_warn(spec.id, 'named contribution required', contribution)
-        return nil
-    end
-    if opts.extra ~= nil and type(opts.extra) ~= 'table' then
-        self:_warn(spec.id, 'expected a table of slot-specific options', contribution)
-        return nil
-    end
-    if spec.normalize_options then
-        local ok, extra = pcall(spec.normalize_options, copy_value(opts.extra or {}))
-        if not ok or type(extra) ~= 'table' then
-            self:_warn(spec.id, 'invalid slot-specific options', contribution)
+    local prepared = self._prevalidated[contribution]
+    local opts
+    if prepared and prepared.spec == spec then
+        opts = copy_table(prepared.opts)
+    else
+        local reason
+        opts, reason = self:_prepare_options(spec, contribution)
+        if not opts then
+            self:_warn(spec.id, reason or 'invalid binding options', contribution)
             return nil
         end
-        opts.extra = copy_value(extra)
     end
+    local name = contribution.opts.name
     if spec.validate ~= nil then
         local ok, result = pcall(spec.validate, widget, copy_table(opts), contribution:copy())
         if not ok or result == false or type(result) == 'string' then
@@ -813,7 +867,14 @@ function CompositionAssembler:_normalize(spec, contribution)
             return nil
         end
     end
-    return { contribution = contribution, widget = widget, operation = operation, opts = opts, local_name = name }
+    local result = {
+        contribution = contribution,
+        widget = widget,
+        operation = operation,
+        opts = opts,
+        local_name = name
+    }
+    return result --[[@as _CompositionAssemblerContribution]]
 end
 
 ---@class define._SlotPlan
@@ -875,6 +936,10 @@ local function silent() end
 ---@param owner?    string
 ---@param unstable? string
 function CompositionAssembler:_discover(widget, scan, path, owner, unstable)
+    if not std.isinstance(widget, Widget) then
+        self:_warn('<tree>', 'non-Widget child at ' .. path, nil, path, owner)
+        return
+    end
     if self._active[widget] then
         self:_warn('<tree>', 'containment cycle', nil, path, owner)
         if std.isinstance(widget, SlotWrap) then
@@ -891,7 +956,6 @@ function CompositionAssembler:_discover(widget, scan, path, owner, unstable)
         local spec = widget.spec
         local id = spec.id
         path = path .. '/' .. id
-        local plan = self:_plan(widget)
         local site = scan.sites[id]
         local declared_owner = modules_mod.split_name(id)
         if owner ~= declared_owner or (not owner and id:match('^ext%.')) then
@@ -900,14 +964,9 @@ function CompositionAssembler:_discover(widget, scan, path, owner, unstable)
             site.excluded = 'duplicate mount: ' .. tostring(site.path) .. ' and ' .. path
             self:_warn(id, site.excluded, nil, path, owner)
         else
-            scan.sites[id] = {
-                spec = spec,
-                wrap = widget,
-                owner = owner,
-                path = path,
-                excluded = unstable or (plan.winner and 'append superseded by ' .. plan.winner.operation)
-            }
+            scan.sites[id] = { spec = spec, wrap = widget, owner = owner, path = path, excluded = unstable }
         end
+        local plan = self:_plan(widget)
         if not spec.forwards_children then
             unstable = unstable or 'dynamic ancestor: ' .. id
         end
@@ -1008,6 +1067,10 @@ end
 ---@return Widget?
 function CompositionAssembler:_assemble_widget(widget, path, origins, owner)
     if not std.isinstance(widget, Widget) then
+        if owner then
+            self:_warn('<tree>', 'non-Widget child at ' .. path, nil, path, owner)
+            return nil
+        end
         raise(std.TypeError('non-Widget child at ' .. path))
     end
     owner = origins[widget] or owner
@@ -1070,6 +1133,9 @@ function CompositionAssembler:assemble(root)
         raise(std.TypeError('CompositionAssembler.root must be a Widget'))
     end
     self._used, self._plans, self._active = {}, {}, {}
+    if not self._selected then
+        self._prevalidated = {}
+    end
     if not self._selected then
         self.diagnostics = {}
         if self._session then

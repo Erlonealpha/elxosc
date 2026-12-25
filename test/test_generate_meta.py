@@ -28,3 +28,13 @@ class ScopedHints(unittest.TestCase):
             with patch.object(Path, 'read_text', return_value=json.dumps(payload)):
                 with self.assertRaises(ValueError):
                     meta.merge_declarations({'player': 'package'}, ['input'])
+
+    def test_render_preserves_scoped_package_literals_and_third_party_types(self):
+        output = meta.render({
+            'ext.elxosc.labels': 'myelxosc.Models',
+            'ext.test.tools': 'myelxosc.Models'
+        })
+        self.assertIn("---@overload fun(name: 'ext.elxosc.labels'): meta.ext_656c786f7363_6c6162656c73", output)
+        self.assertIn("---@overload fun(name: 'ext.test.tools'): meta.ext_74657374_746f6f6c73", output)
+        self.assertIn("---@field ['ext.elxosc.labels'] meta.ext_656c786f7363_6c6162656c73", output)
+        self.assertIn('---@alias meta.ext_656c786f7363_6c6162656c73 myelxosc.Models', output)

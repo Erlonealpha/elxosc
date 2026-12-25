@@ -607,6 +607,7 @@ F.test('declarations validate before reserving a scope and normalize equivalent 
         { provides = { modules = { 'host.child' } } },
         { provides = { slots = { 'ext.bad' } } },
         { provides = { slots = { x = -1 } } },
+        { provides = {} },
         { provides = { modules = { 'x', 'x' } } },
         { provides = { modules = { x = 1.5 } } },
         { provides = { extra = {} } },
@@ -699,11 +700,46 @@ F.test('required failures stop only their dependents and distinguish cycles from
     end)
     F.eq(table.concat(runs, ','), 'free,later,last', 'only independent chain executed')
     F.eq(results.downstream, false, 'blocked scope completed as failed')
-    F.ok(assert(session:failure_reason('a')):find('required cycle: a -> b -> a', 1, true), 'specific cycle path')
+    F.ok(assert(session:failure_reason('a')):find('required cycle members: a, b', 1, true), 'cycle members identified')
     F.eq(session:failure_reason('b'), session:failure_reason('a'), 'both members reported')
     F.ok(assert(session:failure_reason('downstream')):find('blocked by a'), 'blocked path outside cycle')
     F.ok(assert(session:failure_reason('bad')):find('version mismatch'), 'incompatible major')
     F.ok(assert(session:failure_reason('absent')):find('ext.missing.api', 1, true), 'missing capability identified')
+end)
+
+F.test('overlapping required cycles mark every cycle member and only block downstream scopes', function ()
+    local runs = {}
+    local session = DefineSession({ builtins = { runs = runs } })
+    local function add(scope, requires)
+        session:register(scope, "runs[#runs + 1] = '" .. scope .. "'; mod('api', {})", {
+            provides = { modules = { 'api' } },
+            requires = requires
+        })
+    end
+    add('downstream', { ['ext.b.api'] = 1 })
+    add('a', { ['ext.b.api'] = 1, ['ext.c.api'] = 1 })
+    add('b', { ['ext.a.api'] = 1 })
+    add('c', { ['ext.a.api'] = 1 })
+    add('independent', {})
+    session:finish_registration(function () end)
+    F.eq(table.concat(runs, ','), 'independent', 'only independent scope initializes')
+    for _, scope in ipairs({ 'a', 'b', 'c' }) do
+        F.ok(
+            assert(session:failure_reason(scope)):find('required cycle members: a, b, c', 1, true),
+            'overlapping cycle member identified: ' .. scope
+        )
+    end
+    F.ok(
+        assert(session:failure_reason('downstream')):find('blocked by b', 1, true),
+        'downstream scope is blocked rather than marked cyclic'
+    )
+end)
+
+F.test('major versions stay within the exact positive integer range', function ()
+    local dependencies = require('define.src.dependencies')
+    F.ok(dependencies.valid_major(9007199254740991), 'largest safe integer accepted')
+    F.ok(not dependencies.valid_major(9007199254740992), 'first unsafe integer rejected')
+    F.ok(not dependencies.valid_major(9007199254740993), 'rounded unsafe integer rejected')
 end)
 
 F.test('optional peers are visible only after initialization and lookup never invokes a loader', function ()

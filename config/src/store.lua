@@ -423,6 +423,8 @@ end
 function ConfigStore:_validate_storage_routing(transaction)
     ---@type table<string, table<string, string>>
     local seen_by_mount = {}
+    ---@type table<string, table<string, string>>
+    local readable_by_mount = {}
     local allowed = {}
     if transaction then
         for index = transaction.storage_mark + 1, #self._storage_order do
@@ -463,6 +465,29 @@ function ConfigStore:_validate_storage_routing(transaction)
                 )
             end
             seen[persisted_key] = item.key
+            local readable = readable_by_mount[mount.id]
+            if readable == nil then
+                readable = {}
+                readable_by_mount[mount.id] = readable
+            end
+            local function claim(raw_key)
+                local previous = readable[raw_key]
+                if previous ~= nil and previous ~= item.key then
+                    raise(
+                        std.ValueError(
+                            format(
+                                "config storage '%s' raw key '%s' resolves to both '%s' and '%s'", mount.id, raw_key,
+                                previous, item.key
+                            )
+                        )
+                    )
+                end
+                readable[raw_key] = item.key
+            end
+            claim(persisted_key)
+            for _, alias in ipairs(item:get_aliases()) do
+                claim(alias)
+            end
         end
     end
 end

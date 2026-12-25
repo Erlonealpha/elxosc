@@ -57,6 +57,36 @@ def extension_alias(name):
     return f'meta.{prefix}_{unquote_to_bytes(scope).hex()}_{unquote_to_bytes(local).hex()}'
 
 
+def local_annotation(line):
+    """Shorten elxosc type references without changing literal package names."""
+    output = []
+    index = 0
+    quote = None
+    escaped = False
+    while index < len(line):
+        char = line[index]
+        if quote:
+            output.append(char)
+            if escaped:
+                escaped = False
+            elif char == '\\':
+                escaped = True
+            elif char == quote:
+                quote = None
+            index += 1
+        elif char in ('"', "'"):
+            quote = char
+            output.append(char)
+            index += 1
+        elif line.startswith('elxosc.', index) and (index == 0 or not (line[index - 1].isalnum()
+                                                                         or line[index - 1] == '_')):
+            index += len('elxosc.')
+        else:
+            output.append(char)
+            index += 1
+    return ''.join(output)
+
+
 def merge_declarations(packages, paths):
     merged = dict(packages)
     for path in paths:
@@ -157,7 +187,7 @@ def render(packages, root=ROOT):
             if doc is None:
                 raise ValueError(f'define/src/dsl.lua: missing factory signature for {name}')
             lines += [doc.group(1).rstrip(), f'function Builtins.{name}(name, parent)', 'end', '']
-    return '\n'.join(line.replace('elxosc.', '') if line.startswith('---@')
+    return '\n'.join(local_annotation(line) if line.startswith('---@')
                      and not line.startswith(('---@namespace ', '---@using '))
                      else line for line in lines).rstrip() + '\n'
 
