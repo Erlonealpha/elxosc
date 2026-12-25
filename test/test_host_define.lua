@@ -584,7 +584,7 @@ F.test('legacy messages defer execution and assembly to the deadline', function 
     define:close()
     F.eq(define:is_sealed(), true, 'sealed')
     F.eq(sealed, 1, 'on_sealed fired')
-    local assembled = define:assemble(scaffold(Text('x')))
+    local assembled = assert((define:assemble(scaffold(Text('x')))))
     local owner = mount(assembled)
     F.eq(owner.root:children()[1].paragraph.text, 'hi', 'the bind landed')
 end)
@@ -762,6 +762,34 @@ F.test('failed payloads dispose host subscriptions created during staging', func
     F.eq(fake.commands[2][5], 'failed', 'terminal failure available to late queries')
     F.eq(#fake.unobserved, 1, 'staged property observer is rolled back')
     F.ok(define.session:env_for('scope_a').subscription == nil, 'failed payload does not publish the subscription')
+end)
+
+F.test('failed application assembly leaves the mounted default root usable and never retries', function ()
+    for _, fail in ipairs({ true, false }) do
+        reset_fake()
+        local define = MpDefine()
+        define:listen()
+        define:close()
+        local owner, binding = mount(Column({ children = { Text('default') } }))
+        local description = SlotWrap(SlotSpec({
+                id = 'app',
+                builder = function ()
+                    if fail then
+                        error('application failure')
+                    end
+                end
+            }))
+        local result, diagnostics = define:assemble(description)
+        if result then
+            binding:set_root_widget(result)
+        end
+        F.eq(result, nil, 'host reports failure')
+        F.eq(diagnostics[1].level, 'error', 'application diagnostic')
+        F.eq(owner.root:children()[1].paragraph.text, 'default', 'default tree still attached')
+        F.raises(function () define:assemble(description) end, 'already', 'one assembly attempt')
+        binding:dispose()
+        define:shutdown()
+    end
 end)
 
 F.test('Define shutdown finishes remaining cleanup when a disposer throws', function ()

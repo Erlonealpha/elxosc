@@ -116,7 +116,10 @@ local function remount()
     if #define.translations > 0 then
         app.languages = player_localizations.with_extensions(app.languages, define.translations)
     end
-    app:set_root_widget(define:assemble(main_layout.build_app_description()))
+    local root = define:assemble(main_layout.build_app_description())
+    if root then
+        app:set_root_widget(root)
+    end
 end
 
 define.on_sealed = remount

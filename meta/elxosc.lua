@@ -181,6 +181,7 @@
 ---@field ['define.dependencies'] mod.define.src.dependencies
 ---@field ['define.dsl'] mod.define.src.dsl
 ---@field ['define.modules'] mod.define.src.modules
+---@field ['define.order'] mod.define.src.order
 ---@field ['define.sandbox'] mod.define.src.sandbox
 ---@field ['define.session'] mod.define.src.session
 ---@field ['define.slot'] mod.define.src.slot
@@ -374,6 +375,7 @@ local Builtins = {}
 ---@overload fun(name: 'define.dependencies'): mod.define.src.dependencies
 ---@overload fun(name: 'define.dsl'): mod.define.src.dsl
 ---@overload fun(name: 'define.modules'): mod.define.src.modules
+---@overload fun(name: 'define.order'): mod.define.src.order
 ---@overload fun(name: 'define.sandbox'): mod.define.src.sandbox
 ---@overload fun(name: 'define.session'): mod.define.src.session
 ---@overload fun(name: 'define.slot'): mod.define.src.slot

@@ -35,7 +35,7 @@ local function mount_demo()
     define.session:define_start()
     define.session:define('elxosc-demo', demo_mod.define_source)
     define:close()
-    local root = define:assemble(main_layout.build_app_description())
+    local root = assert((define:assemble(main_layout.build_app_description())))
     local app = App(root, {
         player_store = require('player.src.context').PlayerStore({ duration = 100, idle_active = false })
     })

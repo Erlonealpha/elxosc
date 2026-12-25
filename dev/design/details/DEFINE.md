@@ -53,10 +53,11 @@ Widget 描述更新同一 App 的根。Binding 管挂载、更新与卸载。Def
 - `replace` 取最后一个有效贡献，并解析替换内容中的 SlotSpec。
 - `set` 保留 Slot host 的组合边界，由首个有效贡献生效，后来者记录诊断。
 - `append` 先按数值 priority 从高到低处理，默认值为 0，同值按登记顺序处理。
-  `first`、`last`、`before`、`after` 决定实际插入位置。SlotSpec 可限制数量并决定 identity。
+  `first`、`last`、`before`、`after` 决定实际插入位置。同锚点连续 after 时后处理项更靠近锚点。
 
-贡献、opts 和默认值在收集或组装时复制。组装器根据 SlotSpec、`opts.name` 或
-scope 内序号生成 append identity。调用方设置 `opts.key` 会被拒绝，Widget 自身的 key
+贡献、opts 和默认值在收集或组装时复制。具名贡献按 `ext.<scope>.<local>` 编码，同 Scope
+跨位置不可重名。旧 `SlotSpec.identity` 回调改为登记时传 `name`。`pos = { after = 'ext.a.x' }` 只认组内完整 ID 或显式内置锚点；匿名追加项
+和未命名默认项不可作锚点。调用方设置 `opts.key` 会被拒绝，Widget 自身的 key
 保留。非法、未知或最终无法解析的贡献被忽略。诊断记录 Slot 和原因，有对应贡献时也记录
 scope 和登记顺序。
 Define 不提供运行时解绑、scope shutdown、通用根重建或已挂载树回滚。
@@ -144,14 +145,25 @@ mp.commandv('script-message-to', 'elxosc', 'define_status', scope)
 工厂内 `context:try_import(name)` 可按本地名读取本 Scope 后来发布的模块，或按全名读取
 已声明的外部依赖。上下文在工厂返回后失效，运行时回调应捕获查询结果。
 
-## 后续组合约束
+## 公开位置与局部失败
 
-- 先隔离候选写入和通知，预检完整持久化路由、承诺导出和消息归属，再允许依赖方导入。
-  缺失存储的候选不能提交，重试耗尽时只阻塞必需消费者。旧消息句柄不能注销新处理器。
-- 持久贡献名 `ext.<scope>.<local>` 两段分别保留 ASCII 字母数字、下划线和连字符，其他
-  UTF-8 字节按 `%HH` 大写转义。与内置锚点和用户的 `user.` 空间隔离。
-- 每个目标的 Slot 主版本缺省为 1。若限额或其他延迟贡献可能改变提供者的祖先入选，
-  在执行工厂前排除该路径。只构建一个目标；扩展 builder 失败局部降级，移除空包装。
+提供方用 `provides.slots` 声明本地名和主版本，再在自己的入选 Widget 中放置完整同名的
+`SlotWrap`。发现阶段只检查静态子节点和普通贡献的入选结果，不调用 builder 或工厂。
+受限额、待定相对位置或动态 builder 影响的祖先路径排除在回退之外。自定义 builder 只在
+`forwards_children = true` 时承诺保留入选子项。由 builder 生成的新位置只做普通组合，
+延迟工厂生成的叶子不再提供本轮公开位置。重复挂载、归属冲突和包含环均诊断。
+
+`SlotSpec` 的 `groups` 是有序组名数组，省略 `default_group` 取首组。`anchors` 为默认
+Widget 下标到内置名称的映射，避开 `ext.` 和 `user.`。`require_name` 要求具名，
+`normalize_options` 只接收并返回专用选项 `extra` 的副本，`validate` 检查控件和选项。
+各组独立排序，拼接后执行 `append_limit`。`entry_builder(entries, opts)` 替代追加 builder，
+用 `entries.count` 和 `entries[i]` 读取只读条目（`id, scope_id, name, sequence, priority,
+pos, group, opts, widget`）。普通 builder 收到同序 Widget 数组。隐藏或移动由消费方在
+此后按完整 ID 处理，不会触发另一次目标选择。
+
+扩展 builder 异常或结果非法只移除对应分支。合法空返回同样清空可选字段、压紧数组；
+必需子项在 SlotSpec 指定 `empty_widget` 替代物。应用 builder 失败、根为空或仍有 SlotWrap
+时宿主报告失败并保留已挂载根。
 
 ## 宿主包与订阅
 

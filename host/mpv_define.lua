@@ -865,7 +865,7 @@ end
 
 --- Assemble the sealed Define contributions into a fresh Widget description.
 ---@param root Widget
----@return Widget
+---@return Widget?
 ---@return table[] diagnostics
 function MpDefine:assemble(root)
     if not self:is_sealed() then
@@ -874,16 +874,27 @@ function MpDefine:assemble(root)
     if self._assembled then
         raise(std.RuntimeError('Define contributions have already been assembled'))
     end
+    self._assembled = true
     local assembler = CompositionAssembler(self.session:contribution_snapshot(), {
+        session = self.session,
         on_warning = function (diagnostic)
             mp.msg.warn(
-                string.format("elxosc: slot '%s': %s", tostring(diagnostic.slot_id), tostring(diagnostic.message))
+                string.format(
+                    "elxosc: slot '%s' [%s, %s] %s: %s", diagnostic.slot_id, diagnostic.scope_id or 'app',
+                    diagnostic.name or '-', diagnostic.path or '', diagnostic.message
+                )
             )
         end
     })
-    local assembled, diagnostics = assembler:assemble(root)
-    self._assembled = true
-    return assembled, diagnostics
+    local ok, assembled = pcall(assembler.assemble, assembler, root)
+    if not ok then
+        local message = 'application assembly failed: ' .. tostring(assembled)
+        mp.msg.error('elxosc: ' .. message)
+        local diagnostics = assembler.diagnostics
+        diagnostics[#diagnostics + 1] = { level = 'error', slot_id = '<root>', message = message }
+        return nil, diagnostics
+    end
+    return assembled, assembler.diagnostics
 end
 
 M.MpDefine = MpDefine

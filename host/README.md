@@ -92,6 +92,8 @@ for an explicit refresh or repeated shutdown cleanup retry. Further refreshes us
 estimates until that removal succeeds, keeping hidden ID ownership bounded. Presenter IDs stay separate.
 
 `MpDefine` owns facade subscriptions and `main.lua` owns the initialization timer.
+Assembly checks the selected tree against the sealed session. A failed application
+builder leaves the mounted default root in place.
 The compatibility start/end messages cannot shorten the shared window. Senders
 use the [readiness query](../dev/design/details/DEFINE.md#发送方就绪) before sending one-shot events.
 Send to the returned `elxosc-ext-` address. Outbound `mp.emit` events use `elxosc-event-`;

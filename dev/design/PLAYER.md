@@ -35,6 +35,8 @@ Main 通过播放器外壳组合标题、窗口控制、媒体信息、时间线
 | `player.controls.extension_popup` | `append` | 底部右侧通用快捷扩展弹出栏条目 |
 
 使用默认位置和优先级时，按钮按登记顺序追加。默认应用启动时挂载，封存后的贡献先组装再更新根。
+三个追加位置的主版本均为 1，可作为延迟目标。扩展位置随父内容入选，父内容被替换时可回退
+到快捷弹出栏。应用组装失败保留默认根。[位置规则](details/DEFINE.md#公开位置与局部失败)
 右侧控制区由右至左排列为 `fullscreen → loop → ontop → settings → right_controls → info → screenshot → download`；
 当 `player.controls.extension_popup` 非空时，`PlayerExtensionPopup` 触发按钮挂载于 `right_controls` 最右侧
 （紧邻 `settings`），默认采用纵向弹出框形态（可控 `min_width`/`max_width`/`max_height`/`cross_alignment`、按子行自然宽度收缩对齐、与 `PlayerTheme` 联动的通用 `PlayerExtensionPopupRow` 行单元）、短延时 Hover 弹出与轻量动画（通过 `player.controls.extension_popup_*` 配置可调），

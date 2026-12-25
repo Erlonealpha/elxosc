@@ -50,7 +50,8 @@ the same classes as `player.src.*`; internal State and assembly helpers stay in 
 - `src/composition.lua`: the five initialization Slot IDs (`app.extension`,
   `app.window_layer`, `player.controls.left`, `player.controls.right`,
   `player.controls.extension_popup`) and append ordering.
-  Only initialization composition depends on Define's Slot primitives.
+  All three append slots accept deferred targets at major 1. Initialization
+  composition resolves them before the runtime tree is mounted.
 - `src/timeline.lua`, `src/render/timeline.lua`: media Slider/RenderSlider
   specializations for chapters, cache ranges and seeking; generic numeric/dirty/
   capture behavior is inherited from the framework.

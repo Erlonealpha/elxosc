@@ -159,6 +159,8 @@ Define dependency cases compare registration, initialization and binding order;
 they cover missing exports, failed providers, cycles, versions and optional peers.
 Deferred binding tests check local publication order, target and module versions,
 unstable paths, option snapshots, expired contexts and single factory invocation.
+Composition cases cover real player slots, rejected ancestors, grouped stable IDs,
+duplicate and cyclic locations, empty child removal and branch-local failures.
 
 `test/real_host/` starts a **real** mpv.net/mpv process in a temporary, empty
 `--config-dir` and queries its JSON IPC endpoint. It stages and loads the elxosc

@@ -22,6 +22,8 @@ by their [qualified names](../dev/design/details/DEFINE.md#导入与发布).
 - `src/dsl.lua`, `src/bind.lua`: class factories and initialization bind facade.
   Direct and [deferred bindings](../dev/design/details/DEFINE.md#延迟绑定) share registration order.
 - `src/slot.lua`: SlotSpec/Wrap, contributions and fresh CompositionAssembler output.
+- `src/order.lua`: grouped append order, named anchors and read-only entry views.
+  [Public locations and failure boundaries](../dev/design/details/DEFINE.md#公开位置与局部失败).
 - `src/builder.lua`: SlotBuilder/call_slot, reusing framework callback/result validation.
 
 Registration compiles candidates without running them. At the common deadline,

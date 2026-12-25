@@ -17,6 +17,7 @@ local dataclass = require 'elxlibs.dataclass'
 local widget_mod = require 'src.widgets.framework'
 local builder_mod = require 'define.src.builder'
 local modules_mod = require 'define.src.modules'
+local order = require 'define.src.order'
 local framework_builder_mod = require 'src.widgets.builder'
 
 local type = type
@@ -29,7 +30,8 @@ local next = next
 local table = table
 local tostring = tostring
 local pcall = pcall
-local setmetatable = debug.setmetatable
+local setmetatable = setmetatable
+local set_raw_metatable = debug.setmetatable
 local getmetatable = debug.getmetatable
 local Widget = widget_mod.Widget
 local StatelessWidget = widget_mod.StatelessWidget
@@ -66,6 +68,8 @@ local function is_operation(value)
 end
 
 ---@class define.SpecOptions
+---@field group?   string
+---@field extra?   table
 ---@field op       SlotOperation?
 ---@field pos      SlotPosition?
 ---@field priority number?
@@ -74,26 +78,40 @@ end
 ---@field [string] any
 
 ---@class define.SlotSpecOptions
----@field id            string
----@field allow         SlotOperation[] | table<SlotOperation, boolean>?
----@field default_op    SlotOperation?
----@field default_opts  SpecOptions?
----@field default_value Widget | Widget[]?
----@field builder?      SlotBuilder
----@field append_limit  integer?
----@field identity?     fun(opts: SpecOptions, contribution: Contribution): string?
----@field validate?     fun(value: Widget, opts: SpecOptions, contribution: Contribution): boolean | string
+---@field groups?            string[]
+---@field default_group?     string
+---@field anchors?           table<integer, string>
+---@field require_name?      boolean
+---@field forwards_children? boolean
+---@field empty_widget?      Widget
+---@field entry_builder?     fun(entries: SlotEntries, opts: SpecOptions): Widget?
+---@field normalize_options? fun(extra: table): table
+---@field id                 string
+---@field allow              SlotOperation[] | table<SlotOperation, boolean>?
+---@field default_op         SlotOperation?
+---@field default_opts       SpecOptions?
+---@field default_value      Widget | Widget[]?
+---@field builder?           SlotBuilder
+---@field append_limit       integer?
+---@field validate?          fun(value: Widget, opts: SpecOptions, contribution: Contribution): boolean | string
 
 ---@class define.SlotSpec: std.object
----@field id            string
----@field allow         table<SlotOperation, true>
----@field default_op    SlotOperation?
----@field default_opts  SpecOptions
----@field default_value Widget | Widget[]?
----@field builder       SlotBuilder
----@field append_limit  integer?
----@field identity      fun(opts: SpecOptions, contribution: Contribution): string?
----@field validate?     fun(value: Widget, opts: SpecOptions, contribution: Contribution): boolean | string
+---@field groups             string[]
+---@field default_group      string
+---@field anchors            table<integer, string>
+---@field require_name       boolean
+---@field forwards_children  boolean
+---@field empty_widget?      Widget
+---@field entry_builder?     fun(entries: SlotEntries, opts: SpecOptions): Widget?
+---@field normalize_options? fun(extra: table): table
+---@field id                 string
+---@field allow              table<SlotOperation, true>
+---@field default_op         SlotOperation?
+---@field default_opts       SpecOptions
+---@field default_value      Widget | Widget[]?
+---@field builder            SlotBuilder
+---@field append_limit       integer?
+---@field validate?          fun(value: Widget, opts: SpecOptions, contribution: Contribution): boolean | string
 ---@overload fun(options: SlotSpecOptions): self
 local SlotSpec = std.class.new('SlotSpec')
 
@@ -161,6 +179,26 @@ function SlotSpec:__init(options)
         raise(std.ValueError(string.format("unknown Slot operation '%s'", tostring(options.default_op))))
     end
     self.allow = normalize_allow(options.allow, options.default_op)
+    if options.entry_builder ~= nil then
+        framework_builder_mod.validate_callback(options.entry_builder, 'SlotSpec.entry_builder')
+        if options.builder or not self.allow.append or self.allow.set or self.allow.replace then
+            raise(std.ValueError('entry_builder requires an append-only Slot without builder'))
+        end
+    end
+    for _, key in ipairs({ 'validate', 'normalize_options' }) do
+        if options[key] ~= nil then
+            framework_builder_mod.validate_callback(options[key], 'SlotSpec.' .. key)
+        end
+    end
+    if options.empty_widget ~= nil and not std.isinstance(options.empty_widget, Widget) then
+        raise(std.TypeError('SlotSpec.empty_widget must be a Widget'))
+    end
+    self.groups, self.default_group, self.anchors = order.layout(options)
+    self.entry_builder = options.entry_builder
+    self.normalize_options = options.normalize_options
+    self.empty_widget = options.empty_widget
+    self.require_name = options.require_name == true
+    self.forwards_children = options.forwards_children == true or not (options.builder or options.entry_builder)
     self.default_op = options.default_op
     if self.default_op ~= nil and not self.allow[self.default_op] then
         raise(std.ValueError(string.format("SlotSpec.default_op '%s' is not allowed", self.default_op)))
@@ -185,7 +223,9 @@ function SlotSpec:__init(options)
             return value --[[@as Widget?]]
         end
     self.append_limit = options.append_limit
-    self.identity = options.identity
+    if rawget(options, 'identity') ~= nil then
+        raise(std.ValueError('SlotSpec.identity was removed; supply name when binding'))
+    end
     self.validate = options.validate
 end
 
@@ -395,6 +435,14 @@ function ContributionRegistry:add(slot_id, widget, opts, scope_id, targets)
         raise(std.ValueError(string.format("unknown Slot operation '%s'", tostring(operation))))
     end
     local owner = scope_id or '<anonymous>'
+    if opts and opts.name ~= nil then
+        local id = modules_mod.qualify(owner, opts.name)
+        for _, existing in ipairs(self._entries) do
+            if existing.scope_id == owner and existing.opts.name == opts.name then
+                raise(std.ValueError('duplicate contribution: ' .. id))
+            end
+        end
+    end
     local scope_sequence = (self._scope_sequences[owner] or 0) + 1
     local contribution = Contribution(
         slot_id, widget, operation, opts, owner, self._next_sequence + 1, scope_sequence, targets
@@ -482,6 +530,7 @@ function ContributionRegistry:entries_for_scope(scope_id)
 end
 
 ---@class define._CompositionAssemblerDiagnostic
+---@field path?    string
 ---@field level    string
 ---@field slot_id  string
 ---@field message  string
@@ -490,6 +539,8 @@ end
 ---@field name?    string
 
 ---@class define.TargetSite
+---@field path?     string
+---@field wrap?     SlotWrap
 ---@field spec      SlotSpec
 ---@field owner?    string
 ---@field excluded? string
@@ -499,19 +550,22 @@ end
 ---@field on_warning? fun(diagnostic: _CompositionAssemblerDiagnostic)
 
 ---@class define._CompositionAssemblerContribution
+---@field local_name?  string
 ---@field widget       Widget
 ---@field opts         SpecOptions
 ---@field operation    SlotOperation
 ---@field contribution Contribution
----@field identity     string?
 
 ---@class define.CompositionAssembler: std.object
----@field contributions     Contribution[]
----@field diagnostics       _CompositionAssemblerDiagnostic[]
----@field on_warning        fun(diagnostic: _CompositionAssemblerDiagnostic)?
----@field _used             table<Contribution, true>
----@field private _session  DefineSession?
----@field private _selected boolean
+---@field contributions         Contribution[]
+---@field diagnostics           _CompositionAssemblerDiagnostic[]
+---@field on_warning            fun(diagnostic: _CompositionAssemblerDiagnostic)?
+---@field _used                 table<Contribution, true>
+---@field private _session      DefineSession?
+---@field private _selected     boolean
+---@field private _destinations table<Contribution, SlotWrap>
+---@field private _plans        table<SlotWrap, _SlotPlan>
+---@field private _active       table<Widget, boolean>
 ---@overload fun(
 ---     contributions: Contribution[]?,
 ---     options: AssemblyOptions?
@@ -539,39 +593,48 @@ local function widget_copy(widget)
     do
         clone[key] = copy_value(value)
     end
-    setmetatable(clone, getmetatable(widget))
+    set_raw_metatable(clone, getmetatable(widget))
     return clone --[[@as Widget]]
 end
 
-local function widget_array(value)
-    return type(value) == 'table' and not std.isinstance(value, Widget)
-end
+local removed = {}
 
 local function copy_child_value(value, replacements)
-    if replacements[value] ~= nil then
-        return replacements[value]
+    local replacement = replacements[value]
+    if replacement == removed then
+        return nil
+    elseif replacement then
+        return replacement
     end
-    if not widget_array(value) then
+    if type(value) ~= 'table' or std.kindof(value) ~= nil or dataclass.isclass(rawget(value, '__class')) then
         return value
     end
-    local changed = false
-    local copy = {}
-    for key, item in pairs(value) do
-        local replacement = replacements[item]
-        if replacement ~= nil then
-            copy[key] = replacement
-            changed = true
-        else
-            copy[key] = item
+    local length = #value
+    local count = 0
+    for index = 1, length do
+        local child = replacements[value[index]] or value[index]
+        if child ~= removed then
+            count = count + 1
+            value[count] = child
         end
     end
-    return changed and copy or value
+    for index = count + 1, length do
+        value[index] = nil
+    end
+    for key, child in pairs(value) do
+        if replacements[child] == removed then
+            value[key] = nil
+        elseif replacements[child] then
+            value[key] = replacements[child]
+        end
+    end
+    return value
 end
 
 local function merge_options(defaults, supplied)
     local result = copy_table(defaults)
     for key, value in pairs(supplied or {}) do
-        result[key] = value
+        result[key] = copy_value(value)
     end
     return result
 end
@@ -585,18 +648,24 @@ function CompositionAssembler:__init(contributions, options)
     self.on_warning = options.on_warning
     self._session = options.session
     self._selected = false
+    self._destinations = {}
+    self._plans = {}
+    self._active = {}
     self._used = {}
 end
 
 ---@param slot_id      string
 ---@param message      string
 ---@param contribution Contribution?
-function CompositionAssembler:_warn(slot_id, message, contribution)
+---@param path?        string
+---@param owner?       string
+function CompositionAssembler:_warn(slot_id, message, contribution, path, owner)
     local diagnostic = {
         level = 'warning',
         slot_id = slot_id,
         message = message,
-        scope_id = contribution and contribution.scope_id or nil,
+        scope_id = contribution and contribution.scope_id or owner,
+        path = path,
         name = contribution and contribution.opts.name or nil,
         sequence = contribution and contribution.sequence or nil
     } --[[@as _CompositionAssemblerDiagnostic]]
@@ -645,7 +714,10 @@ function CompositionAssembler:_select(session, sites, entry)
         local site = sites[target.slot]
         local reason = excluded(session, target, site)
         if reason then
-            self:_warn(target.slot, reason, entry)
+            self:_warn(target.slot, reason, entry, site and site.path)
+        elseif site and site.spec.require_name and not entry.opts.name then
+            self:_warn(target.slot, 'named contribution required', entry, site.path)
+            return nil
         elseif not site or not site.spec:allows('append') then
             self:_warn(target.slot, 'target does not allow append', entry)
             return nil
@@ -655,9 +727,13 @@ function CompositionAssembler:_select(session, sites, entry)
                 self:_warn(target.slot, 'factory failed: ' .. tostring(widget), entry)
                 return nil
             end
-            return Contribution(
+            local selected = Contribution(
                 target.slot, widget, 'append', entry.opts, entry.scope_id, entry.sequence, entry.scope_sequence
             )
+            if site.wrap then
+                self._destinations[selected] = site.wrap
+            end
+            return selected
         end
     end
 end
@@ -685,18 +761,6 @@ function CompositionAssembler:select_targets(sites)
     self.contributions = resolved
 end
 
----@param spec SlotSpec
-function CompositionAssembler:_matching(spec)
-    local result = {}
-    for _, contribution in ipairs(self.contributions) do
-        if contribution.slot_id == spec.id then
-            result[#result + 1] = contribution
-            self._used[contribution] = true
-        end
-    end
-    return result
-end
-
 ---@param spec         SlotSpec
 ---@param contribution Contribution
 ---@return _CompositionAssemblerContribution?
@@ -721,242 +785,281 @@ function CompositionAssembler:_normalize(spec, contribution)
     end
     local opts = merge_options(spec.default_opts, contribution.opts)
     opts.op = nil
-    if opts.priority ~= nil and type(opts.priority) ~= 'number' then
+    if opts.priority ~= nil and (type(opts.priority) ~= 'number' or not (math.abs(opts.priority) < math.huge)) then
         self:_warn(spec.id, 'append priority must be numeric', contribution)
         return nil
     end
+    local name = contribution.opts.name
+    if spec.require_name and not name then
+        self:_warn(spec.id, 'named contribution required', contribution)
+        return nil
+    end
+    if opts.extra ~= nil and type(opts.extra) ~= 'table' then
+        self:_warn(spec.id, 'expected a table of slot-specific options', contribution)
+        return nil
+    end
+    if spec.normalize_options then
+        local ok, extra = pcall(spec.normalize_options, copy_value(opts.extra or {}))
+        if not ok or type(extra) ~= 'table' then
+            self:_warn(spec.id, 'invalid slot-specific options', contribution)
+            return nil
+        end
+        opts.extra = copy_value(extra)
+    end
     if spec.validate ~= nil then
-        local ok, result = pcall(spec.validate, widget, opts, contribution)
-        if not ok or result == false then
+        local ok, result = pcall(spec.validate, widget, copy_table(opts), contribution:copy())
+        if not ok or result == false or type(result) == 'string' then
             self:_warn(spec.id, type(result) == 'string' and result or 'contribution failed validation', contribution)
             return nil
         end
     end
-    return { contribution = contribution, widget = widget, operation = operation, opts = opts }
+    return { contribution = contribution, widget = widget, operation = operation, opts = opts, local_name = name }
 end
 
----@param items _CompositionAssemblerContribution[]
-local function sort_by_priority(items)
-    table.sort(items, function (left, right)
-        local left_priority = left.opts.priority or 0
-        local right_priority = right.opts.priority or 0
-        if left_priority ~= right_priority then
-            return left_priority > right_priority
-        end
-        return left.contribution.sequence < right.contribution.sequence
-    end)
-end
+---@class define._SlotPlan
+---@field winner?  _CompositionAssemblerContribution
+---@field appends  _CompositionAssemblerContribution[]
+---@field matching Contribution[]
 
----@param spec    SlotSpec
----@param entries _CompositionAssemblerContribution[]
-function CompositionAssembler:_append_value(spec, entries)
-    local items = {}
-    local identities = {}
-    local defaults = spec.default_value
-    if defaults ~= nil and not widget_array(defaults) then
-        self:_warn(spec.id, 'append SlotSpec.default_value must be a Widget array')
-    elseif defaults ~= nil then
-        for index, widget in ipairs(defaults) do
-            if std.isinstance(widget, Widget) then
-                local identity = 'default:' .. tostring(index)
-                items[#items + 1] = { widget = widget, identity = identity, opts = {} }
-                identities[identity] = true
-            else
-                self:_warn(spec.id, 'append SlotSpec.default_value contains a non-Widget')
-            end
-        end
+--- Cache validation and arbitration. Discovery cannot call a Slot builder.
+---@private
+---@param wrap SlotWrap
+---@return _SlotPlan
+function CompositionAssembler:_plan(wrap)
+    local cached = self._plans[wrap]
+    if cached then
+        return cached
     end
-
-    ---@type _CompositionAssemblerContribution[]
-    local pending = {}
-    for _, entry in ipairs(entries) do
-        local item = { widget = entry.widget, opts = entry.opts, contribution = entry.contribution }
-        local identity
-        if spec.identity ~= nil then
-            local ok, result = pcall(spec.identity, entry.opts, entry.contribution)
-            if ok then
-                identity = result
-            end
-        end
-        identity = identity or entry.opts.name
-            or (entry.contribution.scope_id .. ':' .. tostring(entry.contribution.scope_sequence))
-        if type(identity) ~= 'string' or identity == '' then
-            self:_warn(spec.id, 'append contribution has no usable identity', entry.contribution)
-        elseif identities[identity] then
-            self:_warn(spec.id, string.format("duplicate append identity '%s'", identity), entry.contribution)
-        else
-            item.identity = identity
-            identities[identity] = true
-            pending[#pending + 1] = item
-        end
-    end
-    sort_by_priority(pending)
-
-    local known = {}
-    for identity in pairs(identities) do
-        known[identity] = true
-    end
-    local by_identity = {}
-    for index, item in ipairs(items) do
-        by_identity[item.identity] = index
-    end
-
-    local function insert_item(item, index)
-        table.insert(items, index, item)
-        for position = index, #items do
-            by_identity[items[position].identity] = position
-        end
-    end
-
-    local unresolved = pending
-    while #unresolved > 0 do
-        local next_round = {}
-        local progressed = false
-        for _, item in ipairs(unresolved) do
-            local position = item.opts.pos
-            if position == nil then
-                position = 'last'
-            end
-            if position == 'first' then
-                insert_item(item, 1)
-                progressed = true
-            elseif position == 'last' then
-                insert_item(item, #items + 1)
-                progressed = true
-            elseif type(position) == 'table' and (position.before ~= nil or position.after ~= nil) then
-                local target = position.before or position.after
-                if not known[target] then
-                    self:_warn(
-                        spec.id, string.format("append position target '%s' is unresolved", tostring(target)),
-                        item.contribution
-                    )
-                    progressed = true
-                elseif by_identity[target] == nil then
-                    next_round[#next_round + 1] = item
-                elseif position.before ~= nil then
-                    insert_item(item, by_identity[target])
-                    progressed = true
-                else
-                    insert_item(item, by_identity[target] + 1)
-                    progressed = true
-                end
-            else
-                self:_warn(spec.id, 'append pos must be first, last, before or after', item.contribution)
-                progressed = true
-            end
-        end
-        if #next_round > 0 and not progressed then
-            for _, item in ipairs(next_round) do
-                self:_warn(spec.id, 'append relative positions form a cycle', item.contribution)
-            end
-            break
-        end
-        unresolved = next_round
-    end
-
-    if spec.append_limit ~= nil and #items > spec.append_limit then
-        for index = spec.append_limit + 1, #items do
-            self:_warn(spec.id, 'append contribution exceeds SlotSpec.append_limit', items[index].contribution)
-        end
-        while #items > spec.append_limit do
-            table.remove(items)
-        end
-    end
-
-    local value = {}
-    for _, item in ipairs(items) do
-        value[#value + 1] = item.widget
-    end
-    return value
-end
-
----@param spec          SlotSpec
----@param default_value Widget | Widget[]?
-function CompositionAssembler:_resolve(spec, default_value)
-    local matching = self:_matching(spec)
-    local entries = {}
-    for _, contribution in ipairs(matching) do
-        local entry = self:_normalize(spec, contribution)
-        if entry ~= nil then
-            entries[#entries + 1] = entry
-        end
-    end
-
-    ---@type _CompositionAssemblerContribution[]
-    local replacements = {}
-    ---@type _CompositionAssemblerContribution[]
+    local spec = wrap.spec
+    ---@type _SlotPlan
+    local plan = { appends = {}, matching = {} }
     local sets = {}
-    ---@type _CompositionAssemblerContribution[]
-    local appends = {}
-    for _, entry in ipairs(entries) do
-        if entry.operation == 'replace' then
-            replacements[#replacements + 1] = entry
-        elseif entry.operation == 'set' then
-            sets[#sets + 1] = entry
-        else
-            appends[#appends + 1] = entry
+    for _, source in ipairs(self.contributions) do
+        if not source.targets and source.slot_id == spec.id and not self._destinations[source] then
+            plan.matching[#plan.matching + 1] = source
+            local entry = self:_normalize(spec, source)
+            if entry then
+                if entry.operation == 'append' then
+                    plan.appends[#plan.appends + 1] = entry
+                elseif entry.operation == 'set' then
+                    sets[#sets + 1] = entry
+                else
+                    plan.winner = entry
+                end
+            end
         end
     end
-
-    local value = default_value
-    local selected_opts = spec.default_opts
-    if #replacements > 0 then
-        local selected = replacements[#replacements]
-        if selected == nil then
-            return spec:build(value, selected_opts)
-        end
-        value = selected.widget
-        selected_opts = selected.opts
-        for _, entry in ipairs(sets) do
+    for _, entry in ipairs(sets) do
+        if not plan.winner then
+            plan.winner = entry
+        elseif plan.winner.operation == 'replace' then
             self:_warn(spec.id, 'set contribution ignored because replace won', entry.contribution)
+        else
+            self:_warn(spec.id, 'later set contribution ignored; the first valid set wins', entry.contribution)
         end
-        for _, entry in ipairs(appends) do
-            self:_warn(spec.id, 'append contribution ignored because replace won', entry.contribution)
-        end
-    elseif #sets > 0 then
-        value = sets[1].widget
-        selected_opts = sets[1].opts
-        for index = 2, #sets do
-            self:_warn(spec.id, 'later set contribution ignored; the first valid set wins', sets[index].contribution)
-        end
-        for _, entry in ipairs(appends) do
-            self:_warn(spec.id, 'append contribution ignored because set won', entry.contribution)
-        end
-    elseif #appends > 0 or spec.default_op == 'append' then
-        value = self:_append_value(spec, appends)
-        selected_opts = spec.default_opts
     end
-    return spec:build(value, selected_opts)
+    self._plans[wrap] = plan
+    return plan
 end
 
----@param widget Widget?
-function CompositionAssembler:_assemble_widget(widget)
-    if widget == nil then
+---@class define._Discovery
+---@field sites   table<string, TargetSite>
+---@field pending table<string, integer>
+
+local function silent() end
+
+---@private
+---@param widget    Widget
+---@param scan      _Discovery
+---@param path      string
+---@param owner?    string
+---@param unstable? string
+function CompositionAssembler:_discover(widget, scan, path, owner, unstable)
+    if self._active[widget] then
+        self:_warn('<tree>', 'containment cycle', nil, path, owner)
+        if std.isinstance(widget, SlotWrap) then
+            local site = scan.sites[widget.spec.id]
+            if site then
+                site.excluded = 'containment cycle: ' .. path
+            end
+        end
+        return
+    end
+    self._active[widget] = true
+    if std.isinstance(widget, SlotWrap) then
+        ---@cast widget SlotWrap
+        local spec = widget.spec
+        local id = spec.id
+        path = path .. '/' .. id
+        local plan = self:_plan(widget)
+        local site = scan.sites[id]
+        local declared_owner = modules_mod.split_name(id)
+        if owner ~= declared_owner or (not owner and id:match('^ext%.')) then
+            self:_warn(id, 'target owner mismatch', nil, path, owner)
+        elseif site then
+            site.excluded = 'duplicate mount: ' .. tostring(site.path) .. ' and ' .. path
+            self:_warn(id, site.excluded, nil, path, owner)
+        else
+            scan.sites[id] = {
+                spec = spec,
+                wrap = widget,
+                owner = owner,
+                path = path,
+                excluded = unstable or (plan.winner and 'append superseded by ' .. plan.winner.operation)
+            }
+        end
+        if not spec.forwards_children then
+            unstable = unstable or 'dynamic ancestor: ' .. id
+        end
+        if plan.winner then
+            self:_discover(plan.winner.widget, scan, path, plan.winner.contribution.scope_id, unstable)
+        elseif spec.default_op == 'append' or #plan.appends > 0 then
+            local items = order.sort(spec, widget.default_value, plan.appends, silent)
+            local pending = scan.pending[id] or 0
+            if pending > 0 and spec.append_limit
+                and #widget:child_widgets() + #plan.appends + pending > spec.append_limit then
+                unstable = unstable or 'unstable ancestor limit: ' .. id
+            end
+            local included = {}
+            for index, item in ipairs(items) do
+                included[item.widget] = true
+                self:_discover(item.widget, scan, path .. '/' .. index, item.scope_id or owner, unstable)
+            end
+            if pending > 0 then
+                for _, entry in ipairs(plan.appends) do
+                    if type(entry.opts.pos) == 'table' and not included[entry.widget] then
+                        self:_discover(
+                            entry.widget, scan, path, entry.contribution.scope_id,
+                            unstable or 'unresolved ancestor position: ' .. id
+                        )
+                    end
+                end
+            end
+        else
+            for index, child in ipairs(widget:child_widgets()) do
+                self:_discover(child, scan, path .. '/' .. index, owner, unstable)
+            end
+        end
+    else
+        for index, child in ipairs(widget:child_widgets()) do
+            self:_discover(child, scan, path .. '/' .. index, owner, unstable)
+        end
+    end
+    self._active[widget] = nil
+end
+
+---@private
+---@param wrap    SlotWrap
+---@param origins table<Widget, string>
+---@return Widget?
+function CompositionAssembler:_resolve(wrap, origins)
+    local plan, spec = self:_plan(wrap), wrap.spec
+    for _, source in ipairs(plan.matching) do
+        self._used[source] = true
+    end
+    local winner = plan.winner
+    if winner then
+        for _, entry in ipairs(plan.appends) do
+            self:_warn(
+                spec.id, 'append contribution ignored because ' .. winner.operation .. ' won', entry.contribution
+            )
+        end
+        origins[winner.widget] = winner.contribution.scope_id
+        return spec:build(winner.widget, copy_table(winner.opts))
+    end
+    local entries = {}
+    for _, entry in ipairs(plan.appends) do
+        entries[#entries + 1] = entry
+    end
+    for _, source in ipairs(self.contributions) do
+        if self._destinations[source] == wrap then
+            self._used[source] = true
+            local entry = self:_normalize(spec, source)
+            if entry then
+                entries[#entries + 1] = entry
+            end
+        end
+    end
+    local opts = copy_table(spec.default_opts)
+    if #entries == 0 and spec.default_op ~= 'append' then
+        return spec:build(copy_value(wrap.default_value), opts)
+    end
+    local items = order.sort(spec, wrap.default_value, entries, function (message, source)
+        self:_warn(spec.id, message, source)
+    end)
+    local children = {}
+    for index, item in ipairs(items) do
+        children[index] = item.widget
+        if item.scope_id then
+            origins[item.widget] = item.scope_id
+        end
+    end
+    if spec.entry_builder then
+        return framework_builder_mod.validate_result(spec.entry_builder(order.view(items, copy_value), opts), spec.id)
+    end
+    return spec:build(children, opts)
+end
+
+---@private
+---@param widget  Widget
+---@param path    string
+---@param origins table<Widget, string>
+---@param owner?  string
+---@return Widget?
+function CompositionAssembler:_assemble_widget(widget, path, origins, owner)
+    if not std.isinstance(widget, Widget) then
+        raise(std.TypeError('non-Widget child at ' .. path))
+    end
+    owner = origins[widget] or owner
+    if self._active[widget] then
+        self:_warn('<tree>', 'containment cycle', nil, path, owner)
         return nil
     end
+    self._active[widget] = true
     if std.isinstance(widget, SlotWrap) then
-        return self:_assemble_widget(self:_resolve(widget.spec, widget.default_value))
-    end
-    if not std.isinstance(widget, Widget) then
-        raise(std.TypeError('CompositionAssembler encountered a non-Widget child'))
-    end
-
-    local children = widget:child_widgets()
-    if #children == 0 then
-        return widget_copy(widget)
+        ---@cast widget SlotWrap
+        local spec = widget.spec
+        path = path .. '/' .. spec.id
+        local sources = setmetatable({}, { __index = origins })
+        local ok, built = pcall(self._resolve, self, widget, sources)
+        if not ok then
+            local message = 'builder failed at ' .. path .. ': ' .. tostring(built)
+            if not owner then
+                raise(std.RuntimeError(message))
+            end
+            self:_warn(spec.id, message, nil, path, owner)
+            built = nil
+        end
+        local child = built or spec.empty_widget
+        local resolved = child and self:_assemble_widget(child, path, sources, owner)
+        self._active[widget] = nil
+        return resolved
     end
     local replacements = {}
-    for _, child in ipairs(children) do
-        replacements[child] = self:_assemble_widget(child)
+    for index, child in ipairs(widget:child_widgets()) do
+        replacements[child] = self:_assemble_widget(child, path .. '/' .. index, origins, owner) or removed
     end
     local clone = widget_copy(widget)
-    local target = widget_data(clone)
-    for key, value in pairs(target) do
-        if key ~= '__class' then
-            target[key] = copy_child_value(value, replacements)
+    if next(replacements) then
+        local target = widget_data(clone)
+        for key, value in pairs(target) do
+            if key ~= '__class' then
+                target[key] = copy_child_value(value, replacements)
+            end
         end
     end
+    self._active[widget] = nil
     return clone
+end
+
+---@param widget Widget
+local function check_resolved(widget)
+    if std.isinstance(widget, SlotWrap) then
+        raise(std.RuntimeError('unresolved SlotWrap: ' .. widget.spec.id))
+    end
+    for _, child in ipairs(widget:child_widgets()) do
+        check_resolved(child)
+    end
 end
 
 ---@param root Widget
@@ -966,11 +1069,23 @@ function CompositionAssembler:assemble(root)
     if not std.isinstance(root, Widget) then
         raise(std.TypeError('CompositionAssembler.root must be a Widget'))
     end
+    self._used, self._plans, self._active = {}, {}, {}
     if not self._selected then
         self.diagnostics = {}
+        if self._session then
+            ---@type _Discovery
+            local scan = { sites = {}, pending = {} }
+            for _, entry in ipairs(self.contributions) do
+                for _, target in ipairs(entry.targets or {}) do
+                    scan.pending[target.slot] = (scan.pending[target.slot] or 0) + 1
+                end
+            end
+            self:_discover(root, scan, 'root')
+            self:select_targets(scan.sites)
+        end
     end
-    self._used = {}
-    local result = self:_assemble_widget(root)
+    local result = assert(self:_assemble_widget(root, 'root', {}), 'application root resolved to nil')
+    check_resolved(result)
     for _, contribution in ipairs(self.contributions) do
         if not self._used[contribution] then
             self:_warn(contribution.slot_id, 'no matching SlotSpec in the assembled tree', contribution)

@@ -36,6 +36,7 @@ local M = {}
 local function control_slot(side)
     return SlotWrap(SlotSpec({
             id = 'player.controls.' .. side,
+            forwards_children = true,
             allow = { 'append' },
             default_op = 'append',
             default_value = {},
@@ -56,6 +57,7 @@ end
 local function extension_popup_slot()
     return SlotWrap(SlotSpec({
             id = 'player.controls.extension_popup',
+            forwards_children = true,
             allow = { 'append' },
             default_op = 'append',
             default_value = {},
