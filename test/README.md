@@ -145,6 +145,10 @@ records and commit or handoff reports, without duplicating counts in this README
 
 ## Real host (Python + uv)
 
+The Define suites check strict message arity, scoped observer rollback, address ownership and expired facades.
+In `test_player_extensions.py`, `shared_observers` checks independent callback lifetimes on mpv.
+`search_composition` exercises both registration orders, missing/failed providers, replacement and
+version mismatches with actual clicks. The peer script can also be loaded alongside elxosc for manual review.
 Define window regressions in `test_host_define.lua` and `test_host_app.lua` cover
 deferred execution, mixed legacy messages, first-success retries, late queries,
 empty windows and shutdown before the deadline. The real-host extension tests

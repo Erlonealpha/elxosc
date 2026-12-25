@@ -98,6 +98,9 @@ bind('app.extension', search.make())
 ## mpv 传输与默认环境
 
 `MpDefine:listen()` 安装接收器，`main.lua` 启动 `core.define.window` 定时器（默认 0.5 秒）。
+嵌入方也应在 `listen()` 后由宿主定时器调用 `close()`，让 mpv 分发消息。移除会吞掉事件的
+阻塞式 `wait`。`define` 严格接收两或三个参数；错误投递不占用登记。JSON 对象键应唯一，
+重复键按解码后最后一次取值处理，仅唯一键对象保证换序等价。
 收集在宿主处理定时回调时结束。旧 `define_start` 和 `define_end` 仅兼容接收，不改变截止点。
 [Demo](PLAYER_CONTROLS.md#开发-demo) 使用同一队列。`close()` 只执行和封存一次，空窗口也
 触发一次 `on_sealed`。关机先于截止则丢弃队列，取消计时和消息监听，不执行待处理源码。
@@ -176,6 +179,9 @@ pos, group, opts, widget`）。普通 builder 收到同序 Widget 数组。隐�
 `elxosc-ext-<编码后的 Scope>` 定向发送，例如 `script-message-to elxosc elxosc-ext-tools refresh`。
 旧裸名地址不再安装。`mp.emit(...)` 向外广播 `elxosc-event-<编码后的 Scope>`。
 同名宿主指令（如 `elxosc-settings`）独立保留。释放只注销所属注册，旧句柄不会影响接替者。
+同一脚本中的宿主实例共享扩展地址归属；`elxosc-ext-` 专供 Define，其他宿主接线不得使用。
+属性和事件按每次登记单独包装回调。失败尝试遗留的 facade 不能继续登记订阅；成功提交的
+扩展可在运行期登记属性、事件、播放器和配置订阅，直至宿主退出。
 `mp` facade 也提供 `commandv(...)` 与
 `logger`（`mp.msg`）。`mp.on_prop`、`mp.on_event`、scope `on_message` 和
 `player.on_update` 返回可幂等释放的句柄。`MpDefine:shutdown()` 清理宿主持有的句柄，

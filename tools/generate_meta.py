@@ -68,7 +68,8 @@ def merge_declarations(packages, paths):
             if not isinstance(declaration, dict) or set(declaration) != {'scope', 'name', 'type'}:
                 raise ValueError(f'{label}: expected scope, local name and type')
             local, type_name = declaration['name'], declaration['type']
-            if isinstance(local, str) and (local in packages or local == 'ext' or local.startswith('ext.')):
+            if isinstance(local, str) and any(local == key or local.startswith(key + '.')
+                                              for key in (*packages, 'ext')):
                 raise ValueError(f'{label}: reserved package name {local!r}')
             name = f"ext.{segment(declaration['scope'])}.{segment(local)}"
             if not isinstance(type_name, str) or not TYPE.fullmatch(type_name):

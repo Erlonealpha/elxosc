@@ -20,7 +20,8 @@ outside the reusable layers.
   framework adapters owned by `App`.
 - `mpv_input.lua` — mouse/keyboard binding and pointer event forwarding.
 - `mpv_define.lua` — script-message Define transport, standard package registration,
-  explicit default builtins, and host module facades.
+  explicit default builtins, and host module facades. Pair `listen()` with a timer calling `close()`;
+  reserve `elxosc-ext-` for Define. Observers have individual lifetimes even with shared callbacks.
 - `mpv_config_conf.lua` — mpv-style `.conf` `ConfigBackend` preserving `#`
   comments, blank lines, order, unknown entries, `#RRGGBB` color values, and
   alias spellings on in-place write-back, plus `section_mode = 'top_level'` to

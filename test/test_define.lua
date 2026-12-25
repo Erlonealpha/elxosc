@@ -735,14 +735,34 @@ F.test('optional peers are visible only after initialization and lookup never in
         local value, failure = session:try_import('a', name)
         F.ok(value == nil and failure and failure:find(expected), 'unavailable ' .. name)
     end
-    session.modules:add_loader('ext.a.x', function ()
+    -- Inject a fault behind the registry boundary; host loaders cannot own ext.*.
+    session.modules.loaders['ext.a.x'] = function ()
         calls = calls + 1
         error('loader fault')
-    end)
+    end
     F.ok(session:available('ext.a.x'), 'metadata available')
     F.eq(calls, 0, 'metadata query is passive')
     F.raises(function () session:try_import('b', 'ext.a.x') end, 'loader fault', 'loader error not swallowed')
     F.eq(calls, 1, 'only actual import runs loader')
+end)
+
+F.test('reserved names reject host data and loaders without blocking the real provider', function ()
+    local session = DefineSession()
+    local registry = session.modules
+    local id = 'ext.add.tools'
+    F.raises(function () registry:add(id, {}) end, 'reserved extension', 'no host data')
+    F.raises(function () registry:add_loader(id, function () end) end, 'reserved extension', 'no host loader')
+    F.ok(not registry:has(id), 'rejection did not reserve the key')
+    registry:protect('mp')
+    for _, name in ipairs({ 'mp.', 'mp..good', 'mp.good' }) do
+        F.ok(not session:register('add', 'x = 1', { provides = { modules = { name } } }), 'protected declaration')
+        F.raises(function () registry:publish_scoped('add', name, {}) end, 'protected', 'protected publication')
+    end
+    local manifest = { provides = { modules = { 'tools', 'a.b' } } }
+    session:register('add', "mod('tools', { value = 42 }); mod('a.b', {})", manifest)
+    session:finish_registration(function () end)
+    F.eq(registry:import_as(id, 'add').value, 42, 'real provider can publish')
+    F.ok(registry:has('ext.add.a%2Eb'), 'ordinary dotted name remains valid')
 end)
 
 F.test('a failed payload contributes nothing and does not consume its scope', function ()

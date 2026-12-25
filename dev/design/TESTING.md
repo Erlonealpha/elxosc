@@ -42,6 +42,8 @@ emmylua_check .
 使用隔离配置、临时 staging 和自有进程清理的 fixture。默认 quiet，先 IPC quit，再由
 自有 Job Object 或 process group 兜底。只在必需的宿主不可用时跳过。
 真实默认绑定回归使用 mpv 的按键和 section 路径。
+Define 协作回归通过独立脚本投递，检查共享回调的实际通知次数，并用播放器输入点击选中的
+工具区或快捷弹出栏入口。启动计时应区分首帧提交、消息就绪和扩展帧提交。
 [宿主测试命令](../../test/README.md#real-host-python--uv) ·
 [真实宿主证据](details/VALIDATION.md#真实宿主与输入证据)
 

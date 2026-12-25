@@ -80,6 +80,16 @@ end
 ---@class define.DefinePackage<T>: define.DefinePackageDescriptor
 ---@field exports T
 
+---@param name string
+local function check_host_name(name)
+    if type(name) ~= 'string' or name == '' then
+        raise(std.ValueError('the module name must be a non-empty string'))
+    end
+    if name == 'ext' or name:sub(1, 4) == 'ext.' then
+        raise(std.ValueError('reserved extension namespace: ' .. name))
+    end
+end
+
 --- Register a standard export descriptor as a protected host package.
 ---@param registry ModuleRegistry
 ---@param package  DefinePackageDescriptor
@@ -87,9 +97,7 @@ function M.register_package(registry, package)
     if type(package) ~= 'table' then
         raise(std.TypeError('Define package must be a table'))
     end
-    if type(package.name) == 'string' and (package.name == 'ext' or package.name:sub(1, 4) == 'ext.') then
-        raise(std.ValueError('reserved extension namespace: ' .. package.name))
-    end
+    check_host_name(package.name)
     if registry:has(package.name) then
         raise(std.RuntimeError('duplicate Define package: ' .. tostring(package.name)))
     end
@@ -146,9 +154,7 @@ end
 ---@param name string
 ---@param data table
 function ModuleRegistry:add(name, data)
-    if type(name) ~= 'string' or name == '' then
-        raise(std.ValueError('the module name must be a non-empty string'))
-    end
+    check_host_name(name)
     if type(data) ~= 'table' then
         raise(std.TypeError(string.format("module '%s' must be a table", name)))
     end
@@ -189,7 +195,7 @@ function ModuleRegistry:publish_scoped(scope, name, exports)
     for key, value in pairs(exports) do
         snapshot[key] = value
     end
-    self:publish(full_name, snapshot)
+    self.mods[full_name] = snapshot
 end
 
 ---@param scope string
@@ -215,6 +221,7 @@ end
 ---@param name   string
 ---@param loader fun(env: table, scope_id: string)
 function ModuleRegistry:add_loader(name, loader)
+    check_host_name(name)
     if type(loader) ~= 'function' then
         raise(std.TypeError(string.format("the loader for '%s' must be a function", name)))
     end
@@ -234,7 +241,7 @@ function ModuleRegistry:is_protected(name)
         if self.protected_names[name] then
             return true
         end
-        name = name:match('^(.*)%.[^.]+$')
+        name = name:match('^(.*)%.[^.]*$')
     end
     return false
 end

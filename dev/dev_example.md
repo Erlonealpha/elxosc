@@ -46,9 +46,10 @@ mp.commandv('script-message-to', 'elxosc', 'define', 'consumer', [[
 
 ```lua
 mp.commandv('script-message-to', 'elxosc', 'define', 'finder', [[
+    local player = require('player')
     local function button(ctx)
         local api = ctx:try_import('ext.subtitles.search')
-        return require('player').PlayerControlButton({ icon = 'science',
+        return player.PlayerControlButton({ icon = 'science',
             on_click = api and api.execute or function () print('local') end })
     end
     bind({ name = 'search', targets = {

@@ -293,7 +293,119 @@ F.test('on_prop returns a disposable observer', function ()
     F.ok(subscription:is_active(), 'observer starts active')
     F.ok(subscription:dispose(), 'observer disposes')
     F.ok(not subscription:dispose(), 'observer disposal is idempotent')
-    F.eq(fake.unobserved[1], callback, 'the original callback is unobserved')
+    F.ok(fake.unobserved[1] ~= callback, 'observer uses an owned forwarding callback')
+    F.eq(fake.unobserved[1], fake.events[1].cb, 'released the exact registered observer')
+end)
+
+F.test('rollback and shutdown revoke all retained subscription factories', function ()
+    reset_fake()
+    local saved = {}
+    local define = MpDefine({ builtins = { saved = saved, pcall = pcall } })
+    local make = [[
+        local mp, player, config = require('mp'), require('player'), require('config')
+        local function listen()
+            local function noop() end
+            return {
+                (pcall(mp.on_prop, 'pause', noop)), (pcall(mp.on_event, 'file-loaded', noop)),
+                (pcall(player.on_update, noop)), (pcall(config.on_any, noop))
+            }
+        end
+    ]]
+    define:register('retry', make .. 'saved.old = listen; missing()')
+    define:register('retry', make .. 'saved.during = saved.old(); saved.live = listen')
+    define:close()
+    local function check(values, expected)
+        for i = 1, 4 do
+            F.eq(values[i], expected, 'subscription ' .. i)
+        end
+    end
+    check(saved.during, false)
+    check(saved.old(), false)
+    F.eq(#fake.events, 0, 'no observer from rolled back candidate')
+    check(saved.live(), true)
+    define:shutdown()
+    check(saved.old(), false)
+    check(saved.live(), false)
+    F.eq(#fake.events, 1, 'only the committed owner registered')
+    F.eq(#fake.unobserved, 1, 'released on shutdown')
+    F.eq(fake.log['event:file-loaded'], nil, 'event released on shutdown')
+end)
+
+F.test('queued notifications reach only the live owner of a shared callback', function ()
+    reset_fake()
+    local hits = 0
+    local function callback()
+        hits = hits + 1
+    end
+    local define = MpDefine({ builtins = { shared = callback } })
+    local subscribe = [[
+        local host = require('mp')
+        host.on_prop('pause', shared)
+        host.on_event('file-loaded', shared)
+    ]]
+    local session = define.session
+    session:define_start()
+    session:define('provider', subscribe)
+    local provider_prop, provider_event = fake.events[1].cb, fake.log['event:file-loaded']
+    session:define('consumer', subscribe)
+    local consumer_prop, consumer_event = fake.events[2].cb, fake.log['event:file-loaded']
+    session:define_end()
+    F.ok(provider_prop ~= consumer_prop and provider_event ~= consumer_event, 'individual registrations')
+    provider_prop()
+    provider_event()
+    F.eq(hits, 2, 'live property and event forwarded')
+    define:shutdown()
+    provider_prop()
+    provider_event()
+    consumer_prop()
+    consumer_event()
+    F.eq(hits, 2, 'queued callbacks inert after shutdown')
+end)
+
+F.test('two Define hosts cannot replace each other at the same receiver address', function ()
+    reset_fake()
+    local function host()
+        local define = MpDefine()
+        define:register(
+            'shared',
+            [[
+            hits = 0
+            handle = require('mp').on_message(function () hits = hits + 1 end)
+        ]]
+        )
+        define:close()
+        return define
+    end
+    local first = host()
+    local other = host()
+    local env = first.session:env_for('shared')
+    F.ok(other.session:failure_reason('shared'), 'second receiver rejected')
+    other:shutdown()
+    local address = 'elxosc-ext-shared'
+    fake.log[address]()
+    F.eq(env.hits, 1, 'conflicting host cannot remove owner')
+    F.ok(env.handle:dispose(), 'release address')
+    local next_host = host()
+    first:shutdown()
+    fake.log[address]()
+    F.eq(next_host.session:env_for('shared').hits, 1, 'old shutdown cannot remove successor')
+    next_host:shutdown()
+end)
+
+F.test('malformed message arity cannot set the first manifest', function ()
+    reset_fake()
+    local define = MpDefine()
+    define:listen()
+    local send = fake.log.define
+    send('only', 'bad = true', '{}', 'extra')
+    send('fixed', 'bad = true', '{}', 'extra')
+    send('fixed', 'corrected = true', '{"name":"Actual"}')
+    define:close()
+    F.ok(define.session:env_for('fixed').corrected, 'corrected manifest owns scope')
+    F.eq(define.session:env_for('only').bad, nil, 'invalid message never executed')
+    F.eq(fake.commands[2][5], 'failed', 'invalid-only sender got a terminal response')
+    F.eq(fake.commands[2][7], 'not registered', 'reason available')
+    define:shutdown()
 end)
 
 F.test('on_event returns a disposable observer', function ()
@@ -635,6 +747,8 @@ F.test('invalid registrations leave room for a correction; manifest values are c
     F.ok(not define:register('a', 'x = 1', '{} trailing'), 'trailing data rejected')
     F.ok(define:register('b', 'x = 3', '{"name":"null"}'), 'literal null string is a valid name')
     F.ok(define:register('c', 'x = 4', '{}'), 'empty object is a valid manifest')
+    F.ok(define:register('dupe', 'x = 5', [[{"name":"A","n\u0061me":"B"}]]), 'escaped duplicate')
+    F.ok(define:register('reverse', 'x = 6', [[{"name":"B","name":"A"}]]), 'reversed duplicate')
     F.ok(not define.session:register('a', 'x = 1', { unknown = true }), 'unknown manifest field rejected')
     local manifest = { name = 'A', version = '1' }
     F.ok(define.session:register('a', 'missing()', manifest), 'register first attempt')
@@ -645,6 +759,8 @@ F.test('invalid registrations leave room for a correction; manifest values are c
     F.eq(define.session:env_for('a').x, 2, 'corrected payload ran')
     F.eq(define.session:env_for('b').x, 3, 'string metadata accepted')
     F.eq(define.session:env_for('c').x, 4, 'missing fields accepted')
+    F.eq(define.session:declared('dupe').name, 'B', 'last decoded key wins')
+    F.eq(define.session:declared('reverse').name, 'A', 'duplicate keys depend on input order')
 end)
 
 F.test('unregistered scopes get one terminal notification unless corrected', function ()

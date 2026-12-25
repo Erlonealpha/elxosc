@@ -38,6 +38,8 @@ mp.register_script_message('elxosc-define-status', function (session, scope, sta
         if not sent[session] then
             sent[session] = true
             mp.commandv('script-message-to', 'elxosc', address, 'once')
+        else
+            mp.commandv('script-message-to', 'elxosc', address, 'finished')
         end
         replies = replies + 1
         mp.set_property('user-data/replies', tostring(replies))
@@ -51,10 +53,15 @@ mp.add_timeout(0.05, function ()
     submit('invalid', 'invalid syntax')
     mp.commandv('script-message-to', 'elxosc', 'define_status', 'invalid')
     submit('peer', 'bad syntax')
+    submit('peer', "require('mp').set_prop('user-data/delivery', 'invalid')", '{}', 'extra')
     submit('peer', "error('unexpected candidate')", '{"version":null}')
     submit('peer', [[
         local host, count = require 'mp', 0
         host.on_message(function (tag)
+            if tag == 'finished' then
+                host.set_prop('user-data/final-count', tostring(count))
+                return
+            end
             count = count + 1
             host.set_prop('user-data/delivery', tag .. count)
         end)
@@ -70,7 +77,100 @@ end)
         wait_for_property(client, process, log, 'user-data/delivery', 'once1')
         client.command('script-message-to', 'elxosc', 'define_status', 'peer')
         wait_for_property(client, process, log, 'user-data/replies', '2')
+        wait_for_property(client, process, log, 'user-data/final-count', '1')
         assert client.command('get_property', 'user-data/delivery') == 'once1'
+
+
+@pytest.mark.real_host
+@pytest.mark.parametrize('rollback', [True, False])
+def test_shared_observers_survive_consumer_release(real_host_factory, tmp_path, rollback):
+    script = Path(__file__).parents[2] / 'main.lua'
+    peer = tmp_path / 'observers.lua'
+    peer.write_text("""
+local mp = require 'mp'
+mp.register_script_message('elxosc-define-status', function (_, scope, state)
+    if scope == 'consumer' then
+        mp.set_property('user-data/consumer-state', state)
+    end
+end)
+mp.add_timeout(0.05, function ()
+    mp.commandv('script-message-to', 'elxosc', 'define', 'provider', [[
+        local host = require 'mp'
+        local props, events = 0, 0
+        local function prop(_, value)
+            if value == 'ping' then
+                props = props + 1
+                host.set_prop('user-data/prop-count', tostring(props))
+            end
+        end
+        local function event(ev)
+            if ev.args[1] == 'observer-ping' then
+                events = events + 1
+            elseif ev.args[1] == 'observer-end' then
+                host.set_prop('user-data/counts', props .. ':' .. events)
+            end
+        end
+        host.on_prop('user-data/observer-test', prop)
+        host.on_event('client-message', event)
+        mod('callbacks', { prop = prop, event = event })
+    ]], '{"provides":{"modules":["callbacks"]}}')
+    mp.commandv('script-message-to', 'elxosc', 'define', 'consumer', [[
+        local host, shared = require('mp'), require('ext.provider.callbacks')
+        local p = host.on_prop('user-data/observer-test', shared.prop)
+        local e = host.on_event('client-message', shared.event)
+        host.set_prop('user-data/consumer-started', 'yes')
+        RELEASE
+    ]], '{"requires":["ext.provider.callbacks"]}')
+end)
+""".replace('RELEASE', 'missing()' if rollback else 'p:dispose(); e:dispose(); p:dispose(); e:dispose()'),
+                    encoding='utf-8')
+    with real_host_factory(f'--script={script}', f'--scripts-append={peer}',
+                           '--force-window=yes') as (client, _, process, log):
+        wait_for_property(client, process, log, 'user-data/consumer-started', 'yes')
+        wait_for_property(client, process, log, 'user-data/consumer-state', 'failed' if rollback else 'ready')
+        client.command('set_property', 'user-data/observer-test', 'ping')
+        wait_for_property(client, process, log, 'user-data/prop-count', '1')
+        client.command('script-message-to', 'elxosc', 'observer-ping')
+        client.command('script-message-to', 'elxosc', 'observer-end')
+        wait_for_property(client, process, log, 'user-data/counts', '1:1')
+
+
+@pytest.mark.real_host
+@pytest.mark.parametrize('mode, location, query', [
+    ('normal', 'tool', 'manager'), ('manager-first', 'tool', 'manager'),
+    ('replace', 'popup', 'manager'), ('absent', 'popup', 'local'),
+    ('failed', 'popup', 'local'), ('api-v2', 'tool', 'local'), ('slot-v2', 'popup', 'manager'),
+])
+def test_search_composition(real_host_factory, tmp_path, mode, location, query):
+    script = Path(__file__).parents[2] / 'main.lua'
+    peer = Path(__file__).with_name('search_composition.lua')
+    opts = tmp_path / 'config' / 'script-opts' / 'elxosc.conf'
+    opts.parent.mkdir(parents=True, exist_ok=True)
+    opts.write_text('core.demo.enabled=no\ncore.define.window=0.5\n', encoding='utf-8')
+    media = tmp_path / 'search.wav'
+    with wave.open(str(media), 'wb') as stream:
+        stream.setparams((1, 2, 48000, 0, 'NONE', 'not compressed'))
+        stream.writeframes(bytes(48000 * 2 * 12))
+    with real_host_factory(f'--script={script}', f'--scripts-append={peer}', f'--script-opts=search-case={mode}',
+                           '--force-window=yes', '--geometry=1280x720', direct_input=True) as (client, _, process, log):
+        wait_for_property(client, process, log, 'user-data/search-builds', location + ':1')
+        client.command('set_property', 'pause', True)
+        client.command('loadfile', str(media))
+        wait_for_property(client, process, log, 'idle-active', False)
+        dims = client.command('get_property', 'osd-dimensions')
+        with DirectInput(process, client) as pointer:
+            x, y = 118, 118
+            if location == 'popup':
+                trigger = int(dims['w'] - 172 * 1.5)
+                pointer.move(trigger, int(dims['h'] - 40 * 1.5))
+                time.sleep(0.35)
+                # One short row: 120px popup, 10px padding and a 24px trailing cell.
+                x, y = int(trigger + 38 * 1.5), int(dims['h'] - 80 * 1.5)
+            pointer.move(x, y)
+            time.sleep(0.15)
+            pointer.click(x, y)
+            wait_for_property(client, process, log, 'user-data/search-result', query + ':1')
+            assert client.command('get_property', 'user-data/search-builds') == location + ':1'
 
 
 @pytest.mark.real_host

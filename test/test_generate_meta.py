@@ -22,7 +22,8 @@ class ScopedHints(unittest.TestCase):
     def test_conflict_and_legacy_name(self):
         item = dict(scope='test', name='name', type='example.Type')
         for invalid in (dict(item, type='other.Type'), dict(item, name='ext'),
-                        dict(item, name='player'), dict(name='old', type='example.Type')):
+                        dict(item, name='player'), dict(item, name='player.'),
+                        dict(item, name='player..good'), dict(name='old', type='example.Type')):
             payload = {'packages': [item, invalid]}
             with patch.object(Path, 'read_text', return_value=json.dumps(payload)):
                 with self.assertRaises(ValueError):

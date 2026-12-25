@@ -108,7 +108,12 @@ end
 ---@field scope   string
 ---@field attempt table
 
+-- mpv indexes script messages by address across all instances in this script.
+---@type table<string, host._Receiver>
+local address_owners = {}
+
 ---@class host._PayloadContext
+---@field closed?   boolean
 ---@field packs?    player.LanguagePacks
 ---@field scope?    string
 ---@field attempt?  table
@@ -122,6 +127,14 @@ end
 local function require_attempt(tx, scope, attempt)
     if not attempt or tx.attempt ~= attempt or tx.scope ~= scope then
         raise(std.RuntimeError('registration outside the active attempt for scope ' .. scope))
+    end
+end
+
+---@param tx      host._PayloadContext
+---@param attempt table?
+local function check_subscription(tx, attempt)
+    if tx.closed or (attempt and attempt.revoked) then
+        raise(std.RuntimeError('subscription owner is no longer active'))
     end
 end
 
@@ -164,8 +177,13 @@ local function mp_package(register_disposer, tx)
             if type(cb) ~= 'function' then
                 error('mp.on_prop expects a callback', 2)
             end
-            mp.observe_property(name, 'native', cb)
             local active = true
+            local function forward(...)
+                if active then
+                    cb(...)
+                end
+            end
+            mp.observe_property(name, 'native', forward)
             local subscription = {
                 is_active = function ()
                     return active
@@ -176,7 +194,7 @@ local function mp_package(register_disposer, tx)
                     end
                     active = false
                     if mp.unobserve_property then
-                        mp.unobserve_property(cb)
+                        mp.unobserve_property(forward)
                     end
                     return true
                 end
@@ -196,8 +214,13 @@ local function mp_package(register_disposer, tx)
             if not mp.register_event then
                 error('mp.on_event is unavailable on this host', 2)
             end
-            mp.register_event(name, cb)
             local active = true
+            local function forward(...)
+                if active then
+                    cb(...)
+                end
+            end
+            mp.register_event(name, forward)
             local subscription = {
                 is_active = function ()
                     return active
@@ -208,7 +231,7 @@ local function mp_package(register_disposer, tx)
                     end
                     active = false
                     if mp.unregister_event then
-                        mp.unregister_event(cb)
+                        mp.unregister_event(forward)
                     end
                     return true
                 end
@@ -231,11 +254,19 @@ local function mp_package(register_disposer, tx)
     ---@param scope_id string
     local function loader(env, scope_id)
         local attempt = tx.attempt
+        env.on_prop = function (name, callback)
+            check_subscription(tx, attempt)
+            return exports.on_prop(name, callback)
+        end
+        env.on_event = function (name, callback)
+            check_subscription(tx, attempt)
+            return exports.on_event(name, callback)
+        end
         local address = receiver_address(scope_id)
         local receivers = tx.receivers
         env.on_message = function (cb)
             require_attempt(tx, scope_id, attempt)
-            if type(cb) ~= 'function' or receivers[address] then
+            if type(cb) ~= 'function' or address_owners[address] then
                 error('mp.on_message: invalid callback or unavailable address ' .. address, 2)
             end
             local owner = { scope = scope_id, attempt = attempt }
@@ -244,6 +275,7 @@ local function mp_package(register_disposer, tx)
                     cb(...)
                 end
             end)
+            address_owners[address] = owner
             receivers[address] = owner
             local subscription = {
                 is_active = function ()
@@ -253,6 +285,7 @@ local function mp_package(register_disposer, tx)
                     if receivers[address] ~= owner then
                         return false
                     end
+                    address_owners[address] = nil
                     receivers[address] = nil
                     if mp.unregister_script_message then
                         mp.unregister_script_message(address)
@@ -276,7 +309,7 @@ end
 ---@param store             player.PlayerStore
 ---@param register_disposer fun(dispose: fun())?
 ---@return define.DefinePackage<PlayerPackage>
-local function player_package(store, register_disposer)
+local function player_package(store, register_disposer, tx)
     ---@type PlayerPackage
     local exports = {}
     for name, value in pairs(player_exports) do
@@ -294,7 +327,14 @@ local function player_package(store, register_disposer)
         end
         return subscription
     end
-    return { name = 'player', exports = exports }
+    local function loader(env)
+        local attempt = tx.attempt
+        env.on_update = function (callback)
+            check_subscription(tx, attempt)
+            return exports.on_update(callback)
+        end
+    end
+    return { name = 'player', exports = exports, loader = loader }
 end
 
 ---@param config_store      config.ConfigStore
@@ -456,12 +496,15 @@ local function config_package(config_store, static_exports, register_disposer, t
             return config_store:discard_unsaved(merged)
         end
         env.on_key = function (key, callback, opts)
+            check_subscription(tx, attempt)
             return track_subscription(config_store:on_key(key, callback, extension_listener_opts(opts)))
         end
         env.on_prefix = function (prefix, callback, opts)
+            check_subscription(tx, attempt)
             return track_subscription(config_store:on_prefix(prefix, callback, extension_listener_opts(opts)))
         end
         env.on_any = function (callback, opts)
+            check_subscription(tx, attempt)
             return track_subscription(config_store:on_any(callback, extension_listener_opts(opts)))
         end
     end
@@ -546,7 +589,7 @@ function M.install_modules(modules, store, register_disposer, config_store, cont
     packages[#packages + 1] = { name = 'std', exports = std }
     for i, package in ipairs(packages) do
         if package.name == 'player' then
-            packages[i] = player_package(store, register_disposer)
+            packages[i] = player_package(store, register_disposer, tx)
         elseif package.name == 'config' then
             packages[i] = config_package(
                 active_config,
@@ -583,6 +626,7 @@ end
 ---@field protected _listening             boolean
 ---@field private _owns_query              boolean
 ---@field private _session_id              string
+---@field private _context                 host._PayloadContext
 ---@field private _receivers               table<string, host._Receiver>
 ---@field private _status                  table<string, 'unregistered' | 'pending' | 'ready' | 'failed'>
 ---@field protected _disposers             fun()[]
@@ -623,6 +667,7 @@ function MpDefine:__init(options)
     self.translations = {}
     ---@type host._PayloadContext
     local tx = { packs = options.language_packs, committed = {}, receivers = self._receivers }
+    self._context = tx
     M.install_modules(modules, self.player_store, register_disposer, self.config_store, tx)
 
     self.session = DefineSession({
@@ -664,6 +709,9 @@ function MpDefine:__init(options)
         end
     end
     self.session.on_payload_rollback = function (scope)
+        if tx.attempt then
+            tx.attempt.revoked = true
+        end
         tx.scope, tx.pending, tx.attempt = nil, nil, nil
         local mark = self._payload_disposer_mark or #self._disposers
         for index = #self._disposers, mark + 1, -1 do
@@ -768,8 +816,14 @@ function MpDefine:listen()
     local function marker() end
     mp.register_script_message('define_start', marker)
     mp.register_script_message('define_end', marker)
-    mp.register_script_message('define', function (scope_id, code, json)
-        self:register(scope_id, code, json)
+    mp.register_script_message('define', function (scope_id, ...)
+        local count = select('#', ...)
+        if count ~= 1 and count ~= 2 then
+            self:_track_scope(scope_id)
+            mp.msg.error('elxosc: define expects scope, source and optional manifest')
+            return
+        end
+        self:register(scope_id, ...)
     end)
     mp.register_script_message('define_status', function (scope)
         self:_notify(scope)
@@ -813,6 +867,7 @@ function MpDefine:shutdown()
         return false
     end
     self._shutdown = true
+    self._context.closed = true
     self.session:discard_pending()
     self._status = {}
     local failure
@@ -843,24 +898,6 @@ end
 ---@return boolean
 function MpDefine:is_sealed()
     return self.session.phase == 'sealed'
-end
-
---- Blocking alternative for hosts without their own timer.
----@param window?      number
----@param all_timeout? number legacy upper bound
----@return boolean sealed
-function MpDefine:wait(window, all_timeout)
-    self:listen()
-    local deadline = mp.get_time() + math.min(window or 0.5, all_timeout or math.huge)
-    while not self._shutdown and not self:is_sealed() do
-        local remaining = deadline - mp.get_time()
-        if remaining <= 0 then
-            break
-        end
-        mp.wait_event(remaining)
-    end
-    self:close()
-    return self:is_sealed()
 end
 
 --- Assemble the sealed Define contributions into a fresh Widget description.
