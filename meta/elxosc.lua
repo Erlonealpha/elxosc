@@ -407,8 +407,9 @@ end
 function Builtins.mod(name, exports)
 end
 
+---@overload fun(binding: define.DeferredBinding)
 ---@param id string
----@param widget Widget|Widget[]|nil
+---@param widget Widget
 ---@param opts define.SpecOptions?
 function Builtins.bind(id, widget, opts)
 end

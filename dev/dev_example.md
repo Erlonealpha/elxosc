@@ -25,6 +25,42 @@ bind('player.controls.right', PlayerTooltip({
 mp.commandv('script-message-to', 'elxosc', 'define', script_name, code)
 ```
 
+#### 导出、依赖和回退
+
+下面每条消息都可由独立的 mpv 脚本发送。提供方显式导出查询函数，必需消费者可先投递，
+由宿主在提供方成功后执行。声明里的名字使用主版本 1。
+
+```lua
+mp.commandv('script-message-to', 'elxosc', 'define', 'subtitles', [[
+    mod('search', { execute = function () print('manager') end })
+]], '{"provides":{"modules":["search"]}}')
+
+mp.commandv('script-message-to', 'elxosc', 'define', 'consumer', [[
+    local api = require('ext.subtitles.search')
+    bind('player.controls.left', require('player').PlayerControlButton({ icon = 'science', on_click = api.execute }))
+]], '{"requires":["ext.subtitles.search"]}')
+```
+
+以下扩展可单独运行。管理器未在入选描述中提供工具区时，只在右侧显示按钮。点击时是否
+使用管理器查询，取决于模块是否兼容。仅在工厂执行期间使用上下文。
+
+```lua
+mp.commandv('script-message-to', 'elxosc', 'define', 'finder', [[
+    local function button(ctx)
+        local api = ctx:try_import('ext.subtitles.search')
+        return require('player').PlayerControlButton({ icon = 'science',
+            on_click = api and api.execute or function () print('local') end })
+    end
+    bind({ name = 'search', targets = {
+        { slot = 'ext.subtitles.tools', build = button },
+        { slot = 'player.controls.right', build = button }
+    } })
+]], '{"optional":["ext.subtitles.search"]}')
+```
+
+迁移相对定位时，将裸名改为 `ext.<scope>.<name>`，把旧的 `default:1` 等下标替换成位置方
+公布的内置锚点。匿名项没有可持久引用的名称。完整模板见[类型生成说明](../meta/README.md)。
+
 #### 分离UI以及类型化
 main.lua
 ```lua

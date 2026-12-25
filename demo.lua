@@ -1988,8 +1988,8 @@ cfg.register_many({
     }
 })
 local content, button = create_demo()
-bind('app.window_layer', content)
-bind('player.controls.extension_popup', button)
+bind('app.window_layer', content, { name = 'window' })
+bind('player.controls.extension_popup', button, { name = 'launcher' })
 ]]
 M.DemoLauncher = DemoLauncher
 M.StandardControlsShowcase = StandardControlsShowcase

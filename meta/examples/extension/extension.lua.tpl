@@ -74,10 +74,13 @@ local labels = { title = 'Counter', 'first', 'second' }
 builtins.mod('example.controls', controls)
 builtins.mod('example.labels', labels)
 
-local local_controls = builtins.import_as('example.controls')
-local local_labels = builtins.import_as('example.labels')
+local local_controls = builtins.import_as('ext.example-ui.example%2Econtrols')
+local local_labels = builtins.import_as('ext.example-ui.example%2Elabels')
 local slider = local_controls.Slider({ value = 0.5 })
 local first_label = local_labels[1] or ''
 local counter = local_controls.Counter(#first_label)
 host.set_prop('user-data/example-type-hints', player.get_snapshot().time_pos)
 builtins.bind('app.extension', widgets.Column({ children = { counter, slider } }))
+builtins.bind({ name = 'counter', slot = 'player.controls.right', build = function ()
+    return player.PlayerControlButton({ icon = 'science', key = 'example-counter' })
+end })

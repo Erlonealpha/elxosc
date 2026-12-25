@@ -5,7 +5,7 @@ never require it at runtime. It references the existing source types and selecte
 host builtins, without defining copies of the framework's classes or editor globals.
 Declarations use `@namespace elxosc` and references use `@using elxosc`; an
 extension may choose its own namespace and import these types with `@using`.
-Dedicated metadata tests and editor acceptance are currently deferred.
+The host suite executes the payload template; editor UI acceptance remains manual.
 
 Configure an extension workspace with `examples/extension/.emmyrc.json.tpl`, replacing
 the two dependency paths with the elxosc and elxlib checkouts. Keep the extension
@@ -54,8 +54,16 @@ python tools/generate_meta.py --check
 To add extension packages, provide JSON declaration files in composition order:
 
 ```json
-{"packages": [{"name": "example.controls", "type": "example.Controls"}]}
+{"packages": [{"scope": "example-ui", "name": "example.controls", "type": "example.Controls"}]}
 ```
+
+Supply the original Scope and local module name, without escaping. Each UTF-8 segment
+is encoded separately, e.g. `ext.example-ui.example%2Econtrols`. The generated type
+alias uses one hexadecimal segment per name, so punctuation cannot merge segments.
+Use that full package string with `import_as` for literal hints. Local short names
+still work inside the owner at runtime. To expose modules to others also declare
+`provides.modules` in the runtime manifest. `mod(name, exports)` needs an explicit
+table. Both `bind(id, widget, opts)` and `bind({ slot = id, build = factory })` are typed.
 
 Types may be named types, arrays, or intersections such as
 `example.Controls & example.Labels & string[]`. Define actual type fields in the
@@ -63,11 +71,11 @@ extension's Lua annotations. Generate one replacement metadata file for that
 workspace; do not load both the committed and extended files:
 
 ```text
-python tools/generate_meta.py --declarations first.json --declarations second.json --output generated/elxosc.lua
+python tools/generate_meta.py --declarations meta/examples/extension/controls.json --declarations meta/examples/extension/labels.json --output generated/elxosc.lua
 ```
 
 Same name/type declarations deduplicate. Same name with a different type fails,
-including conflicts with built-in package names. Composition order is stable and
+and unscoped declarations must migrate to the format above. Composition order is stable and
 does not establish runtime priority. Validation completes before writing, so a
 failed composition preserves an existing output. A missing Lua type is reported by
 EmmyLua when the missing type is used. These declarations provide editor hints only: the extension still publishes

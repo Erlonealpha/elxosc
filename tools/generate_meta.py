@@ -4,9 +4,9 @@ import json
 from pathlib import Path
 import re
 import sys
+from urllib.parse import unquote_to_bytes
 
 ROOT = Path(__file__).resolve().parents[1]
-NAME = re.compile(r'[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)*\Z')
 TYPE = re.compile(r'[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)*(?:\[\])?'
                   r'(?:\s*&\s*[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)*(?:\[\])?)*\Z')
 
@@ -45,19 +45,32 @@ def package_types(root=ROOT):
     return packages
 
 
+def segment(value):
+    if not isinstance(value, str) or not value or any(ord(c) < 32 or ord(c) == 127 for c in value):
+        raise ValueError(f'invalid extension name segment: {value!r}')
+    return ''.join(chr(b) if b in b'_-' or (b < 128 and chr(b).isalnum()) else f'%{b:02X}'
+                   for b in value.encode('utf-8'))
+
+
+def extension_alias(name):
+    prefix, scope, local = name.split('.')
+    return f'meta.{prefix}_{unquote_to_bytes(scope).hex()}_{unquote_to_bytes(local).hex()}'
+
+
 def merge_declarations(packages, paths):
     merged = dict(packages)
     for path in paths:
         value = json.loads(Path(path).read_text(encoding='utf-8'))
         if not isinstance(value, dict) or set(value) != {'packages'} or not isinstance(value['packages'], list):
-            raise ValueError(f'{path}: expected {{"packages": [{{"name": ..., "type": ...}}]}}')
+            raise ValueError(f'{path}: expected a packages array')
         for index, declaration in enumerate(value['packages'], 1):
             label = f'{path}: packages[{index}]'
-            if not isinstance(declaration, dict) or set(declaration) != {'name', 'type'}:
-                raise ValueError(f'{label}: expected name and type')
-            name, type_name = declaration['name'], declaration['type']
-            if not isinstance(name, str) or not NAME.fullmatch(name) or name.endswith('.lua'):
-                raise ValueError(f'{label}: invalid package name {name!r}')
+            if not isinstance(declaration, dict) or set(declaration) != {'scope', 'name', 'type'}:
+                raise ValueError(f'{label}: expected scope, local name and type')
+            local, type_name = declaration['name'], declaration['type']
+            if isinstance(local, str) and (local in packages or local == 'ext' or local.startswith('ext.')):
+                raise ValueError(f'{label}: reserved package name {local!r}')
+            name = f"ext.{segment(declaration['scope'])}.{segment(local)}"
             if not isinstance(type_name, str) or not TYPE.fullmatch(type_name):
                 raise ValueError(f'{label}: type must be a named type or an intersection of named/array types')
             type_name = ' & '.join(part.strip() for part in type_name.split('&'))
@@ -75,8 +88,11 @@ def render(packages, root=ROOT):
         '---@namespace elxosc',
         '---@using elxosc',
         '',
-        '---@class meta.Packages',
     ]
+    aliases = {name: extension_alias(name) for name in packages if name.startswith('ext.')}
+    lines += [f'---@alias {alias} {packages[name]}' for name, alias in aliases.items()]
+    lines.append('---@class meta.Packages')
+    packages = {name: aliases.get(name, value) for name, value in packages.items()}
     lines += [f"---@field ['{name}'] {type_name}" for name, type_name in packages.items()]
     lines += [
         '',
@@ -114,8 +130,9 @@ def render(packages, root=ROOT):
         'function Builtins.mod(name, exports)',
         'end',
         '',
+        '---@overload fun(binding: elxosc.define.DeferredBinding)',
         '---@param id string',
-        '---@param widget elxosc.Widget|elxosc.Widget[]|nil',
+        '---@param widget elxosc.Widget',
         '---@param opts elxosc.define.SpecOptions?',
         'function Builtins.bind(id, widget, opts)',
         'end',

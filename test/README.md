@@ -155,6 +155,8 @@ stale closures on retry and cross-scope calls, and receiver cleanup when a
 scope shares its name with the settings command.
 Configuration tests cover failed candidate writes, nested batches, deferred events,
 save refusal, storage conflicts and recovery before a module becomes visible.
+The host suite executes the extension template under `example-ui` with both bindings.
+`.venv/Scripts/python.exe -m pytest -q test/test_generate_meta.py` checks scoped package names, aliases and conflicts.
 Define dependency cases compare registration, initialization and binding order;
 they cover missing exports, failed providers, cycles, versions and optional peers.
 Deferred binding tests check local publication order, target and module versions,
