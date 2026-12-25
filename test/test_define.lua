@@ -767,6 +767,153 @@ F.test('modules publish only after a payload succeeds', function ()
     F.ok(session.modules:has('ext.good.published'), 'successful module is published')
 end)
 
+F.section('define: deferred binding')
+
+local function append_site(id, owner, excluded)
+    return { spec = SlotSpec({ id = id, allow = { 'append' } }), owner = owner, excluded = excluded }
+end
+
+F.test('factories read later exports once, in mixed registration order, with isolated snapshots', function ()
+    local session = DefineSession({ builtins = { Text = Text } })
+    session:register(
+        'me',
+        [[
+        bind({ slot = 'bar', build = function () missing() end })
+        bind('bar', require('later').make())
+    ]]
+    )
+    session:register(
+        'me',
+        [[
+        count = 0
+        bind('bar', Text('before'))
+        local spec = { slot = 'bar', extra = { label = 'saved' }, build = function (ctx)
+            saved = ctx
+            count = count + 1
+            return ctx:try_import('later').make()
+        end }
+        bind(spec)
+        spec.slot, spec.extra.label = 'elsewhere', 'changed'
+        mod('later', { make = function () return Text('later') end })
+        bind('bar', require('later').make())
+    ]]
+    )
+    session:register('other', 'ok = true')
+    session:finish_registration(function () end)
+    local env = session:env_for('me')
+    local entries = session:contribution_snapshot()
+    F.eq(env.count, 0, 'factory did not execute during initialization')
+    F.eq(#entries, 3, 'first attempt rolled back')
+    F.eq(entries[2].opts.extra.label, 'saved', 'nested option snapshot')
+    entries[2].targets[1].slot = 'mutated'
+    local assembler = CompositionAssembler(session:contribution_snapshot(), { session = session })
+    assembler:select_targets({ bar = append_site('bar') })
+    F.eq(#assembler.contributions, 3, 'direct and deferred entries kept')
+    F.eq(assembler.contributions[2].sequence, 2, 'sequence retained')
+    F.eq(assembler.contributions[2].widget.text, 'later', 'read later local module')
+    F.raises(function () env.saved:try_import('later') end, 'expired', 'context cannot escape')
+    F.raises(function () assembler:select_targets({}) end, 'fresh', 'single selection pass')
+    F.eq(env.count, 1, 'one factory call')
+end)
+
+F.test('location fallback and module compatibility are independent', function ()
+    local tools = 'ext.subtitles.tools'
+    for _, case in ipairs({
+        { expected = tools, query = 'manager' },
+        { exclude = 'unstable ancestor', expected = 'popup', query = 'manager' },
+        { absent = true, expected = 'popup', query = 'local' },
+        { api = 2, expected = tools, query = 'local' },
+        { version = 2, expected = 'popup', query = 'manager' },
+        { none = true }
+    }) do
+        local session = DefineSession({ builtins = { Text = Text } })
+        session:register(
+            'search',
+            [[
+            tool, row = 0, 0
+            local function make(ctx)
+                local api = ctx:try_import('ext.subtitles.search')
+                click = api and api.execute or function () return 'local' end
+                return Text(ctx.slot)
+            end
+            bind({ name = 'search', targets = {
+                { slot = 'ext.subtitles.tools', build = function (ctx) tool = tool + 1; return make(ctx) end },
+                { slot = 'popup', slot_version = 1, build = function (ctx) row = row + 1; return make(ctx) end }
+            } })
+        ]], { optional = { 'ext.subtitles.search' } }
+        )
+        if not case.absent then
+            session:register('subtitles', "mod('search', { execute = function () return 'manager' end })", {
+                provides = { modules = { search = case.api or 1 }, slots = { tools = case.version or 1 } }
+            })
+        end
+        session:finish_registration(function () end)
+        local assembler = CompositionAssembler(session:contribution_snapshot(), { session = session })
+        local sites = { [tools] = append_site(tools, 'subtitles', case.exclude), popup = append_site('popup') }
+        assembler:select_targets(case.none and {} or sites)
+        local env = session:env_for('search')
+        F.eq(env.tool, case.expected == tools and 1 or 0, 'tool count')
+        F.eq(env.row, case.expected == 'popup' and 1 or 0, 'popup count')
+        F.eq(#assembler.contributions, case.none and 0 or 1, 'unique entry')
+        if case.expected then
+            F.eq(assembler.contributions[1].slot_id, case.expected, 'selected location')
+            F.eq(env.click(), case.query, 'action uses compatible API')
+        end
+        if case.expected ~= tools then
+            F.eq(assembler.diagnostics[1].name, 'search', 'diagnostic names contribution')
+            F.eq(assembler.diagnostics[1].slot_id, tools, 'excluded target')
+        end
+    end
+end)
+
+F.test('malformed bindings reject registration and selected failures never retry another location', function ()
+    local session = DefineSession({ builtins = { Text = Text } })
+    session:define_start()
+    for _, expr in ipairs({
+        '{ targets = {} }',
+        '{ slot = "a", targets = { t } }',
+        '{ targets = { t, t } }',
+        '{ slot = "a", build = false }',
+        '{ targets = { [2] = t } }',
+        't, Text("bad")',
+        '{ targets = { t }, op = "set" }',
+        '{ targets = { t }, priority = 0/0 }',
+        '{ targets = { t }, priority = 1/0 }',
+        '{ slot = "a", build = f, slot_version = 0 }',
+        '{ targets = { { slot = "b", build = f, slot_version = 1.2 } } }'
+    }) do
+        F.raises(function ()
+            session:define('bad', 'local function f() end; local t = { slot = "a", build = f }; bind(' .. expr .. ')')
+        end, 'bind', expr)
+    end
+    local env = session:define(
+        'bad',
+        [[
+        calls = 0
+        local function add(slot, build)
+            bind({ targets = { { slot = slot, build = build },
+                { slot = 'backup', build = function () calls = calls + 1; return Text('unexpected') end } } })
+        end
+        add('a', function (ctx) failed = ctx; missing() end)
+        add('a', function () return {} end)
+        add('a', function () return nil end)
+        add('closed', function () calls = calls + 1 end)
+        bind('backup', Text('survivor'))
+    ]]
+    )
+    session:define_end()
+    local assembler = CompositionAssembler(session:contribution_snapshot(), { session = session })
+    assembler:select_targets({
+        a = append_site('a'),
+        backup = append_site('backup'),
+        closed = { spec = SlotSpec({ id = 'closed', default_op = 'set' }) }
+    })
+    F.eq(env.calls, 0, 'no second factory or forbidden call')
+    F.eq(#assembler.contributions, 1, 'direct contribution survives')
+    F.eq(#assembler.diagnostics, 4, 'all failures diagnosed')
+    F.raises(function () env.failed:try_import('a') end, 'expired', 'context expires after error')
+end)
+
 F.test('the bind builtin rejects contributions after seal', function ()
     local session = DefineSession({ builtins = { Text = Text } })
     session:define_start()

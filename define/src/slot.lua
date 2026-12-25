@@ -16,6 +16,7 @@ local std = require 'elxlibs.std'
 local dataclass = require 'elxlibs.dataclass'
 local widget_mod = require 'src.widgets.framework'
 local builder_mod = require 'define.src.builder'
+local modules_mod = require 'define.src.modules'
 local framework_builder_mod = require 'src.widgets.builder'
 
 local type = type
@@ -244,7 +245,8 @@ end
 
 ---@class define.Contribution: std.object
 ---@field slot_id        string
----@field widget         Widget
+---@field widget         Widget?
+---@field targets        BindingTarget[]?
 ---@field op             SlotOperation?
 ---@field opts           SpecOptions
 ---@field scope_id       string
@@ -252,27 +254,34 @@ end
 ---@field scope_sequence integer
 ---@overload fun(
 ---     slot_id: string,
----     widget: Widget,
+---     widget: Widget?,
 ---     op: SlotOperation?,
 ---     opts: SpecOptions?,
 ---     scope_id: string,
 ---     sequence: integer,
----     scope_sequence: integer
+---     scope_sequence: integer,
+---     targets?: BindingTarget[]
 --- ): self
 local Contribution = std.class.new('Contribution')
 
 ---@param slot_id        string
----@param widget         Widget
+---@param widget         Widget?
 ---@param op             SlotOperation?
 ---@param opts           SpecOptions?
 ---@param scope_id       string
 ---@param sequence       integer
 ---@param scope_sequence integer
-function Contribution:__init(slot_id, widget, op, opts, scope_id, sequence, scope_sequence)
+---@param targets?       BindingTarget[]
+function Contribution:__init(slot_id, widget, op, opts, scope_id, sequence, scope_sequence, targets)
     if type(slot_id) ~= 'string' or slot_id == '' then
         raise(std.ValueError('Contribution.slot_id must be a non-empty string'))
     end
-    if not std.isinstance(widget, Widget) then
+    if targets then
+        if widget ~= nil or op ~= 'append' or #targets == 0 then
+            raise(std.ValueError('invalid deferred contribution'))
+        end
+        self.targets = copy_value(targets)
+    elseif not std.isinstance(widget, Widget) then
         raise(std.TypeError('Contribution.widget must be a Widget'))
     end
     if op ~= nil and op ~= 'replace' and op ~= 'set' and op ~= 'append' then
@@ -285,6 +294,13 @@ function Contribution:__init(slot_id, widget, op, opts, scope_id, sequence, scop
     self.scope_id = scope_id or '<anonymous>'
     self.sequence = sequence
     self.scope_sequence = scope_sequence
+end
+
+---@return Contribution
+function Contribution:copy()
+    return Contribution(
+        self.slot_id, self.widget, self.op, self.opts, self.scope_id, self.sequence, self.scope_sequence, self.targets
+    )
 end
 
 ---@class define.ContributionRegistry: std.object
@@ -312,10 +328,7 @@ function ContributionRegistry:fork()
         child._scope_sequences[scope_id] = sequence
     end
     for _, contribution in ipairs(self._entries) do
-        child._entries[#child._entries + 1] = Contribution(
-            contribution.slot_id, contribution.widget, contribution.op, contribution.opts, contribution.scope_id,
-            contribution.sequence, contribution.scope_sequence
-        )
+        child._entries[#child._entries + 1] = contribution:copy()
     end
     return child
 end
@@ -327,10 +340,7 @@ function ContributionRegistry:commit_from(transaction)
     end
     for index = #self._entries + 1, #transaction._entries do
         local contribution = transaction._entries[index]
-        self._entries[#self._entries + 1] = Contribution(
-            contribution.slot_id, contribution.widget, contribution.op, contribution.opts, contribution.scope_id,
-            contribution.sequence, contribution.scope_sequence
-        )
+        self._entries[#self._entries + 1] = contribution:copy()
     end
     self._next_sequence = transaction._next_sequence
     for scope_id, sequence in pairs(transaction._scope_sequences) do
@@ -358,22 +368,26 @@ function ContributionRegistry:clear_scope(scope_id)
 end
 
 ---@param slot_id  string
----@param widget   Widget
+---@param widget   Widget?
 ---@param opts     SpecOptions?
 ---@param scope_id string?
+---@param targets? BindingTarget[]
 ---@return Contribution
-function ContributionRegistry:add(slot_id, widget, opts, scope_id)
+function ContributionRegistry:add(slot_id, widget, opts, scope_id, targets)
     if self._sealed then
         raise(std.RuntimeError('contributions are sealed'))
     end
     if type(slot_id) ~= 'string' or slot_id == '' then
         raise(std.ValueError('bind slot id must be a non-empty string'))
     end
-    if not std.isinstance(widget, Widget) then
+    if not targets and not std.isinstance(widget, Widget) then
         raise(std.TypeError('bind value must be a Widget'))
     end
     if opts ~= nil and type(opts) ~= 'table' then
         raise(std.TypeError('bind opts must be a table'))
+    end
+    if opts and opts.priority ~= nil and (type(opts.priority) ~= 'number' or not (math.abs(opts.priority) < math.huge)) then
+        raise(std.ValueError('bind priority must be finite'))
     end
     ---@type SlotOperation?
     local operation = opts and opts.op or nil
@@ -382,9 +396,11 @@ function ContributionRegistry:add(slot_id, widget, opts, scope_id)
     end
     local owner = scope_id or '<anonymous>'
     local scope_sequence = (self._scope_sequences[owner] or 0) + 1
+    local contribution = Contribution(
+        slot_id, widget, operation, opts, owner, self._next_sequence + 1, scope_sequence, targets
+    )
     self._scope_sequences[owner] = scope_sequence
     self._next_sequence = self._next_sequence + 1
-    local contribution = Contribution(slot_id, widget, operation, opts, owner, self._next_sequence, scope_sequence)
     self._entries[#self._entries + 1] = contribution
     return contribution
 end
@@ -394,10 +410,7 @@ function ContributionRegistry:snapshot()
     local source = self._snapshot or self._entries
     local result = {}
     for _, contribution in ipairs(source) do
-        result[#result + 1] = Contribution(
-            contribution.slot_id, contribution.widget, contribution.op, contribution.opts, contribution.scope_id,
-            contribution.sequence, contribution.scope_sequence
-        )
+        result[#result + 1] = contribution:copy()
     end
     return result
 end
@@ -474,6 +487,16 @@ end
 ---@field message  string
 ---@field scope_id string?
 ---@field sequence int?
+---@field name?    string
+
+---@class define.TargetSite
+---@field spec      SlotSpec
+---@field owner?    string
+---@field excluded? string
+
+---@class define.AssemblyOptions
+---@field session?    DefineSession
+---@field on_warning? fun(diagnostic: _CompositionAssemblerDiagnostic)
 
 ---@class define._CompositionAssemblerContribution
 ---@field widget       Widget
@@ -483,13 +506,15 @@ end
 ---@field identity     string?
 
 ---@class define.CompositionAssembler: std.object
----@field contributions Contribution[]
----@field diagnostics   _CompositionAssemblerDiagnostic[]
----@field on_warning    fun(diagnostic: _CompositionAssemblerDiagnostic)?
----@field _used         table<Contribution, true>
+---@field contributions     Contribution[]
+---@field diagnostics       _CompositionAssemblerDiagnostic[]
+---@field on_warning        fun(diagnostic: _CompositionAssemblerDiagnostic)?
+---@field _used             table<Contribution, true>
+---@field private _session  DefineSession?
+---@field private _selected boolean
 ---@overload fun(
 ---     contributions: Contribution[]?,
----     options: { on_warning: fun(diagnostic: _CompositionAssemblerDiagnostic)? }?
+---     options: AssemblyOptions?
 --- ): self
 local CompositionAssembler = std.class.new('CompositionAssembler')
 
@@ -552,12 +577,14 @@ local function merge_options(defaults, supplied)
 end
 
 ---@param contributions Contribution[]
----@param options       { on_warning: fun(diagnostic: table)? }?
+---@param options       AssemblyOptions?
 function CompositionAssembler:__init(contributions, options)
     options = options or {}
     self.contributions = contributions or {}
     self.diagnostics = {}
     self.on_warning = options.on_warning
+    self._session = options.session
+    self._selected = false
     self._used = {}
 end
 
@@ -570,12 +597,92 @@ function CompositionAssembler:_warn(slot_id, message, contribution)
         slot_id = slot_id,
         message = message,
         scope_id = contribution and contribution.scope_id or nil,
+        name = contribution and contribution.opts.name or nil,
         sequence = contribution and contribution.sequence or nil
     } --[[@as _CompositionAssemblerDiagnostic]]
     self.diagnostics[#self.diagnostics + 1] = diagnostic
     if self.on_warning then
         self.on_warning(diagnostic)
     end
+end
+
+--- Public extension locations need both a declaration and a matching owner.
+---@param session DefineSession
+---@param target  BindingTarget
+---@param site    TargetSite?
+---@return string? reason
+local function excluded(session, target, site)
+    if not site then
+        return 'target unreachable'
+    end
+    if site.excluded then
+        return site.excluded
+    end
+    local owner, name = modules_mod.split_name(target.slot)
+    if site.spec.id ~= target.slot or owner ~= site.owner then
+        return 'target owner mismatch'
+    end
+    local major = 1
+    if owner and name then
+        local declared = session:declared(owner)
+        if not declared or not declared.provides.slots[name] or session:failure_reason(owner) then
+            return 'target not published'
+        end
+        major = declared.provides.slots[name]
+    end
+    if major ~= target.slot_version then
+        return 'slot version mismatch'
+    end
+end
+
+---@private
+---@param session DefineSession
+---@param sites   table<string, TargetSite>
+---@param entry   Contribution
+---@return Contribution?
+function CompositionAssembler:_select(session, sites, entry)
+    for _, target in ipairs(entry.targets or {}) do
+        local site = sites[target.slot]
+        local reason = excluded(session, target, site)
+        if reason then
+            self:_warn(target.slot, reason, entry)
+        elseif not site or not site.spec:allows('append') then
+            self:_warn(target.slot, 'target does not allow append', entry)
+            return nil
+        else
+            local ok, widget = pcall(builder_mod.call_factory, target, session, entry.scope_id)
+            if not ok then
+                self:_warn(target.slot, 'factory failed: ' .. tostring(widget), entry)
+                return nil
+            end
+            return Contribution(
+                target.slot, widget, 'append', entry.opts, entry.scope_id, entry.sequence, entry.scope_sequence
+            )
+        end
+    end
+end
+
+--- Replace each deferred record in place in the ordering, never in the source snapshot.
+---@param sites table<string, TargetSite>
+function CompositionAssembler:select_targets(sites)
+    local session = self._session
+    if self._selected or not session or session.phase ~= 'sealed' then
+        raise(std.RuntimeError('target selection requires a fresh assembler and a sealed session'))
+        return
+    end
+    self._selected = true
+    local resolved = {}
+    for _, entry in ipairs(self.contributions) do
+        if entry.targets then
+            local selected = self:_select(session, sites, entry)
+            if selected then
+                resolved[#resolved + 1] = selected
+            end
+        else
+            resolved[#resolved + 1] = entry
+        end
+    end
+    self.contributions = resolved
 end
 
 ---@param spec SlotSpec
@@ -594,6 +701,11 @@ end
 ---@param contribution Contribution
 ---@return _CompositionAssemblerContribution?
 function CompositionAssembler:_normalize(spec, contribution)
+    local widget = contribution.widget
+    if not widget then
+        self:_warn(spec.id, 'deferred contribution requires target selection', contribution)
+        return nil
+    end
     local operation = contribution.op or spec.default_op
     if operation == nil then
         self:_warn(spec.id, 'contribution has no operation and SlotSpec has no default', contribution)
@@ -614,13 +726,13 @@ function CompositionAssembler:_normalize(spec, contribution)
         return nil
     end
     if spec.validate ~= nil then
-        local ok, result = pcall(spec.validate, contribution.widget, opts, contribution)
+        local ok, result = pcall(spec.validate, widget, opts, contribution)
         if not ok or result == false then
             self:_warn(spec.id, type(result) == 'string' and result or 'contribution failed validation', contribution)
             return nil
         end
     end
-    return { contribution = contribution, widget = contribution.widget, operation = operation, opts = opts }
+    return { contribution = contribution, widget = widget, operation = operation, opts = opts }
 end
 
 ---@param items _CompositionAssemblerContribution[]
@@ -854,7 +966,9 @@ function CompositionAssembler:assemble(root)
     if not std.isinstance(root, Widget) then
         raise(std.TypeError('CompositionAssembler.root must be a Widget'))
     end
-    self.diagnostics = {}
+    if not self._selected then
+        self.diagnostics = {}
+    end
     self._used = {}
     local result = self:_assemble_widget(root)
     for _, contribution in ipairs(self.contributions) do

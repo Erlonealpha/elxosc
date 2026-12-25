@@ -157,6 +157,8 @@ Configuration tests cover failed candidate writes, nested batches, deferred even
 save refusal, storage conflicts and recovery before a module becomes visible.
 Define dependency cases compare registration, initialization and binding order;
 they cover missing exports, failed providers, cycles, versions and optional peers.
+Deferred binding tests check local publication order, target and module versions,
+unstable paths, option snapshots, expired contexts and single factory invocation.
 
 `test/real_host/` starts a **real** mpv.net/mpv process in a temporary, empty
 `--config-dir` and queries its JSON IPC endpoint. It stages and loads the elxosc

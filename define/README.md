@@ -20,6 +20,7 @@ by their [qualified names](../dev/design/details/DEFINE.md#导入与发布).
   transactional publication and scoped loaders.
 - `src/sandbox.lua`: restricted environments and portable chunk loading.
 - `src/dsl.lua`, `src/bind.lua`: class factories and initialization bind facade.
+  Direct and [deferred bindings](../dev/design/details/DEFINE.md#延迟绑定) share registration order.
 - `src/slot.lua`: SlotSpec/Wrap, contributions and fresh CompositionAssembler output.
 - `src/builder.lua`: SlotBuilder/call_slot, reusing framework callback/result validation.
 

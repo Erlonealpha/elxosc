@@ -160,7 +160,7 @@ function DefineSession:_new_env(scope_id)
     end
     protocol.bind = function (id, widget, opts)
         check_active()
-        self.contributions:add(id, widget, opts, scope_id)
+        bind_mod.bind(self.contributions, id, widget, opts, scope_id)
     end
     return env
 end
@@ -291,6 +291,13 @@ end
 function DefineSession:try_import(scope, full_name)
     if self.phase ~= 'sealed' then
         return nil, 'initialization incomplete'
+    end
+    if self._defined_scopes[scope] and type(full_name) == 'string' and full_name:sub(1, 4) ~= 'ext.' then
+        local local_name = modules_mod.qualify(scope, full_name)
+        if not self.modules:has(local_name) then
+            return nil, 'missing local module: ' .. local_name
+        end
+        return self.modules:import_as(local_name, scope)
     end
     local declaration = self._declarations[scope]
     local major = declaration and (declaration.requires[full_name] or declaration.optional[full_name])
